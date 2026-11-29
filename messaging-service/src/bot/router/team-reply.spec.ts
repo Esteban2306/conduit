@@ -1,35 +1,22 @@
 import {
   AWAITING_TEAM_KEY,
   asksForHairPhoto,
-  TEAM_ANSWER_TAKEOVER_MS,
   answersWithAmount,
   awaitsTeamAnswer,
   takeoverEndsAt,
 } from './team-reply';
+import { ConversationService } from '../conversation/ConversationService';
 
 const NOW = new Date('2026-11-23T18:00:00.000Z').getTime();
 const TEN_MIN = 10 * 60 * 1000;
 
 describe('respuesta del equipo a una foto que el bot le pasó', () => {
-  it('tras el precio del equipo a la foto, el bot espera 5 minutos por si el equipo escribe algo más', () => {
-    const createdAt = new Date(NOW - 5_000);
-    expect(
-      takeoverEndsAt({ createdAt, answersPhoto: true }, TEN_MIN, NOW),
-    ).toEqual(new Date(createdAt.getTime() + TEAM_ANSWER_TAKEOVER_MS));
-    expect(
-      takeoverEndsAt(
-        { createdAt: new Date(NOW - 6 * 60_000), answersPhoto: true },
-        TEN_MIN,
-        NOW,
-      ),
-    ).toBeNull();
-  });
-
-  it('cualquier otro mensaje del equipo mantiene la pausa normal', () => {
-    const createdAt = new Date(NOW - 20_000);
-    expect(
-      takeoverEndsAt({ createdAt, answersPhoto: false }, TEN_MIN, NOW),
-    ).toEqual(new Date(createdAt.getTime() + TEN_MIN));
+  it('la espera tras un mensaje del equipo es la configurada, contada desde ese mensaje', () => {
+    const createdAt = new Date(NOW - 6 * 60_000);
+    expect(takeoverEndsAt({ createdAt }, TEN_MIN, NOW)).toEqual(
+      new Date(createdAt.getTime() + TEN_MIN),
+    );
+    expect(takeoverEndsAt({ createdAt }, 5 * 60_000, NOW)).toBeNull();
   });
 
   it('espera la respuesta del equipo solo un tiempo y solo si trae un monto', () => {
@@ -51,6 +38,23 @@ describe('respuesta del equipo a una foto que el bot le pasó', () => {
     expect(answersWithAmount('ya la reviso')).toBe(false);
     expect(answersWithAmount('te espero a las 10')).toBe(false);
     expect(answersWithAmount('a las 10:30 el 19/12')).toBe(false);
+  });
+});
+
+describe('retomar tras la respuesta del equipo', () => {
+  it('sigue encontrando la respuesta aunque la espera configurada pase de una hora', async () => {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const service = Object.assign(
+      Object.create(ConversationService.prototype) as object,
+      { prisma: { botMessage: { findFirst } } },
+    ) as unknown as ConversationService;
+    await service.teamAnswerToResume('c', { respuestaEquipo: 'm' }, 90, NOW);
+    const [[query]] = findFirst.mock.calls as [
+      [{ where: { createdAt: { gte: Date } } }],
+    ];
+    expect(NOW - query.where.createdAt.gte.getTime()).toBeGreaterThan(
+      90 * 60_000,
+    );
   });
 });
 

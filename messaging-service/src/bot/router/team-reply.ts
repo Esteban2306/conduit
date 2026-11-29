@@ -2,10 +2,9 @@ export const AWAITING_TEAM_KEY = 'esperaRespuestaEquipo';
 export const AWAITING_ADVICE_KEY = 'esperaConsejoEquipo';
 export const TEAM_ANSWER_KEY = 'respuestaEquipo';
 export const AWAITING_TEAM_MAX_MS = 3 * 60 * 60 * 1000;
-export const TEAM_ANSWER_TAKEOVER_MS = 5 * 60 * 1000;
 export const PHOTO_REQUESTED_KEY = 'fotoPedidaEn';
 export const HAIR_PHOTO_NOTICE =
-  'La clienta envió la foto de su cabello para que le digas el precio o qué le conviene. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta (5 minutos después de tu último mensaje) y luego sigue con la cita con lo que le digas.';
+  'La clienta envió la foto de su cabello para que le digas el precio o qué le conviene. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta y, unos minutos después de tu último mensaje, sigue con la cita con lo que le digas.';
 
 export function awaitsTeamAnswer(
   context: Record<string, unknown>,
@@ -25,13 +24,11 @@ export function answersWithAmount(text: string): boolean {
 }
 
 export function takeoverEndsAt(
-  lastHuman: { createdAt: Date; answersPhoto: boolean },
+  lastHuman: { createdAt: Date },
   takeoverMs: number,
   now = Date.now(),
 ): Date | null {
-  const end =
-    lastHuman.createdAt.getTime() +
-    (lastHuman.answersPhoto ? TEAM_ANSWER_TAKEOVER_MS : takeoverMs);
+  const end = lastHuman.createdAt.getTime() + takeoverMs;
   return end > now ? new Date(end) : null;
 }
 

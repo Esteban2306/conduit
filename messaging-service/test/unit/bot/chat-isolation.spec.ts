@@ -311,11 +311,7 @@ class Store {
             )
             .sort((a, b) => b.createdAt - a.createdAt)[0];
           return latest
-            ? {
-                id: latest.id,
-                createdAt: new Date(latest.createdAt),
-                answersPhoto: conv?.context.respuestaEquipo === latest.id,
-              }
+            ? { id: latest.id, createdAt: new Date(latest.createdAt) }
             : null;
         },
       ),
@@ -806,6 +802,21 @@ function world(
         },
       ],
     });
+  const ownerSendsPhoto = (phone: string) =>
+    ev.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: {
+            remoteJid: `${phone}@s.whatsapp.net`,
+            fromMe: true,
+            id: `OWN${++seq}`,
+          },
+          messageTimestamp: Math.floor(Date.now() / 1000),
+          message: { imageMessage: {} },
+        },
+      ],
+    });
   const clientTyping = (phone: string) =>
     ev.emit('presence.update', {
       id: `${phone}@s.whatsapp.net`,
@@ -912,6 +923,7 @@ function world(
     inboundImage,
     ownerReads,
     ownerWrites,
+    ownerSendsPhoto,
     clientTyping,
     tracker,
   };
@@ -1061,7 +1073,7 @@ describe('Aislamiento de chats (etapa 1)', () => {
     store.conversationOf(A)!.context.esperaRespuestaEquipo =
       new Date().toISOString();
     w.ownerWrites(A, 'Para tu pelo valdría 250 mil');
-    await settle(4 * 60_000);
+    await settle(9 * 60_000);
     expect(w.aiCalls).toEqual(['Les mando la foto de mi cabello']);
     await settle(2 * 60_000);
     expect(w.aiCalls).toEqual([
@@ -1075,7 +1087,7 @@ describe('Aislamiento de chats (etapa 1)', () => {
     expect(w.aiCalls).toHaveLength(2);
   });
 
-  it('si el equipo sigue escribiendo, la espera de 5 minutos cuenta desde su último mensaje', async () => {
+  it('si el equipo sigue escribiendo, la espera cuenta desde su último mensaje', async () => {
     const store = new Store();
     const w = world(store, (m) =>
       m === TEAM_ANSWER_TURN
@@ -1087,9 +1099,9 @@ describe('Aislamiento de chats (etapa 1)', () => {
     store.conversationOf(A)!.context.esperaRespuestaEquipo =
       new Date().toISOString();
     w.ownerWrites(A, 'Para tu pelo valdría 250 mil');
-    await settle(4 * 60_000);
+    await settle(9 * 60_000);
     w.ownerWrites(A, 'Y te queda bien con la hidratación incluida');
-    await settle(4 * 60_000);
+    await settle(9 * 60_000);
     expect(w.aiCalls).toHaveLength(1);
     await settle(2 * 60_000);
     expect(w.aiCalls).toEqual([
@@ -1119,7 +1131,7 @@ describe('Aislamiento de chats (etapa 1)', () => {
     });
     expect(store.conversationOf(A)!.context.botPausedUntil).toBeUndefined();
     w.ownerWrites(A, 'Costaría 250000');
-    await settle(6 * 60_000);
+    await settle(11 * 60_000);
     expect(w.aiCalls.at(-1)).toBe(TEAM_ANSWER_TURN);
     expect(w.handoffPerform).not.toHaveBeenCalled();
     expect(w.handoffNotify).toHaveBeenCalledTimes(1);
@@ -1141,7 +1153,7 @@ describe('Aislamiento de chats (etapa 1)', () => {
     w.inboundImage(A);
     await settle(DELAY_MS + 2_000);
     w.ownerWrites(A, 'Costaría 250000');
-    await settle(6 * 60_000);
+    await settle(11 * 60_000);
     w.inbound(A, 'Sí, apártame el cupo del jueves');
     await settle(DELAY_MS + 2_000);
     w.inboundImage(A);
@@ -1168,7 +1180,7 @@ describe('Aislamiento de chats (etapa 1)', () => {
     expect(w.aiCalls).toEqual(['Hola', 'A las 7 está bien']);
   });
 
-  it('si el bot consultó al equipo por una recomendación, cualquier respuesta del equipo lo hace seguir 5 minutos después', async () => {
+  it('si el bot consultó al equipo por una recomendación, cualquier respuesta del equipo lo hace seguir cuando vence la espera configurada', async () => {
     const store = new Store();
     const w = world(store, (m) =>
       m === TEAM_ANSWER_TURN
@@ -1193,12 +1205,12 @@ describe('Aislamiento de chats (etapa 1)', () => {
     );
     expect(w.handoffPerform).not.toHaveBeenCalled();
     w.ownerWrites(A, 'Te recomiendo la terapia de rehabilitación');
-    await settle(6 * 60_000);
+    await settle(11 * 60_000);
     expect(w.aiCalls.at(-1)).toBe(TEAM_ANSWER_TURN);
     expect(w.sends.at(-1)?.content).toContain('Terapia de rehabilitación');
   });
 
-  it('si el equipo responde la foto sin precio (por ejemplo, una recomendación), el bot también sigue 5 minutos después', async () => {
+  it('si el equipo responde la foto sin precio (por ejemplo, una recomendación), el bot también sigue al vencer la espera configurada', async () => {
     const store = new Store();
     const w = world(store);
     w.inbound(A, 'Les mando la foto de mi cabello');
@@ -1206,7 +1218,7 @@ describe('Aislamiento de chats (etapa 1)', () => {
     store.conversationOf(A)!.context.esperaRespuestaEquipo =
       new Date().toISOString();
     w.ownerWrites(A, 'Te conviene la terapia de rehabilitación');
-    await settle(4 * 60_000);
+    await settle(9 * 60_000);
     expect(w.aiCalls).toHaveLength(1);
     await settle(2 * 60_000);
     expect(w.aiCalls.at(-1)).toBe(TEAM_ANSWER_TURN);
@@ -1221,6 +1233,39 @@ describe('Aislamiento de chats (etapa 1)', () => {
     await settle(20 * 60_000);
     expect(w.aiCalls).toHaveLength(1);
     expect(store.conversationOf(A)!.context.respuestaEquipo).toBeUndefined();
+  });
+
+  it('lo que la clienta escribe tras la respuesta del equipo se contesta solo al vencer la espera', async () => {
+    const store = new Store();
+    const w = world(store);
+    w.inbound(A, 'Les mando la foto de mi cabello');
+    await settle(DELAY_MS + 2_000);
+    store.conversationOf(A)!.context.esperaRespuestaEquipo =
+      new Date().toISOString();
+    w.ownerWrites(A, 'Te conviene la terapia de rehabilitación, 250 mil');
+    await settle(3 * 60_000);
+    w.inbound(A, '¿Y el jueves hay cupo?');
+    await settle(6 * 60_000);
+    expect(w.aiCalls).toHaveLength(1);
+    await settle(2 * 60_000);
+    expect(w.aiCalls.at(-1)).toBe('¿Y el jueves hay cupo?');
+    expect(w.aiCalls).toHaveLength(2);
+  });
+
+  it('una foto del equipo sin texto también reinicia la espera', async () => {
+    const store = new Store();
+    const w = world(store);
+    w.inbound(A, 'Les mando la foto de mi cabello');
+    await settle(DELAY_MS + 2_000);
+    store.conversationOf(A)!.context.esperaRespuestaEquipo =
+      new Date().toISOString();
+    w.ownerWrites(A, 'Te conviene la terapia, 250 mil');
+    await settle(4 * 60_000);
+    w.ownerSendsPhoto(A);
+    await settle(9 * 60_000);
+    expect(w.aiCalls).toHaveLength(1);
+    await settle(2 * 60_000);
+    expect(w.aiCalls.at(-1)).toBe(TEAM_ANSWER_TURN);
   });
 
   it('cuando el equipo escribe en un chat traspasado, termina la pausa del traspaso', async () => {

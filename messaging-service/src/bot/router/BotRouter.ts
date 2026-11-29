@@ -69,7 +69,6 @@ import {
 import {
   AWAITING_TEAM_KEY,
   TEAM_ANSWER_KEY,
-  TEAM_ANSWER_TAKEOVER_MS,
   TEAM_ANSWER_TURN,
   TEAM_ANSWER_NOTE,
   AWAITING_TEAM_MAX_MS,
@@ -687,6 +686,10 @@ export class BotRouter {
   private async answerPending(turn: TurnContext): Promise<void> {
     const { tenantId, sessionKey, phoneNumber, botConfig, connectionId } = turn;
     const conversationId = turn.conversationId;
+    const { humanTakeoverMinutes } = botConfig as {
+      humanTakeoverMinutes?: number | null;
+    };
+    const waitMinutes = humanTakeoverMinutes ?? 10;
 
     const ownerWindowMs = this.ownerWindowMs(botConfig);
     const sinceOwner = this.receiptTracker.msSinceActive(sessionKey);
@@ -732,6 +735,7 @@ export class BotRouter {
       const answer = await this.conversationService.teamAnswerToResume(
         conversationId,
         aiData.context,
+        waitMinutes,
       );
       if (!answer) return;
       teamResume = true;
@@ -987,6 +991,7 @@ export class BotRouter {
       (await this.conversationService.teamAnswerToResume(
         conversationId,
         aiData.context,
+        waitMinutes,
       ))
     ) {
       situation.push(TEAM_ANSWER_NOTE);
@@ -2718,7 +2723,8 @@ export class BotRouter {
     this.logger.debug(`Debounce cancelado por mensaje humano en ${sessionKey}`);
 
     const phoneNumber = conversationAddress(jid);
-    const { text } = this.extractContent(message);
+    const extracted = this.extractContent(message);
+    const text = extracted.text ?? (extracted.hasImage ? '[imagen]' : null);
     if (!text) return;
 
     const botConfig = await this.botConfigService.getConfigForRouting(
@@ -2761,6 +2767,7 @@ export class BotRouter {
       (await this.conversationService.teamAnswerToResume(
         conversation.id,
         context,
+        botConfig.humanTakeoverMinutes ?? 10,
       )) !== null;
     const answersPhoto = continuesAnswer || awaitingPhotoPrice;
     if (!answersPhoto && endsHandoff) {
@@ -2778,7 +2785,7 @@ export class BotRouter {
         },
       });
       this.logger.log(
-        `El equipo respondió con un precio la foto de ${maskChat(phoneNumber)}: el bot sigue con la cita 5 minutos después de su último mensaje.`,
+        `El equipo respondió la consulta de ${maskChat(phoneNumber)}: el bot sigue ${botConfig.humanTakeoverMinutes ?? 10} minutos después de su último mensaje.`,
       );
       this.scheduleRetry(
         {
@@ -2789,7 +2796,10 @@ export class BotRouter {
           connectionId,
           conversationId: conversation.id,
         },
-        Math.max(TEAM_ANSWER_TAKEOVER_MS, OWNER_ACTIVE_DISCARD_MS) + 1000,
+        Math.max(
+          (botConfig.humanTakeoverMinutes ?? 10) * 60_000,
+          OWNER_ACTIVE_DISCARD_MS,
+        ) + 1000,
       );
       return;
     }

@@ -183,7 +183,7 @@ export class ConversationService {
     botConfigId: string,
     phoneNumber: string,
     since: Date,
-  ): Promise<{ id: string; createdAt: Date; answersPhoto: boolean } | null> {
+  ): Promise<{ id: string; createdAt: Date } | null> {
     const conversation = await this.prisma.conversation.findFirst({
       where: { botConfigId, phoneNumber },
       orderBy: { createdAt: 'desc' },
@@ -205,14 +205,13 @@ export class ConversationService {
       orderBy: { createdAt: 'desc' },
       select: { id: true, createdAt: true },
     });
-    return message
-      ? { ...message, answersPhoto: context[TEAM_ANSWER_KEY] === message.id }
-      : null;
+    return message;
   }
 
   async teamAnswerToResume(
     conversationId: string,
     context: ConversationContext,
+    waitMinutes: number,
     now = Date.now(),
   ): Promise<{ id: string; content: string; createdAt: Date } | null> {
     const id = context[TEAM_ANSWER_KEY];
@@ -223,7 +222,9 @@ export class ConversationService {
         conversationId,
         direction: MessageDirection.OUTBOUND,
         processedBy: 'human',
-        createdAt: { gte: new Date(now - TEAM_ANSWER_RESUME_MS) },
+        createdAt: {
+          gte: new Date(now - waitMinutes * 60_000 - TEAM_ANSWER_RESUME_MS),
+        },
       },
       select: { id: true, content: true, createdAt: true },
     });
