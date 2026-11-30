@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import makeWASocket, {
+  WAMessageKey,
   WASocket,
   WAMessage,
   DisconnectReason,
@@ -31,6 +32,7 @@ import { OpsAlertService } from '../alerts/OpsAlert.service';
 import { WhatsAppContactService } from '../contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
 import { TtlCacheStore } from './TtlCacheStore';
+import { READ_TIMEOUT_MS, withTimeout } from './with-timeout';
 import {
   isIgnorableJid,
   isLidJid,
@@ -217,6 +219,23 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
   get(connectionId: string): WASocket | undefined {
     return this.sockets.get(connectionId);
+  }
+
+  async readMessages(
+    connectionId: string,
+    keys: WAMessageKey[],
+  ): Promise<void> {
+    const read = async () => {
+      const sock = this.get(connectionId);
+      if (!sock) return;
+      await withTimeout(
+        sock.readMessages(keys),
+        READ_TIMEOUT_MS,
+        'readMessages',
+      );
+    };
+    const limiter = this.limiter.get(connectionId);
+    await (limiter ? limiter.runExclusive(read) : read());
   }
 
   isConnected(connectionId: string): boolean {

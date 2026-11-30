@@ -119,6 +119,17 @@ export class BaileysMessageSender {
         });
         return { success: true };
       } else {
+        if (
+          conversationId &&
+          sentBy === 'human' &&
+          result?.errorCode === 'SEND_TIMEOUT'
+        ) {
+          await this.conversationService.saveHumanOutbound(
+            conversationId,
+            content,
+            connectionId ?? undefined,
+          );
+        }
         this.logger.error(`Fallo enviando a ${phoneNumber}: ${result?.error}`);
         this.eventBus.publish(EVENT_TYPES.CHANNEL_SEND_FAILED, {
           phoneNumber,

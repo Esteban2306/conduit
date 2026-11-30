@@ -361,7 +361,7 @@ export class BotRouter {
         `Mensage de ${phoneNumber} igonrado: anguedad ${Math.round(messageAgeMs / 60000)} min > limite ${botConfig.maxMessageAgeMinutes} min`,
       );
 
-      if (!silent) await this.markAsRead(message, connectionId);
+      if (!silent) void this.markAsRead(message, connectionId);
       return;
     }
 
@@ -384,7 +384,7 @@ export class BotRouter {
     }
 
     if (!text && !hasImage) {
-      if (!silent) await this.markAsRead(message, connectionId);
+      if (!silent) void this.markAsRead(message, connectionId);
       return;
     }
 
@@ -437,7 +437,7 @@ export class BotRouter {
       this.logger.debug(
         `Acuse de recibo de ${phoneNumber}: "${text}" (sin pregunta abierta). Marcando leído.`,
       );
-      await this.markAsRead(message, connectionId);
+      void this.markAsRead(message, connectionId);
       return;
     }
 
@@ -3003,14 +3003,15 @@ export class BotRouter {
       const ids = pending
         .map((m) => m.waMessageId)
         .filter((id): id is string => !!id);
-      const sock = this.sessionManager.get(turn.connectionId);
-      if (ids.length === 0 || !sock) return;
+      if (ids.length === 0 || !this.sessionManager.get(turn.connectionId))
+        return;
 
       await this.sleep(readDelayMs());
       const remoteJid = isLidAddress(turn.phoneNumber)
         ? turn.phoneNumber
         : phoneToJid(turn.phoneNumber);
-      await sock.readMessages(
+      await this.sessionManager.readMessages(
+        turn.connectionId,
         ids.map((id) => ({ remoteJid, id, fromMe: false })),
       );
     } catch (err) {
@@ -3025,10 +3026,9 @@ export class BotRouter {
     connectionId: string,
   ): Promise<void> {
     try {
-      const sock = this.sessionManager.get(connectionId);
-      if (!sock || !message.key.remoteJid) return;
+      if (!message.key.remoteJid) return;
 
-      await sock.readMessages([message.key]);
+      await this.sessionManager.readMessages(connectionId, [message.key]);
     } catch (err) {
       this.logger.debug(`no se puede marcar como leido: ${err.message}`);
     }

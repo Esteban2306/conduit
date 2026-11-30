@@ -202,6 +202,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
           delayMs: verdict.delayMs,
           countAttempt: true,
           error: result.error,
+          keep: result.errorCode === 'SEND_TIMEOUT',
         });
         return 'blocked';
       case 'fail':

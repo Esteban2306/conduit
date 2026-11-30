@@ -132,6 +132,23 @@ describe('BaileysMessageSender', () => {
     expect(w.dispatcher.kick).not.toHaveBeenCalled();
   });
 
+  it('si WhatsApp no confirma el mensaje del equipo, informa el fallo pero igual activa el takeover', async () => {
+    const w = setup();
+    w.plugin.send.mockResolvedValueOnce({
+      success: false,
+      errorCode: 'SEND_TIMEOUT',
+      error: 'sin confirmar',
+    } as never);
+    const result = await w.send('Te espero', { sentBy: 'human' });
+
+    expect(result).toEqual({ success: false, error: 'sin confirmar' });
+    expect(w.conversations.saveHumanOutbound).toHaveBeenCalledWith(
+      'c1',
+      'Te espero',
+      'conn',
+    );
+  });
+
   it('el mensaje de una persona del equipo se envía directo, sin dividir, y activa el takeover', async () => {
     const w = setup();
     const result = await w.send('Uno.\n\nDos.', { sentBy: 'human' });

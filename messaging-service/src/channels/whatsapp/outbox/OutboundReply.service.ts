@@ -113,16 +113,24 @@ export class OutboundReplyService {
 
   async release(
     id: string,
-    options: { delayMs: number; countAttempt: boolean; error?: string },
+    options: {
+      delayMs: number;
+      countAttempt: boolean;
+      error?: string;
+      keep?: boolean;
+    },
   ): Promise<void> {
     // Sin pisar un descarte: si el cliente escribió mientras tanto, la
     // respuesta ya quedó SUPERSEDED y no debe volver a la cola.
     await this.prisma.outboundReply.updateMany({
-      where: { id, status: { not: OutboundReplyStatus.SUPERSEDED } },
+      where: options.keep
+        ? { id }
+        : { id, status: { not: OutboundReplyStatus.SUPERSEDED } },
       data: {
         status: OutboundReplyStatus.PENDING,
         nextAttemptAt: new Date(Date.now() + options.delayMs),
         lastError: options.error ?? null,
+        ...(options.keep && { supersedable: false }),
         ...(options.countAttempt && { attempts: { increment: 1 } }),
       },
     });

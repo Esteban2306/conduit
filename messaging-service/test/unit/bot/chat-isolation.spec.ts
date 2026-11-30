@@ -521,7 +521,11 @@ function world(
     }),
     presenceSubscribe: later(() => undefined),
   };
-  const sessionManager = { get: () => socket };
+  const sessionManager = {
+    get: () => socket,
+    readMessages: (_connectionId: string, keys: unknown) =>
+      socket.readMessages(keys),
+  };
   const eventBus = {
     publish: jest.fn(),
     publishAsync: jest.fn(

@@ -9,7 +9,7 @@ const clamp = (value: number, min: number, max: number): number =>
 export const READ_DELAY_MIN_MS = 1_000;
 export const READ_DELAY_MAX_MS = 4_000;
 export const TYPING_MIN_MS = 1_200;
-export const TYPING_MAX_MS = 5_000;
+export const TYPING_MAX_MS = 9_000;
 export const DEBOUNCE_JITTER = 0.25;
 
 /** Cuánto tarda una persona en abrir el chat y leer: 1–4 s. */
@@ -19,7 +19,7 @@ export function readDelayMs(rng: Rng = Math.random): number {
 
 /**
  * Tiempo de "escribiendo": proporcional al largo (45–70 ms por carácter, con
- * un ritmo distinto en cada mensaje), nunca menos de 1,2 s ni más de 5 s para
+ * un ritmo distinto en cada mensaje), nunca menos de 1,2 s ni más de 9 s para
  * no volver lenta la conversación.
  */
 export function typingMs(textLength: number, rng: Rng = Math.random): number {

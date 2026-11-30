@@ -139,10 +139,16 @@ class FakeOutbox {
   };
   release = async (
     id: string,
-    o: { delayMs: number; countAttempt: boolean; error?: string },
+    o: {
+      delayMs: number;
+      countAttempt: boolean;
+      error?: string;
+      keep?: boolean;
+    },
   ) => {
     const row = this.rows.find((r) => r.id === id)!;
-    if (row.status === OutboundReplyStatus.SUPERSEDED) return;
+    if (row.status === OutboundReplyStatus.SUPERSEDED && !o.keep) return;
+    if (o.keep) row.supersedable = false;
     row.status = OutboundReplyStatus.PENDING;
     row.nextAttemptAt = new Date(Date.now() + o.delayMs);
     row.lastError = o.error ?? null;
@@ -251,6 +257,24 @@ const failure = (extra: Record<string, unknown>) => () => ({
 });
 
 describe('OutboundReplyDispatcher', () => {
+  it('un envío sin confirmar ya no se descarta aunque el cliente escriba: pudo haber llegado', async () => {
+    const w = setup();
+    w.outbox.add('conv-1', '573001', ['Hola']);
+    w.script.push(failure({ errorCode: 'SEND_TIMEOUT', retryable: true }));
+    await w.dispatcher.tick();
+    const row = w.outbox.rows[0];
+
+    expect(row.supersedable).toBe(false);
+    expect(row.status).toBe(OutboundReplyStatus.PENDING);
+
+    w.conversations.hasNewInboundSince.mockResolvedValue(true);
+    row.nextAttemptAt = new Date(Date.now() - 1);
+    await w.dispatcher.tick();
+
+    await expect(w.gates[1]!()).resolves.toBe('send');
+    expect(w.sends[1].messageId).toBe(w.sends[0].messageId);
+  });
+
   it('entrega las burbujas en orden y guarda lo enviado como un solo mensaje', async () => {
     const w = setup();
     w.outbox.add('conv-1', '573001', ['Uno.', 'Dos.']);

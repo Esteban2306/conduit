@@ -121,6 +121,7 @@ export class BaileysRateLimiter {
   private readonly conversationQueue: QueuedJob[] = [];
   private readonly campaignQueue: QueuedJob[] = [];
   private processing = false;
+  private exclusive: Promise<unknown> = Promise.resolve();
   private wake: (() => void) | null = null;
   private lastWaitLog: string | null = null;
 
@@ -282,6 +283,12 @@ export class BaileysRateLimiter {
       if (lane === 'conversation') this.wake?.();
       void this.process();
     });
+  }
+
+  runExclusive<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.exclusive.then(work);
+    this.exclusive = run.catch(() => undefined);
+    return run;
   }
 
   enterReconnectThrottle(): void {
@@ -482,7 +489,7 @@ export class BaileysRateLimiter {
 
     let result: unknown;
     try {
-      result = await job.execute();
+      result = await this.runExclusive(job.execute);
     } catch (error) {
       this.handleFailure(job, { retryable: job.retryable, rejectWith: error });
       return;
