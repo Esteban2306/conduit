@@ -48,7 +48,13 @@ export function takeoverEndsAt(
 
 export const TEAM_ANSWER_RESUME_MS = 60 * 60 * 1000;
 
-export const TEAM_ANSWER_TURN = `[aviso del sistema: la persona del equipo le escribió en este chat (sus mensajes son los últimos) y la clienta todavía no ha escrito nada nuevo. Solo si dejó algo concreto que continuar, sigue tú desde ahí, sin saludar ni repetir lo que dijo el equipo: si le recomendó un servicio o producto, preséntaselo y ofrécele agendarlo o pedirlo; si le dio un precio y ya se sabe de qué, guárdalo con la herramienta del precio del equipo si la tienes y continúa el paso en que iban (por ejemplo, confirma en una sola pregunta el servicio, el día, la hora y ese precio). Si ella había preguntado algo que nadie le ha contestado, respóndelo. En cualquier otro caso (pidió una foto o un dato, dijo que va a revisar, se despidió, habló de otro tema o tienes dudas) responde solo ${NO_REPLY_MARKER}]`;
+const TEAM_WORD_RULES =
+  'Lo que dijo la persona del equipo manda sobre el catálogo: nombra el servicio como ella lo nombró y respeta su precio; nunca digas que no existe o no está en el catálogo, ni des otro precio o rango, ni propongas otro servicio. Si no logras identificarlo en el catálogo, no guardes nada y solo pregúntale qué día le queda bien para eso.';
+
+export const TEAM_ANSWER_TURN = `[aviso del sistema: la persona del equipo le escribió en este chat (sus mensajes son los últimos) y la clienta todavía no ha escrito nada nuevo. Lo que escribas lo lee la clienta: no contestes a este aviso ni le hables a nadie del equipo. Decide según lo que escribió el equipo:
+A) Recomendó un servicio o producto (con o sin precio), o dio un precio y en la conversación ya se habló de un servicio (aunque la clienta lo llamara distinto o tú dijeras que no lo había): escríbele ahora, sin saludar ni repetir todo lo que dijo el equipo, y ofrécele agendarlo o pedirlo preguntándole qué día le queda bien. Si hay precio, guárdalo antes con la herramienta del precio del equipo, si la tienes. ${TEAM_WORD_RULES}
+B) Solo pidió una foto o un dato, dijo que va a revisar, se despidió, habló de otro tema, o dio un precio sin que se sepa de qué: responde solo ${NO_REPLY_MARKER}
+Si ella había preguntado algo que nadie le ha contestado, respóndelo.]`;
 
 export function isHandoffPause(context: Record<string, unknown>): boolean {
   const reason = context.botPauseReason;
@@ -56,7 +62,7 @@ export function isHandoffPause(context: Record<string, unknown>): boolean {
 }
 
 export const TEAM_ANSWER_NOTE =
-  'La persona del equipo ya le respondió en este chat (su último mensaje está en el historial). Tómalo como dato cierto: si es un precio, es el precio de su servicio; guárdalo con la herramienta del precio del equipo si la tienes, no lo cuestiones ni lo compares con el rango y sigue agendando con ese precio, sin pasar el chat a una persona por eso.';
+  'La persona del equipo ya le respondió en este chat (su último mensaje está en el historial). Tómalo como dato cierto: si es un precio, es el precio de su servicio; guárdalo con la herramienta del precio del equipo si la tienes, no lo cuestiones ni lo compares con el rango y sigue agendando con ese precio, sin pasar el chat a una persona por eso. Si recomendó un servicio, usa el nombre que ella usó y nunca digas que no existe ni propongas otro.';
 
 const HAIR_PHOTO_REQUEST =
   /\b(?:envi[ae]|enviame|envianos|manda|mandame|mandanos|comparte|compartenos|compartime|adjunta)\b[^.?!\n]{0,80}\bfotos?\b[^.?!\n]{0,80}\b(?:cabello|pelo)\b/;

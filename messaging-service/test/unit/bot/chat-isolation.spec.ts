@@ -58,6 +58,7 @@ interface StoredMessage {
 }
 
 class Store {
+  identity: { agent: string; business: string } | null = null;
   lastOutboundValue: { content: string; at: Date } | null = null;
   historyValue: Array<{ role: string; content: string }> = [];
   resets: Array<{ id: string; since: Date }> = [];
@@ -662,6 +663,7 @@ function world(
     {
       handle: intentHandle,
       afterSlimTurn,
+      identity: () => Promise.resolve(store.identity),
       markNoticesDelivered,
     } as never,
     {
@@ -1390,6 +1392,25 @@ describe('Aislamiento de chats (etapa 1)', () => {
     w.inbound(A, '¿Tienen cupo el jueves?');
     await settle(DELAY_MS + 2_000);
     expect(w.aiCalls).toEqual(['Hola', '¿Tienen cupo el jueves?']);
+  });
+
+  it('si la primera respuesta del modelo no saluda, el servidor la presenta una sola vez', async () => {
+    const store = new Store();
+    store.identity = { agent: 'Sofía', business: 'el Spa' };
+    const w = world(store, (m) =>
+      m.includes('hora') ? 'Nuestro horario es:' : 'Hola, con gusto te cuento.',
+    );
+    w.inbound(A, '¿a qué hora abren?');
+    await settle(DELAY_MS + 2_000);
+    expect(w.sends.at(-1)?.content).toBe(
+      '¡Hola! 🌿 Soy Sofía de el Spa.\n\nNuestro horario es:',
+    );
+    w.inbound(A, '¿y a qué hora cierran?');
+    await settle(DELAY_MS + 2_000);
+    expect(w.sends.at(-1)?.content).toBe('Nuestro horario es:');
+    w.inbound(B, 'Quiero información');
+    await settle(DELAY_MS + 2_000);
+    expect(w.sends.at(-1)?.content).toBe('Hola, con gusto te cuento.');
   });
 
   it('cuando el equipo escribe en un chat traspasado, termina la pausa del traspaso', async () => {

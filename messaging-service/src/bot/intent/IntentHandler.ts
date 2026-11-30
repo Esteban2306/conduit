@@ -11,7 +11,12 @@ import {
   AI_CLASSIFIER_MAX_WORDS,
   IntentAiClassifier,
 } from './IntentAiClassifier';
-import { BotIntentSet, IntentRepository } from './IntentRepository.service';
+import {
+  BotIntentSet,
+  IntentRepository,
+  UNNAMED_AGENT,
+  UNNAMED_BUSINESS,
+} from './IntentRepository.service';
 import { Classification, IntentResolver } from './IntentResolver';
 import { IntentMetricsService } from './intent-metrics.service';
 import {
@@ -335,6 +340,19 @@ export class IntentHandler {
       latencyMs: Date.now() - started,
     });
     return { handled: true };
+  }
+
+  async identity(
+    botConfigId: string,
+  ): Promise<{ agent: string; business: string } | null> {
+    try {
+      const { agent, business } = await this.repository.forBot(botConfigId);
+      return agent === UNNAMED_AGENT || business === UNNAMED_BUSINESS
+        ? null
+        : { agent, business };
+    } catch {
+      return null;
+    }
   }
 
   private activeFlow(turn: IntentTurn, set: BotIntentSet): IntentRecord | null {

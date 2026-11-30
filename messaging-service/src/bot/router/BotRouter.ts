@@ -93,6 +93,7 @@ import {
   ALREADY_GREETED_NOTE,
   GREETED_WINDOW_MS,
   withoutRepeatedGreeting,
+  withIntroduction,
 } from './repeated-greeting';
 import { promisesHumanContact } from '../handoff/handoff-promise';
 import { TurnBudget } from '../ai/turn-budget';
@@ -1342,7 +1343,17 @@ export class BotRouter {
 
     let aiResult: Awaited<ReturnType<AiOrchestrator['generateResponse']>>;
     try {
-      aiResult = await generate();
+      aiResult = await generate(
+        teamResume
+          ? {
+              reasoningMode: 'AUTO',
+              maxTokens: Math.max(
+                builtPrompt.maxTokens ?? 0,
+                TEAM_RESUME_MIN_TOKENS,
+              ),
+            }
+          : {},
+      );
     } catch (error) {
       const detail = maskError(error);
       this.logger.error(`IA no disponible para ${phoneNumber}: ${detail}`);
@@ -1863,6 +1874,18 @@ export class BotRouter {
     }
 
     reply = stripTeamMarker(reply);
+    if (
+      firstContact &&
+      !teamResume &&
+      !greetedEarlier &&
+      !modelHandoff &&
+      !guarded.replaced
+    ) {
+      reply = withIntroduction(
+        reply,
+        await this.intentHandler.identity((botConfig as { id: string }).id),
+      );
+    }
 
     // Se espera el envío dentro del lock: la respuesta queda guardada antes
     // de la siguiente pasada, así lo ya respondido no vuelve a verse como
@@ -3031,6 +3054,7 @@ export class BotRouter {
 }
 
 const OWNER_ACTIVE_DISCARD_MS = 30_000;
+const TEAM_RESUME_MIN_TOKENS = 2_000;
 
 const TEAM_REVIEW_VERDICTS = new Set<string>(['VALID', 'NEEDS_REVIEW']);
 

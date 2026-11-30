@@ -4,7 +4,7 @@ const KEY_TOKEN = /https?:\/\/\S+|[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s-]{5,}\d/g;
 const MIN_WORD_LENGTH = 5;
 const WORD_COVERAGE = 0.7;
 const PHONE_TAIL_DIGITS = 10;
-const GREETING_BUBBLE = /^(?:hola|buen[oa]s|qu[eé] gusto)/i;
+const GREETING_BUBBLE = /^[¡!\s]*(?:hola|buen[oa]s|qu[eé] gusto)/i;
 const GREETING_MAX_CHARS = 160;
 
 function keyTokensOf(text: string): string[] {

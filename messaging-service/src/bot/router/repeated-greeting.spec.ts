@@ -1,4 +1,5 @@
-import { withoutRepeatedGreeting } from './repeated-greeting';
+import { withNotices } from './notice-coverage';
+import { withoutRepeatedGreeting, withIntroduction } from './repeated-greeting';
 
 describe('dentro de una conversación el bot saluda una sola vez', () => {
   it('quita el saludo con su nombre y deja la pregunta', () => {
@@ -32,5 +33,34 @@ describe('dentro de una conversación el bot saluda una sola vez', () => {
     ]) {
       expect(withoutRepeatedGreeting(text)).toBe(text);
     }
+  });
+});
+
+describe('presentación en la primera respuesta', () => {
+  const identity = { agent: 'Sofía', business: 'el Spa' };
+
+  it('antepone el saludo solo cuando falta', () => {
+    expect(withIntroduction('Nuestro horario es:', identity)).toBe(
+      '¡Hola! 🌿 Soy Sofía de el Spa.\n\nNuestro horario es:',
+    );
+    expect(withIntroduction('¡Hola, Ana! Claro.', identity)).toBe(
+      '¡Hola, Ana! Claro.',
+    );
+    expect(withIntroduction('Buenos días 🌿', identity)).toBe('Buenos días 🌿');
+    expect(withIntroduction('Nuestro horario es:', null)).toBe(
+      'Nuestro horario es:',
+    );
+  });
+
+  it('el aviso de primer contacto queda después del saludo, no antes', () => {
+    const reply = withIntroduction('Hay cupo a las 8:00.', identity);
+    const parts = withNotices(reply, [
+      'Desde ahora yo atiendo por aquí.',
+    ]).split('\n\n');
+    expect(parts).toEqual([
+      '¡Hola! 🌿 Soy Sofía de el Spa.',
+      'Desde ahora yo atiendo por aquí.',
+      'Hay cupo a las 8:00.',
+    ]);
   });
 });
