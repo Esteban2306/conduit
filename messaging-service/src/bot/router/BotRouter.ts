@@ -70,6 +70,9 @@ import {
   AWAITING_TEAM_KEY,
   TEAM_ANSWER_KEY,
   TEAM_ANSWER_TURN,
+  SILENT_RESUME_KEY,
+  ADVICE_WAIT_MS,
+  adviceWaitEndsAt,
   TEAM_ANSWER_NOTE,
   AWAITING_TEAM_MAX_MS,
   PHOTO_REQUESTED_KEY,
@@ -548,6 +551,9 @@ export class BotRouter {
       await this.conversationService.findById(conversationId);
     await this.conversationService.resumeBot(conversationId);
     await this.conversationService.restoreIgnoredSinceLastReply(conversationId);
+    await this.conversationService.updateContext(conversationId, {
+      contextPatch: { [AWAITING_ADVICE_KEY]: null },
+    });
 
     if (!conversation.lastConnectionId) return;
     const botConfig = await this.botConfigService.getConfigForRouting(
@@ -637,8 +643,9 @@ export class BotRouter {
     last: { at: Date } | null,
     minutes: number,
     context: Record<string, unknown>,
+    wroteAt: Date = new Date(),
   ): boolean {
-    if (!last || Date.now() - last.at.getTime() <= minutes * 60_000) {
+    if (!last || wroteAt.getTime() - last.at.getTime() <= minutes * 60_000) {
       return false;
     }
     const closed = context.closedAt;
@@ -676,6 +683,33 @@ export class BotRouter {
         botConfig.humanTakeoverMinutes ?? 10,
       )) === null
     );
+  }
+
+  private async waitsForTeamUntil(
+    conversationId: string,
+    aiData: {
+      context: Record<string, unknown>;
+      pending: Array<{ hasImage: boolean; createdAt: Date }>;
+    },
+    waitMinutes: number,
+  ): Promise<Date | null> {
+    if (aiData.pending.length === 0) return null;
+    const hasImage = aiData.pending.some((m) => m.hasImage);
+    const adviceEnd = adviceWaitEndsAt(aiData.context);
+    if (adviceEnd) return hasImage ? null : adviceEnd;
+    if (!hasImage) return null;
+    const answer = await this.conversationService.teamAnswerToResume(
+      conversationId,
+      aiData.context,
+      waitMinutes,
+    );
+    if (!answer) return null;
+    const photo = aiData.pending
+      .filter((m) => m.hasImage && m.createdAt > answer.createdAt)
+      .at(-1);
+    if (!photo) return null;
+    const end = photo.createdAt.getTime() + ADVICE_WAIT_MS;
+    return end > Date.now() ? new Date(end) : null;
   }
 
   private scheduleRetry(turn: TurnContext, delayMs: number): void {
@@ -731,13 +765,25 @@ export class BotRouter {
       botConfig.maxHistoryMessages,
     );
     let teamResume = false;
+    const holdUntil = await this.waitsForTeamUntil(
+      conversationId,
+      aiData,
+      waitMinutes,
+    );
+    if (holdUntil) {
+      this.logger.log(
+        `Se espera al equipo en el chat de ${maskChat(phoneNumber)} hasta ${holdUntil.toISOString()}.`,
+      );
+      this.scheduleRetry(turn, holdUntil.getTime() - Date.now() + 1000);
+      return;
+    }
     if (aiData.pending.length === 0) {
       const answer = await this.conversationService.teamAnswerToResume(
         conversationId,
         aiData.context,
         waitMinutes,
       );
-      if (!answer) return;
+      if (!answer || aiData.context[SILENT_RESUME_KEY] === answer.id) return;
       teamResume = true;
       aiData.pending = [
         {
@@ -766,6 +812,7 @@ export class BotRouter {
         lastBotMessage,
         botConfig.conversationTimeoutMinutes ?? 60,
         aiData.context,
+        aiData.pending[0]?.createdAt,
       );
     const greetedEarlier =
       freshStart &&
@@ -1299,7 +1346,25 @@ export class BotRouter {
     } catch (error) {
       const detail = maskError(error);
       this.logger.error(`IA no disponible para ${phoneNumber}: ${detail}`);
+      if (teamResume) return;
       await this.handleAiUnavailable(turn, aiData.context, detail);
+      return;
+    }
+
+    if (
+      teamResume &&
+      isNoReply(aiResult.content) &&
+      !(aiResult.toolCallsExecuted ?? []).some(
+        (call) => call.ok && !readOnlyTools.has(call.name),
+      )
+    ) {
+      this.replyMetrics.increment('silenced');
+      this.logger.log(
+        `Nada que continuar tras la respuesta del equipo en ${conversationId}: el bot no escribe.`,
+      );
+      await this.conversationService.updateContext(conversationId, {
+        contextPatch: { [SILENT_RESUME_KEY]: turnId },
+      });
       return;
     }
 

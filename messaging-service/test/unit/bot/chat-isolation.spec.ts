@@ -1268,6 +1268,130 @@ describe('Aislamiento de chats (etapa 1)', () => {
     expect(w.aiCalls.at(-1)).toBe(TEAM_ANSWER_TURN);
   });
 
+  const consulted = (store: Store, reply: (m: string) => string) => {
+    const w = world(store, reply);
+    w.setTools(['consultar_al_equipo']);
+    w.setToolResults({
+      consultar_al_equipo: {
+        status: 'SUCCESS',
+        body: { teamNotified: true, awaitTeamAnswer: true },
+      },
+    });
+    w.setToolScript(async (exec, call) => {
+      if (call === 1)
+        await exec({ name: 'consultar_al_equipo', arguments: {} });
+    });
+    return w;
+  };
+  const ASK = 'No sé qué tratamiento me sirve';
+
+  it('sin respuesta del equipo, el bot calla una hora y luego contesta lo pendiente sin empezar de cero', async () => {
+    const store = new Store();
+    const w = consulted(store, (m) => `respuesta a: ${m}`);
+    w.inbound(A, ASK);
+    await settle(DELAY_MS + 2_000);
+    store.lastOutboundValue = { content: 'ya le pasé tu caso', at: new Date() };
+    await settle(3 * 60_000);
+    w.inbound(A, '¿siguen ahí?');
+    await settle(55 * 60_000);
+    expect(w.aiCalls).toEqual([ASK]);
+    await settle(4 * 60_000);
+    expect(w.aiCalls).toEqual([ASK, '¿siguen ahí?']);
+    expect(store.resets).toHaveLength(0);
+    expect(store.conversationOf(A)!.context.botPausedUntil).toBeUndefined();
+    expect(w.handoffPerform).not.toHaveBeenCalled();
+  });
+
+  it('sin respuesta del equipo y sin mensajes de la clienta, el bot no escribe nada', async () => {
+    const store = new Store();
+    const w = consulted(store, (m) => `respuesta a: ${m}`);
+    w.inbound(A, ASK);
+    await settle(DELAY_MS + 2_000);
+    await settle(70 * 60_000);
+    expect(w.aiCalls).toEqual([ASK]);
+    expect(w.sends).toHaveLength(1);
+  });
+
+  it('si la clienta manda una foto tras la respuesta del equipo, el bot espera a que el equipo conteste', async () => {
+    const store = new Store();
+    const w = consulted(store, (m) =>
+      m === TEAM_ANSWER_TURN ? '[NO_RESPONDER]' : `respuesta a: ${m}`,
+    );
+    w.inbound(A, ASK);
+    await settle(DELAY_MS + 2_000);
+    w.ownerWrites(A, 'Mándame una foto de tu cabello');
+    await settle(3 * 60_000);
+    w.inboundImage(A);
+    await settle(30 * 60_000);
+    expect(w.aiCalls).toEqual([ASK]);
+    w.ownerWrites(A, 'Te conviene la terapia, 250 mil');
+    await settle(9 * 60_000);
+    expect(w.aiCalls).toHaveLength(1);
+    await settle(3 * 60_000);
+    expect(w.aiCalls).toHaveLength(2);
+  });
+
+  it('si el modelo no ve nada que continuar, no envía nada, no pausa y no vuelve a intentarlo', async () => {
+    const store = new Store();
+    const w = consulted(store, (m) =>
+      m === TEAM_ANSWER_TURN ? '[NO_RESPONDER]' : `respuesta a: ${m}`,
+    );
+    w.inbound(A, ASK);
+    await settle(DELAY_MS + 2_000);
+    w.ownerWrites(A, 'Déjame revisar y te digo');
+    await settle(11 * 60_000);
+    expect(w.aiCalls).toEqual([ASK, TEAM_ANSWER_TURN]);
+    expect(w.sends).toHaveLength(1);
+    expect(w.handoffPerform).not.toHaveBeenCalled();
+    expect(
+      store.messages.filter((m) => m.processedBy === 'human'),
+    ).toHaveLength(1);
+    expect(store.conversationOf(A)!.context.retomaCallada).toEqual(
+      expect.any(String),
+    );
+    await settle(30 * 60_000);
+    expect(w.aiCalls).toHaveLength(2);
+    w.inbound(A, '¿Y entonces?');
+    await settle(DELAY_MS + 2_000);
+    expect(w.aiCalls.at(-1)).toBe('¿Y entonces?');
+  });
+
+  it('una foto durante la espera de asesoría se atiende de inmediato', async () => {
+    const store = new Store();
+    const w = consulted(store, (m) => `respuesta a: ${m}`);
+    w.inbound(A, ASK);
+    await settle(DELAY_MS + 2_000);
+    w.inboundImage(A);
+    await settle(DELAY_MS + 2_000);
+    expect(w.aiCalls).toHaveLength(2);
+  });
+
+  it('si el equipo contesta tarde tras una foto, el bot no empieza la conversación de cero', async () => {
+    const store = new Store();
+    const w = consulted(store, (m) => `respuesta a: ${m}`);
+    w.inbound(A, ASK);
+    await settle(DELAY_MS + 2_000);
+    w.ownerWrites(A, 'Mándame una foto de tu cabello');
+    store.lastOutboundValue = { content: 'Mándame una foto', at: new Date() };
+    await settle(2 * 60_000);
+    w.inboundImage(A);
+    await settle(65 * 60_000);
+    expect(w.aiCalls).toHaveLength(2);
+    expect(store.resets).toHaveLength(0);
+  });
+
+  it('esperar el precio de una imagen sin consulta no calla al bot', async () => {
+    const store = new Store();
+    const w = world(store);
+    w.inbound(A, 'Hola');
+    await settle(DELAY_MS + 2_000);
+    store.conversationOf(A)!.context.esperaRespuestaEquipo =
+      new Date().toISOString();
+    w.inbound(A, '¿Tienen cupo el jueves?');
+    await settle(DELAY_MS + 2_000);
+    expect(w.aiCalls).toEqual(['Hola', '¿Tienen cupo el jueves?']);
+  });
+
   it('cuando el equipo escribe en un chat traspasado, termina la pausa del traspaso', async () => {
     const store = new Store();
     const w = world(store);

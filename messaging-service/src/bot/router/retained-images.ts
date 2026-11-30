@@ -1,4 +1,4 @@
-export const RETAINED_IMAGE_MS = 30 * 60_000;
+export const RETAINED_IMAGE_MS = 75 * 60_000;
 
 export class RetainedImages<T> {
   private readonly entries = new Map<
