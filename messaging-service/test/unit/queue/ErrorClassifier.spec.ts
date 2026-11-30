@@ -68,3 +68,11 @@ describe('ErrorClassifier', () => {
     });
   });
 });
+
+describe('envío sin confirmar de una campaña', () => {
+  it('sin id fijo no se reintenta', () => {
+    expect(ErrorClassifier.classify('SEND_TIMEOUT', false).retryable).toBe(
+      false,
+    );
+  });
+});
