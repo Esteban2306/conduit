@@ -5,6 +5,7 @@ import makeWASocket, {
   WAMessage,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
 } from '@whiskeysockets/baileys';
 import { hostname } from 'os';
@@ -58,6 +59,7 @@ interface SocketState {
   connectedAt: number | null;
   connected: boolean;
   stopped: boolean;
+  isPaired: () => boolean;
 }
 
 @Injectable()
@@ -67,6 +69,8 @@ export class BaileysSessionManager implements OnApplicationShutdown {
   private readonly states = new Map<string, SocketState>();
   private readonly starting = new Map<string, Promise<void>>();
   private botRouter: BotRouter | null = null;
+  private lastWebVersion?: [number, number, number];
+  private readonly VERSION_TIMEOUT_MS = 10_000;
 
   private readonly RECEIPT_MAX_AGE_MS = 5 * 60 * 1000;
   /**
@@ -296,19 +300,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       );
     }
 
-    let version: [number, number, number] | undefined;
-
-    try {
-      const versionInfo = await fetchLatestBaileysVersion();
-      version = versionInfo.version;
-      this.logger.log(
-        `Versión de protocolo WhatsApp Web: ${version.join('.')} | ¿es la más reciente conocida por la librería?: ${versionInfo.isLatest}`,
-      );
-    } catch (error) {
-      this.logger.warn(
-        `No fue posible consultar la versión vigente de WhatsApp Web, usando el valor por defecto de la librería: ${this.errorMessage(error)}`,
-      );
-    }
+    const version = await this.protocolVersion();
 
     const logger = this.buildSilentLogger();
     const socket = makeWASocket({
@@ -340,10 +332,57 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       connectedAt: null,
       connected: false,
       stopped: false,
+      isPaired: () => Boolean(authState.creds.me?.id),
     };
     this.states.set(connectionId, state);
     this.sockets.set(connectionId, socket);
     this.bindEvents(connectionId, socket, state, saveCreds);
+  }
+
+  private async protocolVersion(): Promise<
+    [number, number, number] | undefined
+  > {
+    const pinned = /^(\d+)\.(\d+)\.(\d+)$/.exec(
+      process.env.WHATSAPP_WEB_VERSION?.trim() ?? '',
+    );
+    if (pinned) {
+      this.logger.warn(
+        `Versión de WhatsApp Web fijada por WHATSAPP_WEB_VERSION: ${pinned[0]}`,
+      );
+      return [Number(pinned[1]), Number(pinned[2]), Number(pinned[3])];
+    }
+    try {
+      const web = await fetchLatestWaWebVersion({
+        signal: AbortSignal.timeout(this.VERSION_TIMEOUT_MS),
+      });
+      if (web.isLatest) {
+        this.lastWebVersion = web.version;
+        this.logger.log(
+          `Versión de protocolo WhatsApp Web: ${web.version.join('.')}`,
+        );
+        return web.version;
+      }
+      this.logger.warn('WhatsApp Web no entregó su versión vigente.');
+    } catch (error) {
+      this.logger.warn(
+        `No fue posible consultar la versión vigente de WhatsApp Web: ${this.errorMessage(error)}`,
+      );
+    }
+    if (this.lastWebVersion) return this.lastWebVersion;
+    try {
+      const { version } = await fetchLatestBaileysVersion({
+        signal: AbortSignal.timeout(this.VERSION_TIMEOUT_MS),
+      });
+      this.logger.warn(
+        `Se usa la versión publicada por la librería (${version.join('.')}), que WhatsApp puede rechazar con 405.`,
+      );
+      return version;
+    } catch (error) {
+      this.logger.warn(
+        `Se usa la versión por defecto de la librería: ${this.errorMessage(error)}`,
+      );
+      return undefined;
+    }
   }
 
   private bindEvents(
@@ -669,7 +708,8 @@ export class BaileysSessionManager implements OnApplicationShutdown {
             attempts >= this.MAX_CONSECUTIVE_FAILURES &&
             streakDurationMs < this.STORM_WINDOW_MS
           ) {
-            const neverAuthenticated = state.connectedAt === null;
+            const neverAuthenticated =
+              !state.isPaired() && state.connectedAt === null;
 
             if (neverAuthenticated) {
               this.logger.error(
@@ -692,6 +732,9 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
             await this.connections
               .updateStatus(connectionId, 'ERROR' as const)
+              .catch(() => {});
+            await this.connections
+              .releaseSessionLease(connectionId, this.instanceId)
               .catch(() => {});
 
             this.reportRiskOncePerCooldown(connectionId, code);
@@ -971,7 +1014,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
         this.alertTeam(
           connectionId,
           state,
-          'WhatsApp rechaza la versión del protocolo (405) en 3 intentos: hay que actualizar Baileys. No es un bloqueo del número',
+          'WhatsApp rechaza la versión del protocolo (405) en 3 intentos: la versión de WhatsApp Web en uso quedó vieja. No es un bloqueo del número y la sesión guardada se conserva',
         );
       }
     }
