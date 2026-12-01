@@ -18,6 +18,9 @@ jest.mock('@whiskeysockets/baileys', () => ({
   fetchLatestBaileysVersion: jest
     .fn()
     .mockResolvedValue({ version: [2, 3000, 1], isLatest: true }),
+  fetchLatestWaWebVersion: jest
+    .fn()
+    .mockResolvedValue({ version: [2, 3000, 9], isLatest: true }),
   makeCacheableSignalKeyStore: jest.fn((keys: unknown) => keys),
   BufferJSON: { replacer: undefined, reviver: undefined },
   initAuthCreds: jest.fn(() => ({})),
@@ -41,6 +44,7 @@ class FakeSocket {
   end = jest.fn().mockResolvedValue(undefined);
 }
 
+import makeWASocket, { fetchLatestWaWebVersion } from '@whiskeysockets/baileys';
 import { BaileysPlugin } from 'src/channels/whatsapp/baileys/BaileysPlugin';
 import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
 
@@ -206,6 +210,7 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
   let manager: BaileysSessionManager;
   let alerts: { report: jest.Mock };
   let limiter: { reportDisconnect: jest.Mock };
+  let sessionRows: { findUnique: jest.Mock; deleteMany: jest.Mock };
 
   beforeEach(() => {
     fakeSockets.length = 0;
@@ -223,12 +228,11 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
       markConnected: jest.fn().mockResolvedValue({ numberConflict: false }),
       updateQR: jest.fn(),
     };
-    const prisma = {
-      whatsAppSession: {
-        findUnique: jest.fn().mockResolvedValue(null),
-        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
-      },
+    sessionRows = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     };
+    const prisma = { whatsAppSession: sessionRows };
     alerts = { report: jest.fn() };
     limiter = { reportDisconnect: jest.fn() };
     manager = new BaileysSessionManager(
@@ -260,6 +264,89 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
       lastDisconnect: { error: { output: { statusCode: code, payload: {} } } },
     });
   }
+
+  async function failSixTimes(code: number) {
+    await manager.start('c1');
+    for (let i = 0; i < 6; i++) {
+      const count = fakeSockets.length;
+      fakeSockets[count - 1].ev.emit('connection.update', {
+        connection: 'close',
+        lastDisconnect: {
+          error: { output: { statusCode: code, payload: {} } },
+        },
+      });
+      for (let s = 0; s < 120 && fakeSockets.length === count; s++) {
+        await jest.advanceTimersByTimeAsync(1_000);
+      }
+    }
+  }
+
+  it('una línea ya vinculada nunca pierde sus credenciales aunque WhatsApp la rechace 6 veces (405)', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      sessionRows.findUnique.mockResolvedValue({
+        data: {
+          noiseKey: 'n',
+          signedIdentityKey: 's',
+          registrationId: 1,
+          me: { id: '573000000000:1@s.whatsapp.net' },
+        },
+        updatedAt: new Date(),
+      });
+      await failSixTimes(405);
+
+      expect(connections.updateStatus).toHaveBeenCalledWith('c1', 'ERROR');
+      expect(connections.releaseSessionLease).toHaveBeenCalled();
+      expect(sessionRows.deleteMany).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('un intento de vinculación que nunca se autenticó sí se limpia', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      await failSixTimes(500);
+
+      expect(sessionRows.deleteMany).toHaveBeenCalledWith({
+        where: { connectionId: 'c1' },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('usa la versión que entrega WhatsApp Web y, si no la puede leer, la última buena', async () => {
+    const versions = () =>
+      jest
+        .mocked(makeWASocket)
+        .mock.calls.slice(-1)
+        .map(([config]) => config.version);
+
+    await manager.start('c1');
+    expect(versions()).toEqual([[2, 3000, 9]]);
+
+    await manager.stop('c1');
+    jest.mocked(fetchLatestWaWebVersion).mockResolvedValueOnce({
+      version: [2, 3000, 1],
+      isLatest: false,
+    });
+    await manager.start('c1');
+    expect(versions()).toEqual([[2, 3000, 9]]);
+  });
+
+  it('WHATSAPP_WEB_VERSION fija la versión cuando haga falta', async () => {
+    process.env.WHATSAPP_WEB_VERSION = '2.3000.77';
+    try {
+      await manager.start('c1');
+
+      expect(jest.mocked(makeWASocket).mock.calls.at(-1)?.[0].version).toEqual([
+        2, 3000, 77,
+      ]);
+    } finally {
+      delete process.env.WHATSAPP_WEB_VERSION;
+    }
+  });
 
   it('no abre socket si otra instancia tiene el lease', async () => {
     connections.acquireSessionLease.mockResolvedValue(
