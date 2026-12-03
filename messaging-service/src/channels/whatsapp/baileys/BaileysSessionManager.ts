@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
+import { sleep } from 'src/shared/utils/sleep';
 import { maskPhone } from 'src/shared/security/mask-phone';
 import { ConfigService } from '@nestjs/config';
 import makeWASocket, {
@@ -19,7 +20,7 @@ import { WhatsAppConnectionService } from '../WhatsAppConnection.service';
 import { BaileysRateLimiter, WarmupLevel } from './BaileysRateLimiter';
 import { SessionDecryptError, usePrismaAuthState } from './BaileysAuthState';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
-import { messageReceiptTracker } from './MessageReceiptTracker';
+import { MessageReceiptTracker } from './MessageReceiptTracker';
 import { BaileysRateLimiterRegistry } from './BaileysRateLimiterRegistry';
 import { BotSentMessageRegistry } from 'src/channels/whatsapp/baileys/BotSentMessageRegistry';
 import {
@@ -122,7 +123,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
     private readonly prisma: PrismaService,
     private readonly connections: WhatsAppConnectionService,
     private readonly limiter: BaileysRateLimiterRegistry,
-    private readonly receiptTracker: messageReceiptTracker,
+    private readonly receiptTracker: MessageReceiptTracker,
     private readonly botSentRegistry: BotSentMessageRegistry,
     private readonly contacts: WhatsAppContactService,
     private readonly sentMessages: SentMessageStore,
@@ -680,7 +681,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
             this.logger.warn(
               `Conexión ${connectionId}: WhatsApp respondió 403. Un solo 403 puede ser pasajero: se confirma con un segundo intento antes de darla por bloqueada.`,
             );
-            await this.sleep(
+            await sleep(
               Math.round(
                 this.FORBIDDEN_RECHECK_MS * (0.8 + Math.random() * 0.4),
               ),
@@ -785,7 +786,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
             `Reintento #${attempts} para ${connectionId} en ${Math.round(backoff / 1000)}s`,
           );
 
-          await this.sleep(backoff);
+          await sleep(backoff);
           if (state.stopped) return;
 
           await this.connections
@@ -1148,9 +1149,5 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
   private errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

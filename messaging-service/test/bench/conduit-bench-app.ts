@@ -43,7 +43,6 @@ export function prepareConduitEnv(runtimeDir: string): void {
     isolatedEnv(CONDUIT_ROOT, {
       NODE_ENV: 'development',
       PORT: String(BENCH.conduitPort),
-      API_SECRET_KEY: randomBytes(24).toString('hex'),
       FRONTEND_URL: 'http://127.0.0.1:3999',
       JWT_SECRET: randomBytes(32).toString('hex'),
       INTEGRATION_ENCRYPTION_KEY: randomBytes(32).toString('hex'),

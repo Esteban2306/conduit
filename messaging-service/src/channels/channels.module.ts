@@ -19,7 +19,7 @@ import { BotRouter } from 'src/bot/router/BotRouter';
 import { BotModule } from 'src/bot/bot.module';
 import { EventModule } from 'src/infra/events/event.module';
 import { BaileysMessageSender } from './whatsapp/baileys/BaileysMessageSender';
-import { messageReceiptTracker } from './whatsapp/baileys/MessageReceiptTracker';
+import { MessageReceiptTracker } from './whatsapp/baileys/MessageReceiptTracker';
 import { ConnectionController } from './whatsapp/Connection.controller';
 import { WhatsAppConnectionService } from './whatsapp/WhatsAppConnection.service';
 import { LineAdoptionService } from './whatsapp/LineAdoption.service';
@@ -56,7 +56,7 @@ import { SentMessageStore } from './whatsapp/baileys/SentMessageStore';
     NumberConflictHandler,
     BaileysSessionManager,
     WhatsAppConnectionService,
-    messageReceiptTracker,
+    MessageReceiptTracker,
     BotSentMessageRegistry,
     SentMessageStore,
     OutboundReplyService,
@@ -72,7 +72,7 @@ import { SentMessageStore } from './whatsapp/baileys/SentMessageStore';
     BaileysMessageSender,
     BaileysSessionManager,
     WhatsAppConnectionService,
-    messageReceiptTracker,
+    MessageReceiptTracker,
     BotSentMessageRegistry,
     OutboundReplyService,
   ],

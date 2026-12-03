@@ -24,7 +24,7 @@ import { exposedVariables } from 'src/bot/specialists/facts';
 import { LEGACY_IMAGE_OUTPUT_SCHEMA } from 'src/bot/specialists/backfill/backfill-specialists';
 import { outputSchemaDocumentSchema } from 'src/bot/specialists/contracts';
 import { MessageDebouncer } from 'src/bot/router/MessageDebouncer';
-import { messageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
+import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
 import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { ReplyMetricsService } from 'src/bot/router/reply-metrics.service';
@@ -513,7 +513,7 @@ function world(
   }> = [];
   const conversations = store.service();
   const debouncer = new MessageDebouncer();
-  const tracker = new messageReceiptTracker();
+  const tracker = new MessageReceiptTracker();
   const order: string[] = [];
   const socket = {
     readMessages: later((_keys?: unknown) => {

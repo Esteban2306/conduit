@@ -1,4 +1,5 @@
 import { LegacyImageUsageService } from '../ai/LegacyImageUsage.service';
+import { sleep } from 'src/shared/utils/sleep';
 import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   IMAGE_NOT_ANALYZED,
@@ -45,7 +46,7 @@ import {
 } from '../specialists/facts';
 import { ConversationContext } from '../conversation/interfaces/ConversationContext';
 import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
-import { messageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
+import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
 import { MessageDebouncer } from './MessageDebouncer';
 import { BuiltPrompt, PromptEngine } from '../prompt/PromptEngine';
 import type { SystemBlocks } from '../ai/interface/AiProvider';
@@ -256,7 +257,7 @@ export class BotRouter {
     private readonly eventBus: EventBusService,
     private readonly aiOrchestrator: AiOrchestrator,
     private readonly imageAnalysisService: ImageAnalysisService,
-    private readonly receiptTracker: messageReceiptTracker,
+    private readonly receiptTracker: MessageReceiptTracker,
     private readonly debouncer: MessageDebouncer,
     private readonly promptEngine: PromptEngine,
     private readonly toolDefinitionService: ToolDefinitionService,
@@ -2560,13 +2561,13 @@ export class BotRouter {
       if (this.receiptTracker.isTyping(turn.sessionKey)) {
         if (Date.now() >= deadline) return false;
         held = true;
-        await this.sleep(this.TYPING_POLL_MS);
+        await sleep(this.TYPING_POLL_MS);
         continue;
       }
       if (held) {
         // Acaba de dejar de escribir: puede retomar o enviar enseguida.
         held = false;
-        await this.sleep(this.TYPING_SETTLE_MS);
+        await sleep(this.TYPING_SETTLE_MS);
         continue;
       }
       return false;
@@ -3011,7 +3012,7 @@ export class BotRouter {
       if (ids.length === 0 || !this.sessionManager.get(turn.connectionId))
         return;
 
-      await this.sleep(readDelayMs());
+      await sleep(readDelayMs());
       const remoteJid = isLidAddress(turn.phoneNumber)
         ? turn.phoneNumber
         : phoneToJid(turn.phoneNumber);
@@ -3037,10 +3038,6 @@ export class BotRouter {
     } catch (err) {
       this.logger.debug(`no se puede marcar como leido: ${err.message}`);
     }
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private publishResponseRequest(

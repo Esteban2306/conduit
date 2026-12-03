@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
-export class messageReceiptTracker {
+export class MessageReceiptTracker {
   private readonly activeChats = new Map<string, number>();
   private readonly typingChats = new Map<string, number>();
   private readonly TTL_MS = 5 * 60 * 1000;

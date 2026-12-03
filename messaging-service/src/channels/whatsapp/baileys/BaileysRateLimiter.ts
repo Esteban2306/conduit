@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { sleep } from 'src/shared/utils/sleep';
 import { ZonedClock } from '../utils/zoned-clock';
 
 /** Zona en la que se interpretan el horario activo y el corte del día. */
@@ -374,7 +375,7 @@ export class BaileysRateLimiter {
           this.logWait(lane, wait);
           // Las esperas de conversación son de segundos; las de campaña
           // pueden durar horas y se cortan si entra una conversación.
-          if (lane === 'conversation') await this.sleep(wait.ms);
+          if (lane === 'conversation') await sleep(wait.ms);
           else await this.interruptibleSleep(wait.ms);
           continue;
         }
@@ -771,10 +772,6 @@ export class BaileysRateLimiter {
 
   private randomInt(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((r) => setTimeout(r, ms));
   }
 
   /** Espera que termina antes si `wake()` se invoca (llegó una conversación). */

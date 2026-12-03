@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
+import { sleep } from 'src/shared/utils/sleep';
 import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
 
 export const ENCRYPTED_FIELD = '__enc';
@@ -63,8 +64,6 @@ export function isIdentityIntact(creds: unknown): boolean {
     c.registrationId !== undefined
   );
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function withRetries<T>(operation: () => Promise<T>): Promise<T> {
   let lastError: unknown;

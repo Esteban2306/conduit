@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { sleep } from 'src/shared/utils/sleep';
 import {
   ChannelSendPayload,
   ChannelSendResult,
@@ -252,7 +253,7 @@ export class BaileysPlugin implements IChannelPlugin {
   ): Promise<Exclude<SendGate, 'send'> | null> {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      await this.sleep(Math.min(1000, end - Date.now()));
+      await sleep(Math.min(1000, end - Date.now()));
       const verdict = await this.checkGate(payload);
       if (verdict !== 'send') return verdict;
     }
@@ -320,10 +321,6 @@ export class BaileysPlugin implements IChannelPlugin {
 
   private randomInt(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private addInvisibleVariation(text: string): string {

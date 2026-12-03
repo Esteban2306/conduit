@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { sleep } from 'src/shared/utils/sleep';
 import { assertSafeOutboundUrl } from 'src/shared/security/outbound-url';
 import { ToolInvocationStatus } from '@prisma/client';
 import { createHash } from 'crypto';
@@ -338,14 +339,14 @@ export class ToolExecutorService {
         const inProgress =
           response.status === 409 && body?.code === 'IDEMPOTENCY_IN_PROGRESS';
         if (inProgress && attempt < MAX_ATTEMPTS) {
-          await this.sleep(Math.min(1500, Math.max(0, left() - 1_000)));
+          await sleep(Math.min(1500, Math.max(0, left() - 1_000)));
           continue;
         }
         return { response, body };
       } catch (error) {
         lastError = error;
         if (attempt < MAX_ATTEMPTS) {
-          await this.sleep(Math.min(1000, Math.max(0, left() - 1_000)));
+          await sleep(Math.min(1000, Math.max(0, left() - 1_000)));
           continue;
         }
       } finally {
@@ -353,10 +354,6 @@ export class ToolExecutorService {
       }
     }
     throw lastError ?? new Error('Timeout al invocar la tool');
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private computeIdempotencyKey(

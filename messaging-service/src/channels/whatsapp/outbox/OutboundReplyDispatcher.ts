@@ -14,7 +14,7 @@ import type { SendGate } from 'src/channels/types/IChannelPlugin';
 import { OpsAlertService } from '../alerts/OpsAlert.service';
 import { BaileysPlugin } from '../baileys/BaileysPlugin';
 import { BaileysSessionManager } from '../baileys/BaileysSessionManager';
-import { messageReceiptTracker } from '../baileys/MessageReceiptTracker';
+import { MessageReceiptTracker } from '../baileys/MessageReceiptTracker';
 import { isLidAddress, phoneToJid } from '../utils/jid.util';
 import { chatKey } from '../utils/chat-key';
 import { OutboundReplyService } from './OutboundReply.service';
@@ -49,7 +49,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
     private readonly conversations: ConversationService,
     private readonly eventBus: EventBusService,
     private readonly alerts: OpsAlertService,
-    private readonly receiptTracker: messageReceiptTracker,
+    private readonly receiptTracker: MessageReceiptTracker,
   ) {}
 
   onModuleInit(): void {
