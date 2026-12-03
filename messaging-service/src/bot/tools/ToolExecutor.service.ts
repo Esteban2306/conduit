@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { sleep } from 'src/shared/utils/sleep';
-import { assertSafeOutboundUrl } from 'src/shared/security/outbound-url';
+import { Agent } from 'undici';
+import {
+  assertSafeOutboundUrl,
+  safeLookup,
+} from 'src/shared/security/outbound-url';
 import { ToolInvocationStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
@@ -85,6 +89,8 @@ type Decision =
   | { ok: true; granted: Granted; unverified?: undefined }
   | { ok: true; granted: null; unverified: UnverifiedReason }
   | { ok: false; outcome: ToolCallOutcome };
+
+const SAFE_DISPATCHER = new Agent({ connect: { lookup: safeLookup } });
 
 @Injectable()
 export class ToolExecutorService {
@@ -328,12 +334,15 @@ export class ToolExecutorService {
         Math.max(budgetMs, MIN_ATTEMPT_MS),
       );
       try {
-        const response = await fetch(url, {
+        const guarded: RequestInit & { dispatcher: Agent } = {
           ...init,
           // Una redirección podría llevar a un host interno sin pasar por la validación.
           redirect: 'error',
           signal: controller.signal,
-        });
+          // La IP validada es la misma a la que conecta el socket (anti DNS rebinding).
+          dispatcher: SAFE_DISPATCHER,
+        };
+        const response = await fetch(url, guarded);
         const body = await response.json().catch(() => null);
 
         const inProgress =
