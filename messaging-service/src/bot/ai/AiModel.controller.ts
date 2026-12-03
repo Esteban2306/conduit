@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import { Controller, Optional, Param, Patch, UseGuards } from '@nestjs/common';
 import { AiModelRole } from '@prisma/client';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -12,6 +13,7 @@ import { AiOrchestrator } from './AiOrchestrator';
 import { AudioTranscriptionService } from './AudioTranscriptionService';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Bot Config')
 @Controller('bot/config')
 export class AiModelController {

@@ -1,23 +1,29 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
+import { ADMIN_SCOPE, ApiKeyScope, knownScopes } from './api-key-scopes';
 
 const KEY_PREFIX_LENGTH = 12;
 
 interface ValidatedApiKey {
   tenantId: string;
   apiKeyId: string;
+  scopes: ApiKeyScope[];
 }
 
 @Injectable()
 export class ApiKeyService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(tenantId: string, name: string): Promise<{ key: string }> {
+  async create(
+    tenantId: string,
+    name: string,
+    scopes: ApiKeyScope[] = [ADMIN_SCOPE],
+  ): Promise<{ key: string }> {
     const { rawKey, keyPrefix, keyHash } = this.generateKey();
 
     await this.prisma.apiKey.create({
-      data: { tenantId, name, keyPrefix, keyHash, isActive: true },
+      data: { tenantId, name, keyPrefix, keyHash, isActive: true, scopes },
     });
 
     return { key: rawKey };
@@ -30,6 +36,7 @@ export class ApiKeyService {
         id: true,
         name: true,
         keyPrefix: true,
+        scopes: true,
         isActive: true,
         lastUsedAt: true,
         createdAt: true,
@@ -53,6 +60,7 @@ export class ApiKeyService {
 
     const candidate = await this.prisma.apiKey.findFirst({
       where: { keyPrefix, isActive: true },
+      select: { id: true, tenantId: true, keyHash: true, scopes: true },
     });
 
     if (!candidate) return null;
@@ -71,7 +79,11 @@ export class ApiKeyService {
       .update({ where: { id: candidate.id }, data: { lastUsedAt: new Date() } })
       .catch(() => {});
 
-    return { tenantId: candidate.tenantId, apiKeyId: candidate.id };
+    return {
+      tenantId: candidate.tenantId,
+      apiKeyId: candidate.id,
+      scopes: knownScopes(candidate.scopes),
+    };
   }
 
   private generateKey(): {

@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   BadRequestException,
   Body,
@@ -36,6 +37,7 @@ import {
  * control y responder como persona. Todo acotado al tenant del usuario.
  */
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Bot conversations')
 @Controller('bots/:botId')
 export class ConversationAdminController {
@@ -48,6 +50,7 @@ export class ConversationAdminController {
     @Optional() private readonly muted?: MutedContactService,
   ) {}
 
+  @RequireScope('conversations:read')
   @Get('conversations')
   @ApiOperation({ summary: 'Conversaciones del bot (más recientes primero)' })
   async list(
@@ -83,6 +86,7 @@ export class ConversationAdminController {
     };
   }
 
+  @RequireScope('conversations:read')
   @Get('conversations/:conversationId/messages')
   @ApiOperation({
     summary: 'Historial de una conversación (paginado hacia atrás)',

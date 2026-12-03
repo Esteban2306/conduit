@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Controller,
   Get,
@@ -24,6 +25,7 @@ import {
 } from './SpecialistVerificationService';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Specialists')
 @Controller()
 export class SpecialistVerificationController {

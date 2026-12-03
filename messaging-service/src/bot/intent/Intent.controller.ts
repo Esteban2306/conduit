@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -19,6 +20,7 @@ import { IntentRepository } from './IntentRepository.service';
 import type { IntentInput } from './intent-validation';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @Controller('bots/:botId/intents')
 export class IntentController {
   constructor(

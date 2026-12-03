@@ -735,6 +735,8 @@ model ApiKey {
   name        String
   keyPrefix   String
   keyHash     String
+  // Las keys existentes quedan como 'admin' (acceso total); ver src/auth/api/api-key-scopes.ts.
+  scopes      String[]  @default(["admin"])
   isActive    Boolean   @default(true)
   lastUsedAt  DateTime?
   createdAt   DateTime  @default(now())

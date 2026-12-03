@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -16,6 +17,7 @@ import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { SpecialistModelService } from './SpecialistModelService';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Specialists')
 @Controller('specialists/:id/models')
 export class SpecialistModelController {

@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   BadRequestException,
   Body,
@@ -29,6 +30,7 @@ export class MuteContactDto {
 }
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Bot conversations')
 @Controller('bots/:botId/muted-contacts')
 export class MutedContactsController {

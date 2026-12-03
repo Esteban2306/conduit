@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import { UpdateBotConfigDto } from 'src/bot/dto/update-bot-config.dto';
 import {
   Body,
@@ -19,6 +20,7 @@ import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Bot Config')
 @Controller('bot/config')
 export class BotConfigController {

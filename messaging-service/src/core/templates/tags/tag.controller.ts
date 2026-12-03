@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -23,6 +24,7 @@ import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('templates')
 @ApiTags('Tags')
 @Controller('tags')
 export class TagController {

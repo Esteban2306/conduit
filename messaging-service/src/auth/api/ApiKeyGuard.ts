@@ -7,6 +7,7 @@ import {
 import type { Request } from 'express';
 import { UserRole } from '@prisma/client';
 import { ApiKeyService } from './ApiKeyService';
+import type { ApiKeyPrincipal } from './api-key-scopes';
 
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
@@ -25,11 +26,13 @@ export class ApiKeyGuard implements CanActivate {
       throw new UnauthorizedException('API key inválida o revocada.');
     }
 
-    (request as Request & { user?: unknown }).user = {
+    const principal: ApiKeyPrincipal = {
       sub: `apikey:${result.apiKeyId}`,
       tenantId: result.tenantId,
       role: UserRole.ADMIN,
+      scopes: result.scopes,
     };
+    (request as Request & { user?: ApiKeyPrincipal }).user = principal;
 
     return true;
   }

@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -38,6 +39,7 @@ export class ExternalDataController {
   }
 
   @UseGuards(ApiAuthGuard)
+  @RequireScope('external')
   @Post(':botId/variables')
   injectDirect(
     @Param('botId') botId: string,
@@ -54,6 +56,7 @@ export class ExternalDataController {
   }
 
   @UseGuards(ApiAuthGuard)
+  @RequireScope('external')
   @Get(':botId/variables')
   getVariables(
     @Param('botId') botId: string,
@@ -64,6 +67,7 @@ export class ExternalDataController {
   }
 
   @UseGuards(ApiAuthGuard)
+  @RequireScope('external')
   @Delete(':botId/variables')
   deleteVariables(
     @Param('botId') botId: string,
@@ -74,12 +78,14 @@ export class ExternalDataController {
   }
 
   @UseGuards(ApiAuthGuard)
+  @RequireScope('external')
   @Get(':botId/mappings')
   getMappings(@Param('botId') botId: string, @CurrentUser() user: JwtPayload) {
     return this.service.getAllMappings(botId, user.tenantId);
   }
 
   @UseGuards(ApiAuthGuard)
+  @RequireScope('external')
   @Post(':botId/mappings/:eventType')
   upsertMapping(
     @Param('botId') botId: string,
@@ -98,6 +104,7 @@ export class ExternalDataController {
   }
 
   @UseGuards(ApiAuthGuard)
+  @RequireScope('external')
   @Delete(':botId/mappings/:eventType')
   deleteMapping(
     @Param('botId') botId: string,
@@ -108,6 +115,7 @@ export class ExternalDataController {
   }
 
   @UseGuards(ApiAuthGuard)
+  @RequireScope('external')
   @Get(':botId/events')
   getEvents(
     @Param('botId') botId: string,

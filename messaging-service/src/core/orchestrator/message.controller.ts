@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -33,6 +34,7 @@ import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('messages:send')
 @ApiTags('Messages')
 @Controller('messages')
 export class MessageController {
@@ -120,6 +122,7 @@ export class MessageController {
     return this.orchestrator.dispatchFromFile(user.tenantId, file, dto);
   }
 
+  @RequireScope('messages:read')
   @Get()
   @ApiOperation({
     summary:
@@ -145,6 +148,7 @@ export class MessageController {
     return this.orchestrator.listMessage(user.tenantId, filters);
   }
 
+  @RequireScope('messages:read')
   @Get(':id/status')
   @ApiOperation({ summary: 'Consulta el estado de un mensaje' })
   getStatus(@Param('id') id: string, @CurrentUser() user: JwtPayload) {

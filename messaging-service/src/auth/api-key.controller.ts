@@ -11,10 +11,13 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from './decorators/current-user.decorator';
 import type { JwtPayload } from './types/jwt.types';
 import { JwtGuard } from './guards/jwt-auth.guard';
+import { TenantAdminGuard } from './guards/tenant-admin.guard';
 import { ApiKeyService } from './api/ApiKeyService';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 
-@UseGuards(JwtGuard)
+// Solo propietario/administrador: una key hereda rol ADMIN, así que permitir
+// que un MEMBER las cree sería una escalada de privilegios.
+@UseGuards(JwtGuard, TenantAdminGuard)
 @ApiTags('API Keys')
 @Controller('auth/api-keys')
 export class ApiKeyController {
@@ -27,7 +30,7 @@ export class ApiKeyController {
       'El valor de la key se devuelve UNA sola vez en la respuesta. Guárdalo de inmediato en el backend consumidor — Conduit no lo vuelve a mostrar después.',
   })
   create(@CurrentUser() user: JwtPayload, @Body() dto: CreateApiKeyDto) {
-    return this.apiKeyService.create(user.tenantId, dto.name);
+    return this.apiKeyService.create(user.tenantId, dto.name, dto.scopes);
   }
 
   @Get()
