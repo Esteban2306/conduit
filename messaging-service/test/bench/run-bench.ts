@@ -15,7 +15,13 @@ async function main(): Promise<void> {
   fs.mkdirSync(runtimeDir, { recursive: true });
 
   const spec = JSON.parse(
-    fs.readFileSync(path.join(__dirname, 'scenarios.json'), 'utf8'),
+    fs.readFileSync(
+      path.join(
+        __dirname,
+        process.env.BENCH_SCENARIOS_FILE ?? 'scenarios.json',
+      ),
+      'utf8',
+    ),
   ) as { scenarios: Scenario[] };
   const filter = process.env.BENCH_ONLY?.split(',').filter(Boolean);
   const scenarios = filter
