@@ -1191,13 +1191,19 @@ export class ConversationService {
     return { active, waitingPayment, completed, abandoned };
   }
 
-  async acquireLock(conversationId: string): Promise<boolean> {
+  /**
+   * Toma el lock del turno. `owner` identifica a quien lo toma: solo ese dueño
+   * podrá renovarlo o liberarlo (evita que un turno vencido libere el lock de
+   * otro). Sin `owner` se comporta como antes.
+   */
+  async acquireLock(conversationId: string, owner?: string): Promise<boolean> {
     try {
       const result = await this.prisma.$executeRaw`
       UPDATE "Conversation"
       SET 
         processing = true,
         "lockedUntil" = NOW() + INTERVAL '120 seconds',
+        "lockOwner" = ${owner ?? null},
         "updatedAt" = NOW()
       WHERE 
         id = ${conversationId}
@@ -1209,12 +1215,28 @@ export class ConversationService {
     }
   }
 
-  async releaseLock(conversationId: string): Promise<void> {
-    await this.prisma.conversation.update({
-      where: { id: conversationId },
+  /** Extiende el plazo del lock si `owner` aún lo tiene. */
+  async renewLock(conversationId: string, owner: string): Promise<boolean> {
+    const result = await this.prisma.$executeRaw`
+      UPDATE "Conversation"
+      SET "lockedUntil" = NOW() + INTERVAL '120 seconds'
+      WHERE id = ${conversationId}
+        AND processing = true
+        AND "lockOwner" = ${owner}
+    `;
+    return result > 0;
+  }
+
+  /** Con `owner`, libera solo si el lock sigue siendo suyo. */
+  async releaseLock(conversationId: string, owner?: string): Promise<void> {
+    await this.prisma.conversation.updateMany({
+      where: owner
+        ? { id: conversationId, lockOwner: owner }
+        : { id: conversationId },
       data: {
         processing: false,
         lockedUntil: null,
+        lockOwner: null,
       },
     });
   }
@@ -1245,6 +1267,7 @@ export class ConversationService {
       data: {
         processing: false,
         lockedUntil: null,
+        lockOwner: null,
       },
     });
 

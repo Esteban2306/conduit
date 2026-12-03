@@ -283,6 +283,7 @@ class Store {
       }),
       acquireLock: later(() => true),
       releaseLock: later(() => undefined),
+      renewLock: later(() => true),
       isBotPaused: jest.fn(() => false),
       countBotRepliesSince: later(() => 0),
       lastOutboundContent: later(() => null),

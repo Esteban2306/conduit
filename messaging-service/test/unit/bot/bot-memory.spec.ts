@@ -317,6 +317,7 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
     const conversationService = {
       acquireLock: jest.fn().mockResolvedValue(true),
       releaseLock: jest.fn().mockResolvedValue(undefined),
+      renewLock: jest.fn().mockResolvedValue(true),
     };
     const r = Object.create(BotRouter.prototype);
     Object.assign(r, {

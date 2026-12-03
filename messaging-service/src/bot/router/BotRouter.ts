@@ -13,6 +13,8 @@ import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 import { FACTS_KEY, markConsumed } from 'src/bot/specialists/facts';
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
+import { randomUUID } from 'node:crypto';
+import { startLeaseHeartbeat } from 'src/bot/conversation/lease-heartbeat';
 import { ChannelBridge } from './channel-bridge';
 import {
   extractContent,
@@ -178,6 +180,9 @@ export interface IncomingMessageDto {
   hasImage: boolean;
   imageUrl?: string;
 }
+
+/** Cada cuánto se renueva el lock del turno (el plazo es de 120 s). */
+const LOCK_RENEW_MS = 30_000;
 
 @Injectable()
 export class BotRouter {
@@ -552,7 +557,8 @@ export class BotRouter {
 
     this.processingConversations.add(id);
     try {
-      const locked = await this.conversationService.acquireLock(id);
+      const owner = randomUUID();
+      const locked = await this.conversationService.acquireLock(id, owner);
       if (!locked) {
         this.logger.warn(
           `Conversación ${id} bloqueada por otro proceso; se reintenta en breve.`,
@@ -561,6 +567,16 @@ export class BotRouter {
         return;
       }
 
+      // El turno puede durar más que el plazo del lock (varias pasadas, esperas
+      // de escritura): se renueva mientras trabajamos.
+      const stopHeartbeat = startLeaseHeartbeat(
+        () => this.conversationService.renewLock(id, owner),
+        LOCK_RENEW_MS,
+        () =>
+          this.logger.error(
+            `Se perdió el lock de la conversación ${id}: otra instancia la está procesando.`,
+          ),
+      );
       try {
         do {
           this.rerunRequested.delete(id);
@@ -573,8 +589,9 @@ export class BotRouter {
           !this.debouncer.hasPending(turn.sessionKey)
         );
       } finally {
+        stopHeartbeat();
         this.readGates.delete(id);
-        await this.conversationService.releaseLock(id);
+        await this.conversationService.releaseLock(id, owner);
       }
     } finally {
       this.processingConversations.delete(id);

@@ -449,6 +449,8 @@ model Conversation {
   processing    Boolean @default(false)
 
   lockedUntil DateTime?
+  // Dueño del lock del turno: solo quien lo tomó puede renovarlo o liberarlo.
+  lockOwner   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
