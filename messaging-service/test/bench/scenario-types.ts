@@ -44,6 +44,10 @@ export interface ScenarioExpect {
   finalState?: {
     reservationStatus?: string;
     reservationCountAtLeast?: number;
+    /** Cada regex debe coincidir con el nombre del dependiente de alguna reserva (para quién quedó la cita). */
+    dependentNamesMatch?: string[];
+    /** Cuántas reservas quedaron a nombre de quien escribe (sin dependiente). */
+    ownReservationCount?: number;
     clientNameMatches?: string;
     clientConsents?: string[];
   };

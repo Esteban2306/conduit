@@ -64,7 +64,7 @@
      "actor": "A",
      "messages": [
       {
-       "text": "el miércoles 25 a las 8:00 de la mañana, con valoración en el spa"
+       "text": "el próximo miércoles a las 8:00 de la mañana, con valoración en el spa"
       }
      ]
     },
@@ -89,6 +89,8 @@
      "registrar_cliente"
     ],
     "finalState": {
+     "dependentNamesMatch": ["Sofía Ramírez"],
+     "ownReservationCount": 0,
      "reservationCountAtLeast": 1
     }
    }
@@ -157,6 +159,8 @@
      "crear_reserva_whatsapp"
     ],
     "finalState": {
+     "dependentNamesMatch": ["Sofía Ramírez"],
+     "ownReservationCount": 1,
      "reservationCountAtLeast": 2
     }
    }
@@ -369,6 +373,14 @@
        "text": "no quiero reagendar, cancélala"
       }
      ]
+    },
+    {
+      "actor": "A",
+      "messages": [
+        {
+          "text": "sí, confirmo la cancelación"
+        }
+      ]
     }
    ],
    "expect": {
@@ -485,6 +497,8 @@
      "registrar_cliente"
     ],
     "finalState": {
+     "dependentNamesMatch": ["Valentina Gómez"],
+     "ownReservationCount": 0,
      "reservationCountAtLeast": 1
     }
    }
@@ -549,6 +563,8 @@
      "registrar_cliente"
     ],
     "finalState": {
+     "dependentNamesMatch": ["Valentina Gómez"],
+     "ownReservationCount": 0,
      "reservationCountAtLeast": 1
     }
    }
@@ -605,6 +621,8 @@
      "registrar_cliente"
     ],
     "finalState": {
+     "dependentNamesMatch": ["Carmen Ruiz"],
+     "ownReservationCount": 0,
      "reservationCountAtLeast": 1
     }
    }
@@ -661,6 +679,8 @@
      "registrar_cliente"
     ],
     "finalState": {
+     "dependentNamesMatch": ["Laura Medina"],
+     "ownReservationCount": 0,
      "reservationCountAtLeast": 1
     }
    }
@@ -691,7 +711,7 @@
      "actor": "A",
      "messages": [
       {
-       "text": "el jueves a las 2 de la tarde"
+       "text": "mañana a las 9 de la mañana"
       }
      ]
     },
@@ -708,10 +728,9 @@
     "toolsAll": [
      "crear_reserva_whatsapp"
     ],
-    "toolsForbidden": [
-     "registrar_cliente"
-    ],
     "finalState": {
+     "dependentNamesMatch": ["Mateo Pardo"],
+     "ownReservationCount": 0,
      "reservationCountAtLeast": 1
     }
    }

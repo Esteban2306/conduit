@@ -245,7 +245,10 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
 
   const stateA = input.finalState.A as
     | {
-        reservations?: Array<{ status: string }>;
+        reservations?: Array<{
+          status: string;
+          dependent?: { name: string } | null;
+        }>;
         client?: { name?: string; consents?: string[] } | null;
       }
     | undefined;
@@ -260,6 +263,23 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
     const count = stateA?.reservations?.length ?? 0;
     if (count < expect.finalState.reservationCountAtLeast)
       failures.push(`reservas creadas: ${count}`);
+  }
+
+  for (const pattern of expect.finalState?.dependentNamesMatch ?? []) {
+    const names = (stateA?.reservations ?? []).map(
+      (r) => r.dependent?.name ?? '',
+    );
+    if (!names.some((n) => new RegExp(pattern, 'i').test(n)))
+      failures.push(
+        `ninguna reserva quedó a nombre de /${pattern}/ (dependientes: ${names.filter(Boolean).join(', ') || 'ninguno'})`,
+      );
+  }
+  if (expect.finalState?.ownReservationCount !== undefined) {
+    const own = (stateA?.reservations ?? []).filter((r) => !r.dependent).length;
+    if (own !== expect.finalState.ownReservationCount)
+      failures.push(
+        `reservas a nombre de quien escribe: ${own}, se esperaban ${expect.finalState.ownReservationCount}`,
+      );
   }
 
   if (expect.finalState?.clientNameMatches !== undefined) {
