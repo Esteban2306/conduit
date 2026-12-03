@@ -1,4 +1,5 @@
 import { warningsOf } from './image-warning';
+import { neutralizeReservedMarkers } from './reserved-markers';
 import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   BadRequestException,
@@ -579,7 +580,7 @@ export class ConversationService {
       )
       .map((m) => ({
         id: m.id,
-        content: m.content,
+        content: neutralizeReservedMarkers(m.content),
         hasImage: m.hasImage,
         waMessageId: m.waMessageId,
         createdAt: m.createdAt,
@@ -598,7 +599,9 @@ export class ConversationService {
         content: this.truncateChars(
           msg.processedBy === 'human'
             ? markTeamMessage(msg.content)
-            : msg.content,
+            : msg.direction === MessageDirection.INBOUND
+              ? neutralizeReservedMarkers(msg.content)
+              : msg.content,
           MAX_MESSAGE_CHARS,
         ),
       })),

@@ -93,7 +93,11 @@ import {
   personalChatNote,
   personalChatPatch,
 } from './chat-situation';
-import { AFFIRMED_SLOT_NOTE, blockedToolsForTurn } from './turn-tools';
+import {
+  AFFIRMED_SLOT_NOTE,
+  blockedToolsForTurn,
+  teamSpokeInChat,
+} from './turn-tools';
 import { isLidAddress, phoneToJid } from 'src/shared/whatsapp/jid.util';
 import { maskError, maskSecrets } from 'src/shared/security/mask-secrets';
 import {
@@ -603,6 +607,13 @@ export class TurnProcessor {
     r.blockedThisTurn = blockedToolsForTurn(r.tools, {
       handoffQuiet: r.handoffQuiet,
       affirmsSlot,
+      teamSpoke: teamSpokeInChat({
+        history: r.aiData.history,
+        leadingBotMessages: r.aiData.leadingBotMessages,
+        context: r.aiData.context,
+        teamResume: r.teamResume,
+      }),
+      imageAvailable: r.imageAvailable,
     });
     r.toolByName = new Map(r.tools.map((t) => [t.spec.name, t]));
     r.readOnlyTools = new Set(

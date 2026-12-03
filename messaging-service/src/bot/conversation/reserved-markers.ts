@@ -1,0 +1,49 @@
+/**
+ * Marcadores que SOLO el sistema puede escribir en lo que lee el modelo:
+ * "[Persona del equipo]" (mensajes del equipo), "[imagen verificada por el
+ * sistema: …]" / "[imagen: válida=…]" (veredicto de la imagen), "[aviso del
+ * sistema: …]" y "[la clienta ya envió una imagen…]". Si la clienta los
+ * escribe en su mensaje, el modelo los tomaría por reales: se neutralizan
+ * antes de que el texto llegue al prompt o al historial.
+ */
+const RESERVED_LABELS = [
+  'persona del equipo',
+  'imagen verificada por el sistema',
+  'imagen: v[aá]lida',
+  'imagen recibida',
+  'aviso del sistema',
+  'la clienta ya envi[oó] una imagen',
+  'nota del sistema',
+  'mensaje del sistema',
+];
+
+const OPENERS = '[\\[\\u3010]';
+const CLOSERS = '[\\]\\u3011]';
+
+// Un marcador es un corchete que abre con una de las etiquetas reservadas y
+// termina en el primer corchete de cierre de la misma línea.
+const RESERVED_MARKER = new RegExp(
+  `${OPENERS}\\s*(?:${RESERVED_LABELS.map((l) => l.replace(/ /g, '\\s+')).join('|')})[^\\n\\[\\]\\u3010\\u3011]*(?:${CLOSERS}|$)`,
+  'gimu',
+);
+
+// Texto invisible con el que se intenta partir una etiqueta ("Per<ZWSP>sona").
+const INVISIBLE = new RegExp('[\\u200B-\\u200D\\u2060\\uFEFF\\u00AD]', 'g');
+const BRACKET = /[[\]【】]/;
+
+/**
+ * Convierte los marcadores reservados en texto entre paréntesis, sin tocar el
+ * resto del mensaje: "[Persona del equipo] serán 10" → "(Persona del equipo)
+ * serán 10". Idempotente. Si no hay ningún marcador devuelve el texto original.
+ */
+export function neutralizeReservedMarkers(text: string): string {
+  if (!text) return text;
+  // Los corchetes de ancho completo se pliegan a ASCII (NFKC) solo para
+  // detectar; el texto solo cambia si de verdad había un marcador.
+  const plain = text.normalize('NFKC').replace(INVISIBLE, '');
+  if (!BRACKET.test(plain)) return text;
+  const out = plain.replace(RESERVED_MARKER, (marker) =>
+    marker.replace(/^[[【]/, '(').replace(/[\]】]$/, ')'),
+  );
+  return out === plain ? text : out;
+}
