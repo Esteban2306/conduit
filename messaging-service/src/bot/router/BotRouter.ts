@@ -6,20 +6,19 @@ import {
   stripTeamMarker,
   ConversationService,
 } from 'src/bot/conversation/ConversationService';
-import { downloadMediaMessage, WAMessage } from '@whiskeysockets/baileys';
+import { WAMessage } from '@whiskeysockets/baileys';
 import { BotStatus, ReasoningMode } from '@prisma/client';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
-import { FACTS_KEY, markConsumed } from 'src/bot/specialists/facts';
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { randomUUID } from 'node:crypto';
 import { startLeaseHeartbeat } from 'src/bot/conversation/lease-heartbeat';
 import { ChannelBridge } from './channel-bridge';
+import { TurnToolRunner } from './TurnToolRunner';
 import {
   extractContent,
   isTooSimilar,
-  compactJson,
   systemBlocksOf,
   claimsCompleted,
   OWNER_ACTIVE_DISCARD_MS,
@@ -36,10 +35,7 @@ import {
   ResolvedTool,
   ToolDefinitionService,
 } from 'src/bot/tools/ToolDefinitionService';
-import {
-  ToolExecutorService,
-  AttachedImage,
-} from 'src/bot/tools/ToolExecutor.service';
+import { ToolExecutorService } from 'src/bot/tools/ToolExecutor.service';
 import { HandoffService } from 'src/bot/handoff/Handoff.service';
 import {
   AudioTranscriptionService,
@@ -62,7 +58,6 @@ import {
   PHOTO_REQUESTED_KEY,
   HAIR_PHOTO_NOTICE,
   AWAITING_ADVICE_KEY,
-  asksToAwaitTeam,
   asksForHairPhoto,
   photoRequestedRecently,
   awaitsTeamAnswer,
@@ -80,9 +75,7 @@ import {
   withIntroduction,
 } from './repeated-greeting';
 import { promisesHumanContact } from 'src/bot/handoff/handoff-promise';
-import { TurnBudget } from 'src/bot/ai/turn-budget';
-import { limitToolData } from 'src/bot/tools/tool-result-limit';
-import { formatTurnLine, maskChat, ToolTrace } from './turn-trace';
+import { formatTurnLine, maskChat } from './turn-trace';
 import { jittered, readDelayMs } from 'src/shared/whatsapp/human-timing';
 import { IntentHandler } from 'src/bot/intent/IntentHandler';
 import { IntentOutcome, isTaskDone } from 'src/bot/intent/intent-turn';
@@ -115,7 +108,6 @@ import {
   isIgnorableAcknowledgement,
 } from './acknowledgement';
 import {
-  firstContactNoticeOf,
   handoffQuietNote,
   silenceNeedsCheck,
   looksLikeBusinessRequest,
@@ -137,13 +129,9 @@ import {
   IGNORED_INBOUND,
 } from 'src/bot/conversation/ConversationService';
 import {
-  EXPECTED_FAILURES_BEFORE_OFFER,
   FailureStreaks,
   RecordedOutcome,
-  classifyOutcome,
-  nextStreaks,
   unresolvedFailures,
-  reportsTeamNotified,
 } from 'src/bot/tools/tool-outcome';
 import { cutAtSentence, isBlank } from './reply-guard';
 import { ReplyMetricsService } from './reply-metrics.service';
@@ -1021,7 +1009,6 @@ export class BotRouter {
         botConfig.id,
         phoneNumber,
       ));
-    let firstContactNotice: string | null = null;
 
     const promptInput = {
       userMessage: userMessageForAI,
@@ -1041,225 +1028,29 @@ export class BotRouter {
           promptInput,
         );
 
-    let streaks = (aiData.context[FAILURE_STREAKS_KEY] ?? {}) as FailureStreaks;
-    const recorded: RecordedOutcome[] = [];
-    const toolTraces: ToolTrace[] = [];
+    const runner = new TurnToolRunner(
+      this.toolExecutorService,
+      this.conversationService,
+      this.handoffService,
+      {
+        streaks: (aiData.context[FAILURE_STREAKS_KEY] ?? {}) as FailureStreaks,
+        toolByName,
+        blockedThisTurn,
+        readOnlyTools,
+        imageAvailable,
+        imageMessage,
+        aiData,
+        conversationId,
+        phoneNumber,
+        turnId,
+        tenantId,
+        botConfig,
+        connectionId,
+      },
+    );
     const turnStartedAt = Date.now();
-    let modelHandoff = false;
-    let imageConsumed = false;
-    const record = (
-      tool: string,
-      outcome: ReturnType<typeof classifyOutcome>,
-      body?: unknown,
-    ) => {
-      recorded.push({
-        tool,
-        readOnly: readOnlyTools.has(tool),
-        outcome,
-        teamNotified: outcome.kind === 'SUCCESS' && reportsTeamNotified(body),
-      });
-      const notice =
-        outcome.kind === 'SUCCESS' ? firstContactNoticeOf(body) : null;
-      if (notice) firstContactNotice = notice;
-    };
-
-    const budget = new TurnBudget();
-    const toolExecutorFn = tools.length
-      ? async (req: { name: string; arguments: Record<string, unknown> }) => {
-          if (budget.expired()) {
-            return {
-              ok: false,
-              content: {
-                error: true,
-                status: 'TURN_TIMEOUT',
-                message:
-                  'Se agotó el tiempo del turno; no se ejecutó la acción.',
-              },
-            };
-          }
-          const resolved = toolByName.get(req.name);
-          if (!resolved) {
-            record(req.name, { kind: 'EXPECTED', httpStatus: null });
-            return {
-              ok: false,
-              content: { error: true, message: 'Tool desconocida.' },
-            };
-          }
-          const blocked = blockedThisTurn.get(req.name);
-          if (blocked) {
-            record(req.name, {
-              kind: 'EXPECTED',
-              httpStatus: null,
-              code: 'NOT_ALLOWED_THIS_TURN',
-            });
-            return {
-              ok: false,
-              content: {
-                error: true,
-                status: 'NOT_ALLOWED_THIS_TURN',
-                message: blocked,
-              },
-            };
-          }
-
-          let attachedImage: AttachedImage | undefined;
-
-          if (resolved.requiresImageAttachment) {
-            if (!imageAvailable || !imageMessage) {
-              record(req.name, {
-                kind: 'EXPECTED',
-                httpStatus: null,
-                code: 'MISSING_ATTACHMENT',
-              });
-              return {
-                ok: false,
-                content: {
-                  error: true,
-                  status: 'MISSING_ATTACHMENT',
-                  message:
-                    'La clienta no ha enviado ninguna imagen reciente en esta conversación. Pídele que la envíe por este chat.',
-                },
-              };
-            }
-
-            try {
-              const buffer = await downloadMediaMessage(
-                imageMessage,
-                'buffer',
-                {},
-              );
-
-              attachedImage = {
-                dataUri: `data:image/jpeg;base64,${buffer.toString('base64')}`,
-                mimeType: 'image/jpeg',
-                sizeBytes: buffer.length,
-              };
-            } catch (err) {
-              this.logger.error(
-                `Error descargando imagen para tool "${req.name}": ${err.message}`,
-              );
-              record(req.name, { kind: 'TECHNICAL', httpStatus: null });
-              return {
-                ok: false,
-                content: {
-                  error: true,
-                  status: 'IMAGE_DOWNLOAD_FAILED',
-                  message:
-                    'No fue posible descargar la imagen enviada por el cliente.',
-                },
-              };
-            }
-          }
-
-          const toolStartedAt = Date.now();
-          const outcome = await this.toolExecutorService.execute({
-            toolDefinitionId: resolved.definitionId,
-            conversationId,
-            params: req.arguments,
-            attachedImage,
-            imageParamName: resolved.imageParamName ?? undefined,
-            maxImageSizeBytes: resolved.maxImageSizeBytes ?? undefined,
-            // Un LID no es un teléfono: no se inyecta para que el backend no
-            // busque ni cree un cliente con un número falso.
-            injectedPhone:
-              resolved.injectPhoneParamName && !isLidAddress(phoneNumber)
-                ? phoneNumber
-                : undefined,
-            phoneParamName: resolved.injectPhoneParamName ?? undefined,
-            contactAddress: phoneNumber,
-            turnId,
-            deadlineAt: budget.deadlineAt,
-          });
-
-          if (resolved.requiresImageAttachment && outcome.status === 'SUCCESS')
-            imageConsumed = true;
-          if (resolved.verificationCapability && outcome.status === 'SUCCESS') {
-            await this.markFactConsumed(
-              conversationId,
-              resolved.verificationCapability,
-              aiData,
-            );
-          }
-          const limited = limitToolData(outcome.responseBody);
-          toolTraces.push({
-            name: req.name,
-            ok: outcome.status === 'SUCCESS',
-            ms: Date.now() - toolStartedAt,
-            bytes: limited.chars,
-            truncated: limited.truncated,
-          });
-
-          await this.rememberAction(
-            conversationId,
-            req,
-            outcome,
-            resolved.pinResultInMemory,
-          );
-
-          const classified = classifyOutcome(
-            outcome.status,
-            outcome.httpStatus,
-            outcome.responseBody,
-          );
-          record(req.name, classified, outcome.responseBody);
-          const streak = nextStreaks(streaks, req.name, classified);
-          streaks = streak.streaks;
-
-          if (
-            outcome.status === 'SUCCESS' &&
-            asksToAwaitTeam(outcome.responseBody)
-          ) {
-            const since = new Date().toISOString();
-            const waiting = {
-              [AWAITING_TEAM_KEY]: since,
-              [AWAITING_ADVICE_KEY]: since,
-            };
-            aiData.context = { ...aiData.context, ...waiting };
-            await this.conversationService.updateContext(conversationId, {
-              contextPatch: waiting,
-            });
-          }
-
-          if (outcome.status === 'SUCCESS' && resolved.pausesBotMinutes) {
-            // Traspaso a una persona: el bot deja de responder en este chat
-            // (esta última respuesta sí sale), pero solo si el aviso al equipo
-            // quedó verificado.
-            modelHandoff = await this.handoffService.afterModelHandoff(
-              {
-                tenantId,
-                botConfigId: botConfig.id,
-                conversationId,
-                connectionId,
-                phoneNumber,
-                turnId,
-                reason: `Traspaso solicitado (${req.name})`,
-                context: aiData.context,
-              },
-              outcome.responseBody,
-              resolved.pausesBotMinutes,
-            );
-          }
-
-          return {
-            ok: outcome.status === 'SUCCESS',
-            content: {
-              status: outcome.status,
-              data: limited.data,
-              error: outcome.status !== 'SUCCESS',
-              errorDetail: outcome.errorDetail,
-              ...(classified.kind === 'EXPECTED' && {
-                expected: true,
-                code: classified.code,
-                nextStep:
-                  streak.count >= EXPECTED_FAILURES_BEFORE_OFFER
-                    ? 'OFFER_HANDOFF'
-                    : classified.nextStep,
-                alternatives: classified.alternatives,
-              }),
-            },
-          };
-        }
-      : undefined;
+    const budget = runner.budget;
+    const toolExecutorFn = tools.length ? runner.execute : undefined;
 
     const generate = (
       overrides: {
@@ -1659,19 +1450,19 @@ export class BotRouter {
     const guarded = await this.guardReply({
       turn,
       content: aiResult.content,
-      recorded,
-      modelHandoff,
+      recorded: runner.recorded,
+      modelHandoff: runner.modelHandoff,
       context: aiData.context,
       turnId,
       loadTools: () => Promise.resolve(allTools),
       retry: (instruction) => generate({ appendInstruction: instruction }),
     });
     if (
-      JSON.stringify(streaks) !==
+      JSON.stringify(runner.streaks) !==
       JSON.stringify(aiData.context[FAILURE_STREAKS_KEY] ?? {})
     ) {
       await this.conversationService.updateContext(conversationId, {
-        contextPatch: { [FAILURE_STREAKS_KEY]: streaks },
+        contextPatch: { [FAILURE_STREAKS_KEY]: runner.streaks },
       });
     }
 
@@ -1846,7 +1637,7 @@ export class BotRouter {
       firstContact &&
       !teamResume &&
       !greetedEarlier &&
-      !modelHandoff &&
+      !runner.modelHandoff &&
       !guarded.replaced
     ) {
       reply = withIntroduction(
@@ -1861,8 +1652,11 @@ export class BotRouter {
     // Si el turno ya hizo algo con efectos (una reserva, un traspaso), el
     // cliente tiene que enterarse aunque haya escrito de nuevo.
     const deliverable =
-      firstContact && firstContactNotice && !modelHandoff
-        ? [...notices, { key: 'first_contact', text: firstContactNotice }]
+      firstContact && runner.firstContactNotice && !runner.modelHandoff
+        ? [
+            ...notices,
+            { key: 'first_contact', text: runner.firstContactNotice },
+          ]
         : notices;
     if (!guarded.replaced && deliverable.length > 0) {
       reply = withNotices(
@@ -1872,8 +1666,8 @@ export class BotRouter {
     }
 
     const mustDeliver =
-      modelHandoff ||
-      recorded.some((r) => !r.readOnly && r.outcome.kind === 'SUCCESS');
+      runner.modelHandoff ||
+      runner.recorded.some((r) => !r.readOnly && r.outcome.kind === 'SUCCESS');
     const sent = await this.sendReply(turn, reply, tokensUsed, imageVerified, {
       mustDeliver,
     });
@@ -1904,19 +1698,19 @@ export class BotRouter {
         cacheWrite: aiResult.usage?.cacheWrite,
         output: aiResult.usage?.output,
         ms: Date.now() - turnStartedAt,
-        tools: toolTraces,
+        tools: runner.toolTraces,
         flags: [
           ...(sent ? [] : ['descartada-desactualizada']),
           ...(guarded.replaced ? ['respuesta-reemplazada'] : []),
-          ...(modelHandoff ? ['traspaso'] : []),
+          ...(runner.modelHandoff ? ['traspaso'] : []),
           ...(aiResult.stopReason === 'max_tokens' ? ['cortada'] : []),
-          ...(toolTraces.some((t) => t.truncated)
+          ...(runner.toolTraces.some((t) => t.truncated)
             ? ['resultado-recortado']
             : []),
         ],
       }),
     );
-    if (imageConsumed) {
+    if (runner.imageConsumed) {
       this.retainedImages.consume(conversationId);
       this.imagePrefetch.discard(conversationId);
     }
@@ -2070,25 +1864,6 @@ export class BotRouter {
     return { ...result, content: cutAtSentence(result.content) };
   }
 
-  private async markFactConsumed(
-    conversationId: string,
-    capability: string,
-    aiData: { context: ConversationContext },
-  ): Promise<void> {
-    const facts = markConsumed(aiData.context[FACTS_KEY], capability);
-    if (!facts) return;
-    aiData.context = { ...aiData.context, [FACTS_KEY]: facts };
-    try {
-      await this.conversationService.updateContext(conversationId, {
-        contextPatch: { [FACTS_KEY]: facts },
-      });
-    } catch (error: unknown) {
-      this.logger.warn(
-        `No se pudo marcar la verificación como utilizada: ${maskSecrets(error instanceof Error ? error.message : String(error))}`,
-      );
-    }
-  }
-
   /**
    * Único punto por el que sale una respuesta del bot. Devuelve `false` si se
    * descartó por quedar desactualizada (el cliente escribió de nuevo): en ese
@@ -2201,38 +1976,6 @@ export class BotRouter {
   }
 
   /** Guarda el resultado real de una herramienta en la memoria de la conversación. */
-  private async rememberAction(
-    conversationId: string,
-    req: { name: string; arguments: Record<string, unknown> },
-    outcome: {
-      status: string;
-      responseBody: unknown;
-      errorDetail: string | null;
-    },
-    pin = false,
-  ): Promise<void> {
-    try {
-      await this.conversationService.appendActionMemory(
-        conversationId,
-        {
-          herramienta: req.name,
-          parametros: compactJson(req.arguments, 200),
-          estado: outcome.status,
-          resultado:
-            outcome.status === 'SUCCESS'
-              ? compactJson(outcome.responseBody, 600)
-              : (outcome.errorDetail ?? compactJson(outcome.responseBody, 300)),
-          en: new Date().toISOString(),
-        },
-        { pin },
-      );
-    } catch (error) {
-      this.logger.warn(
-        `No fue posible guardar la memoria de la acción "${req.name}": ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
-
   /**
    * Última red antes de enviar: el bot nunca promete algo que no ocurrió.
    * - Fallo técnico, de permiso o con siguiente paso "traspaso": traspaso real
