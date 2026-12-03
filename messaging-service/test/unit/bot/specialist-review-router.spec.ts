@@ -4,7 +4,7 @@ jest.mock('@whiskeysockets/baileys', () => ({
   DisconnectReason: { loggedOut: 401 },
 }));
 
-import { BotRouter } from 'src/bot/router/BotRouter';
+import { ImageTurnService } from 'src/bot/router/ImageTurnService';
 
 type Verdict = 'VALID' | 'INVALID' | 'NEEDS_REVIEW' | 'ERROR';
 
@@ -19,7 +19,10 @@ function harness(
         : Promise.resolve(true),
     ),
   };
-  const router = Object.create(BotRouter.prototype) as Record<string, unknown>;
+  const router = Object.create(ImageTurnService.prototype) as Record<
+    string,
+    unknown
+  >;
   router.logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
   router.imageAnalysisService = {
     downloadOriginal: jest.fn(() => Promise.resolve(Buffer.from('img'))),
@@ -101,7 +104,7 @@ const executed = (
   ...over,
 });
 
-describe('BotRouter: aviso de pendientes de revisión en ACTIVE', () => {
+describe('ImageTurnService: aviso de pendientes de revisión en ACTIVE', () => {
   it.each(['NEEDS_REVIEW', 'ERROR'] as Verdict[])(
     'avisa cuando el resultado es %s',
     async (verdict) => {
@@ -182,9 +185,9 @@ describe('BotRouter: aviso de pendientes de revisión en ACTIVE', () => {
   });
 });
 
-describe('BotRouter: recoger el resultado adelantado', () => {
+describe('ImageTurnService: recoger el resultado adelantado', () => {
   const build = (taken: unknown) => {
-    const router = Object.create(BotRouter.prototype) as Record<
+    const router = Object.create(ImageTurnService.prototype) as Record<
       string,
       unknown
     >;
@@ -262,7 +265,7 @@ describe('BotRouter: recoger el resultado adelantado', () => {
   });
 });
 
-describe('BotRouter: un segundo especialista no cambia los comprobantes', () => {
+describe('ImageTurnService: un segundo especialista no cambia los comprobantes', () => {
   type Outcome = Record<string, unknown>;
   const ran = (verdict: string, codes: string[], summary: string): Outcome =>
     executed(verdict as Verdict, {
@@ -281,7 +284,7 @@ describe('BotRouter: un segundo especialista no cambia los comprobantes', () => 
       notifyVerificationReview: jest.fn(() => Promise.resolve(true)),
     };
     const updateContext = jest.fn(() => Promise.resolve());
-    const router = Object.create(BotRouter.prototype) as Record<
+    const router = Object.create(ImageTurnService.prototype) as Record<
       string,
       unknown
     >;

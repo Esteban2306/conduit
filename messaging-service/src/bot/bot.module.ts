@@ -16,6 +16,7 @@ import { ConversationSummarizer } from './conversation/ConversationSummarizer';
 import { ProactiveMessageRecorder } from './conversation/ProactiveMessageRecorder';
 import { BotRouter } from './router/BotRouter';
 import { ChannelBridge } from './router/channel-bridge';
+import { ImageTurnService } from './router/ImageTurnService';
 import { ImageAnalysisService } from './ai/ImageAnalysisService';
 import { AudioTranscriptionService } from './ai/AudioTranscriptionService';
 import { LegacyImageUsageService } from './ai/LegacyImageUsage.service';
@@ -90,6 +91,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
     ProactiveMessageRecorder,
     BotRouter,
     ChannelBridge,
+    ImageTurnService,
     AiModelSelectorService,
     AiProviderFactory,
     AiOrchestrator,

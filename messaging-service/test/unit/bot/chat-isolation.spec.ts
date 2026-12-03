@@ -19,6 +19,7 @@ import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { BotRouter } from 'src/bot/router/BotRouter';
 import { ChannelBridge } from 'src/bot/router/channel-bridge';
+import { ImageTurnService } from 'src/bot/router/ImageTurnService';
 import { TEAM_ANSWER_TURN } from 'src/bot/router/team-reply';
 import { ImagePrefetchService } from 'src/bot/router/ImagePrefetch.service';
 import { exposedVariables } from 'src/bot/specialists/facts';
@@ -597,6 +598,25 @@ function world(
     msSinceActive: (key) => tracker.msSinceActive(key),
     supersedeUnsent: () => Promise.resolve(0),
   });
+  const botEscalation = {
+    notifyToolFailure: later(() => notifyResult),
+  };
+  const specialistRuntime = {
+    findBindings: specialistFindMode,
+    run: specialistRun,
+  };
+  const images = new ImageTurnService(
+    conversations as never,
+    {
+      analyzeFromMessage: imageAnalyze,
+      analyzeBuffer: imageAnalyzeBuffer,
+      downloadOriginal: imageDownload,
+    } as never,
+    botEscalation as never,
+    specialistRuntime as never,
+    prefetch,
+    { record: legacyUsageRecord } as never,
+  );
   const router = new BotRouter(
     channel,
     {
@@ -626,12 +646,8 @@ function world(
         },
       ),
     } as never,
-    {
-      analyzeFromMessage: imageAnalyze,
-      analyzeBuffer: imageAnalyzeBuffer,
-      downloadOriginal: imageDownload,
-    } as never,
     debouncer,
+    images,
     {
       buildConversationPrompt: later((_bot: string, input: unknown) => {
         promptInputs.push(input as Record<string, any>);
@@ -664,9 +680,7 @@ function world(
         };
       }),
     } as never,
-    {
-      notifyToolFailure: later(() => notifyResult),
-    } as never,
+    botEscalation as never,
     { refreshIfNeeded: later(() => undefined) } as never,
     metrics,
     {
@@ -696,9 +710,7 @@ function world(
         ),
     } as never,
     { isPaused: later(() => systemPaused) } as never,
-    { findBindings: specialistFindMode, run: specialistRun } as never,
     prefetch,
-    { record: legacyUsageRecord } as never,
     { transcribe: audioTranscribe } as never,
     { isMuted } as never,
   );
