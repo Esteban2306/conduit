@@ -8,8 +8,8 @@ jest.mock('@whiskeysockets/baileys', () => ({
 let idSeq = 0;
 
 const typing = { fn: (_length: number): number => 0 };
-jest.mock('src/channels/whatsapp/baileys/human-timing', () => ({
-  ...jest.requireActual('src/channels/whatsapp/baileys/human-timing'),
+jest.mock('src/shared/whatsapp/human-timing', () => ({
+  ...jest.requireActual('src/shared/whatsapp/human-timing'),
   typingMs: (length: number) => typing.fn(length),
 }));
 

@@ -24,7 +24,7 @@ import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { BotRouter } from 'src/bot/router/BotRouter';
 import { MutedContactService } from 'src/bot/mute/MutedContact.service';
-import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
+import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 import {
   CreateEscalationContactDto,
   HumanReplyDto,

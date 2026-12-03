@@ -21,8 +21,8 @@ import {
 import { ContextBuilder } from 'src/bot/prompt/ContextBuilder';
 import { BotRouter } from 'src/bot/router/BotRouter';
 
-jest.mock('src/channels/whatsapp/baileys/human-timing', () => ({
-  ...jest.requireActual('src/channels/whatsapp/baileys/human-timing'),
+jest.mock('src/shared/whatsapp/human-timing', () => ({
+  ...jest.requireActual('src/shared/whatsapp/human-timing'),
   jittered: (ms: number) => ms,
   readDelayMs: () => 500,
 }));

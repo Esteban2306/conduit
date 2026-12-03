@@ -4,7 +4,7 @@ import {
   TYPING_MAX_MS,
   TYPING_MIN_MS,
   typingMs,
-} from 'src/channels/whatsapp/baileys/human-timing';
+} from 'src/shared/whatsapp/human-timing';
 
 describe('human-timing', () => {
   it('la lectura dura entre 1 y 4 s', () => {

@@ -1,4 +1,4 @@
-import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
+import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 
 describe('normalizeWhatsAppAddress', () => {
   it.each([

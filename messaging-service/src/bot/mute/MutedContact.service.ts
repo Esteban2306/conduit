@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/shared/prisma.service';
-import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
+import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 
 const LID_ADDRESS = /^(\d{5,25})@lid$/;
 

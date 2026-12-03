@@ -42,8 +42,8 @@ import {
   isPhoneJid,
   jidUser,
   phoneToJid,
-} from 'src/channels/whatsapp/utils/jid.util';
-import { chatKey } from 'src/channels/whatsapp/utils/chat-key';
+} from 'src/shared/whatsapp/jid.util';
+import { chatKey } from 'src/shared/whatsapp/chat-key';
 
 export interface NumberConflict {
   tenantId: string;

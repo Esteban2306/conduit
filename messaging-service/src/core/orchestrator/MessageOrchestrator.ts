@@ -28,7 +28,7 @@ import { BulkDispatchDto } from './dto/bulk-dispatch.dto';
 import { FileDispatchDto } from './dto/file-dispatch.dto';
 import { FileParserService } from 'src/core/adapters/FileParserService';
 import { BatchResult } from './type/batch-result.type';
-import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
+import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
 import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
 

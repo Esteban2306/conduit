@@ -1,4 +1,4 @@
-import { ZonedClock } from 'src/channels/whatsapp/utils/zoned-clock';
+import { ZonedClock } from 'src/shared/whatsapp/zoned-clock';
 
 const HOUR = 3600_000;
 const bogota = new ZonedClock('America/Bogota');

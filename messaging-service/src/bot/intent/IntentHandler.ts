@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { proposesSeveralSlots } from './slot-proposal';
-import { isLidAddress } from 'src/channels/whatsapp/utils/jid.util';
+import { isLidAddress } from 'src/shared/whatsapp/jid.util';
 import { HandoffService } from 'src/bot/handoff/Handoff.service';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';

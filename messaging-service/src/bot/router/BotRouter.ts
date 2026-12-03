@@ -101,10 +101,7 @@ import { promisesHumanContact } from 'src/bot/handoff/handoff-promise';
 import { TurnBudget } from 'src/bot/ai/turn-budget';
 import { limitToolData } from 'src/bot/tools/tool-result-limit';
 import { formatTurnLine, maskChat, ToolTrace } from './turn-trace';
-import {
-  jittered,
-  readDelayMs,
-} from 'src/channels/whatsapp/baileys/human-timing';
+import { jittered, readDelayMs } from 'src/shared/whatsapp/human-timing';
 import { IntentHandler } from 'src/bot/intent/IntentHandler';
 import { IntentOutcome, isTaskDone } from 'src/bot/intent/intent-turn';
 import { proposesSingleSlot } from 'src/bot/intent/slot-proposal';
@@ -149,8 +146,8 @@ import {
   isIgnorableJid,
   isLidAddress,
   phoneToJid,
-} from 'src/channels/whatsapp/utils/jid.util';
-import { chatKey } from 'src/channels/whatsapp/utils/chat-key';
+} from 'src/shared/whatsapp/jid.util';
+import { chatKey } from 'src/shared/whatsapp/chat-key';
 import { MutedContactService } from 'src/bot/mute/MutedContact.service';
 import { maskError, maskSecrets } from 'src/shared/security/mask-secrets';
 import {

@@ -4,8 +4,8 @@ jest.mock('@whiskeysockets/baileys', () => ({
   DisconnectReason: { loggedOut: 401 },
   proto: {},
 }));
-jest.mock('src/channels/whatsapp/baileys/human-timing', () => ({
-  ...jest.requireActual<object>('src/channels/whatsapp/baileys/human-timing'),
+jest.mock('src/shared/whatsapp/human-timing', () => ({
+  ...jest.requireActual<object>('src/shared/whatsapp/human-timing'),
   typingMs: () => 5_000,
 }));
 

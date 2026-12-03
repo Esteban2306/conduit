@@ -1,4 +1,4 @@
-import { ZonedClock } from 'src/channels/whatsapp/utils/zoned-clock';
+import { ZonedClock } from 'src/shared/whatsapp/zoned-clock';
 import {
   DEFAULT_FUZZY_THRESHOLD,
   OutputSchemaDocument,

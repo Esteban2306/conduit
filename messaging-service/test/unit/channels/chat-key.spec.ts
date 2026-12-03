@@ -9,7 +9,7 @@ jest.mock('@whiskeysockets/baileys', () => ({
   proto: {},
 }));
 
-import { chatKey, chatKeyPrefix } from 'src/channels/whatsapp/utils/chat-key';
+import { chatKey, chatKeyPrefix } from 'src/shared/whatsapp/chat-key';
 import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
 import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
 

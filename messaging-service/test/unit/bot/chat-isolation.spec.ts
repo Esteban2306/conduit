@@ -30,8 +30,8 @@ import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { ReplyMetricsService } from 'src/bot/router/reply-metrics.service';
 import { SPECIALIST_BLOCK_TEXT } from 'src/bot/specialists/constants';
 
-jest.mock('src/channels/whatsapp/baileys/human-timing', () => ({
-  ...jest.requireActual('src/channels/whatsapp/baileys/human-timing'),
+jest.mock('src/shared/whatsapp/human-timing', () => ({
+  ...jest.requireActual('src/shared/whatsapp/human-timing'),
   jittered: (ms: number) => ms,
   readDelayMs: () => 500,
 }));

@@ -1,5 +1,5 @@
 import * as Joi from 'joi';
-import { ZonedClock } from 'src/channels/whatsapp/utils/zoned-clock';
+import { ZonedClock } from 'src/shared/whatsapp/zoned-clock';
 
 export const configValidationSchema = Joi.object({
   NODE_ENV: Joi.string()

@@ -3,7 +3,7 @@ import {
   isIgnorableJid,
   isLidAddress,
   jidUser,
-} from 'src/channels/whatsapp/utils/jid.util';
+} from 'src/shared/whatsapp/jid.util';
 import { TtlCacheStore } from 'src/channels/whatsapp/baileys/TtlCacheStore';
 import { SentMessageStore } from 'src/channels/whatsapp/baileys/SentMessageStore';
 
