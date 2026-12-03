@@ -66,7 +66,7 @@ const TEAM_REVIEW_VERDICTS = new Set<string>(['VALID', 'NEEDS_REVIEW']);
  */
 @Injectable()
 export class ImageTurnService {
-  private readonly logger = new Logger(ImageTurnService.name);
+  private readonly logger = new Logger('BotRouter');
 
   constructor(
     private readonly conversationService: ConversationService,
