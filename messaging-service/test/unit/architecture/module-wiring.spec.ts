@@ -23,6 +23,7 @@ import { ChannelBridge } from 'src/bot/router/channel-bridge';
 import { PrismaService } from 'src/shared/prisma.service';
 import { RedisService } from 'src/shared/redis';
 import { AppLogger } from 'src/shared/logger';
+import { SharedCoordination } from 'src/shared/shared-coordination';
 import { Global, Module } from '@nestjs/common';
 
 function importsOf(module: object): unknown[] {
@@ -55,8 +56,9 @@ describe('Arquitectura: bot y channels', () => {
     { provide: PrismaService, useValue: {} },
     { provide: RedisService, useValue: {} },
     { provide: AppLogger, useValue: {} },
+    { provide: SharedCoordination, useValue: {} },
   ],
-  exports: [PrismaService, RedisService, AppLogger],
+  exports: [PrismaService, RedisService, AppLogger, SharedCoordination],
 })
 class FakeSharedModule {}
 
