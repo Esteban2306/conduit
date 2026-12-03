@@ -14,10 +14,22 @@ import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 import { FACTS_KEY, markConsumed } from 'src/bot/specialists/facts';
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { ChannelBridge } from './channel-bridge';
+import {
+  extractContent,
+  isTooSimilar,
+  compactJson,
+  systemBlocksOf,
+  claimsCompleted,
+  OWNER_ACTIVE_DISCARD_MS,
+  TEAM_RESUME_MIN_TOKENS,
+  ACTION_PROPOSAL,
+  slotConfirmedInstruction,
+  RECONFIRMATION,
+  UNCONFIRMED_ACTION_TEXT,
+} from './turn-helpers';
 import { ImageBundle, ImageTurnService } from './ImageTurnService';
 import { MessageDebouncer } from './MessageDebouncer';
-import { BuiltPrompt, PromptEngine } from 'src/bot/prompt/PromptEngine';
-import type { SystemBlocks } from 'src/bot/ai/interface/AiProvider';
+import { PromptEngine } from 'src/bot/prompt/PromptEngine';
 import {
   ResolvedTool,
   ToolDefinitionService,
@@ -303,7 +315,7 @@ export class BotRouter {
       return;
     }
 
-    const extracted = this.extractContent(message);
+    const extracted = extractContent(message);
     const { hasImage } = extracted;
     let text = extracted.text;
     if (!silent && message.message?.audioMessage && this.audioTranscription) {
@@ -1245,11 +1257,11 @@ export class BotRouter {
           ? `${builtPrompt.systemPrompt}\n\n${overrides.appendInstruction}`
           : builtPrompt.systemPrompt,
         systemBlocks: overrides.appendInstruction
-          ? this.systemBlocksOf({
+          ? systemBlocksOf({
               ...builtPrompt,
               dynamicPrompt: `${builtPrompt.dynamicPrompt ?? ''}\n\n${overrides.appendInstruction}`,
             })
-          : this.systemBlocksOf(builtPrompt),
+          : systemBlocksOf(builtPrompt),
         reasoningMode: overrides.reasoningMode ?? builtPrompt.reasoningMode,
         userMessage: userMessageForAI,
         history: aiData.history,
@@ -1668,7 +1680,7 @@ export class BotRouter {
     if (
       !guarded.replaced &&
       lastOutbound &&
-      this.isTooSimilar(reply, lastOutbound.content)
+      isTooSimilar(reply, lastOutbound.content)
     ) {
       this.logger.warn(
         `Respuesta duplicada detectada para ${maskPhone(phoneNumber)}. Se genera otra.`,
@@ -1677,7 +1689,7 @@ export class BotRouter {
         const retryResult = await this.aiOrchestrator.generateResponse({
           botConfigId: botConfig.id,
           systemPrompt: builtPrompt.systemPrompt,
-          systemBlocks: this.systemBlocksOf(builtPrompt),
+          systemBlocks: systemBlocksOf(builtPrompt),
           reasoningMode: builtPrompt.reasoningMode,
           userMessage: combinedText || userMessageForAI,
           history: [],
@@ -1687,7 +1699,7 @@ export class BotRouter {
           temperature: Math.min((builtPrompt.temperature ?? 0.7) + 0.3, 1.0),
         });
 
-        if (this.isTooSimilar(retryResult.content, lastOutbound.content)) {
+        if (isTooSimilar(retryResult.content, lastOutbound.content)) {
           this.logger.warn(
             `Reintento también similar para ${maskPhone(phoneNumber)}. Descartando para evitar spam.`,
           );
@@ -2187,13 +2199,12 @@ export class BotRouter {
         conversationId,
         {
           herramienta: req.name,
-          parametros: this.compactJson(req.arguments, 200),
+          parametros: compactJson(req.arguments, 200),
           estado: outcome.status,
           resultado:
             outcome.status === 'SUCCESS'
-              ? this.compactJson(outcome.responseBody, 600)
-              : (outcome.errorDetail ??
-                this.compactJson(outcome.responseBody, 300)),
+              ? compactJson(outcome.responseBody, 600)
+              : (outcome.errorDetail ?? compactJson(outcome.responseBody, 300)),
           en: new Date().toISOString(),
         },
         { pin },
@@ -2203,28 +2214,6 @@ export class BotRouter {
         `No fue posible guardar la memoria de la acción "${req.name}": ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-  }
-
-  private compactJson(value: unknown, maxChars: number): string {
-    let text: string;
-    try {
-      text = JSON.stringify(value, (_key, v: unknown) =>
-        typeof v === 'string' && v.startsWith('data:') ? '[archivo]' : v,
-      );
-    } catch {
-      text = String(value);
-    }
-    text = text ?? '';
-    return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
-  }
-
-  private systemBlocksOf(prompt: BuiltPrompt): SystemBlocks | undefined {
-    return prompt.cacheablePrompt
-      ? {
-          cacheable: prompt.cacheablePrompt,
-          dynamic: prompt.dynamicPrompt ?? '',
-        }
-      : undefined;
   }
 
   /**
@@ -2345,7 +2334,7 @@ export class BotRouter {
     const messageId = message.key.id;
     if (!jid || !messageId || isIgnorableJid(jid)) return null;
 
-    const { text, hasImage } = this.extractContent(message);
+    const { text, hasImage } = extractContent(message);
     if (!text && !hasImage) return null;
 
     const botConfig = await this.botConfigService.getConfigForRouting(
@@ -2386,7 +2375,7 @@ export class BotRouter {
     this.logger.debug(`Debounce cancelado por mensaje humano en ${sessionKey}`);
 
     const phoneNumber = conversationAddress(jid);
-    const extracted = this.extractContent(message);
+    const extracted = extractContent(message);
     const text = extracted.text ?? (extracted.hasImage ? '[imagen]' : null);
     if (!text) return;
 
@@ -2472,50 +2461,6 @@ export class BotRouter {
     );
   }
 
-  private extractContent(message: WAMessage): {
-    text: string | null;
-    hasImage: boolean;
-    imageBuffer: Buffer | null;
-  } {
-    const msg = message.message;
-
-    if (!msg) return { text: null, hasImage: false, imageBuffer: null };
-
-    if (msg.conversation) {
-      return { text: msg.conversation, hasImage: false, imageBuffer: null };
-    }
-
-    if (msg.extendedTextMessage?.text) {
-      return {
-        text: msg.extendedTextMessage.text,
-        hasImage: false,
-        imageBuffer: null,
-      };
-    }
-
-    if (msg.imageMessage) {
-      return {
-        text: msg.imageMessage.caption ?? null,
-        hasImage: true,
-        imageBuffer: null,
-      };
-    }
-
-    if (msg.documentMessage) {
-      return {
-        text: msg.documentMessage.caption ?? '[documento]',
-        hasImage: false,
-        imageBuffer: null,
-      };
-    }
-
-    if (msg.audioMessage) {
-      return { text: '[audio]', hasImage: false, imageBuffer: null };
-    }
-
-    return { text: null, hasImage: false, imageBuffer: null };
-  }
-
   private async silenceTurn(
     conversationId: string,
     pending: Array<{ id: string; content: string; hasImage: boolean }>,
@@ -2551,20 +2496,6 @@ export class BotRouter {
     return lastHumanMessage
       ? takeoverEndsAt(lastHumanMessage, takeoverMs)
       : null;
-  }
-
-  private isTooSimilar(a: string, b: string): boolean {
-    const normalize = (s: string) =>
-      s.toLowerCase().replace(/\s+/g, ' ').trim();
-    const na = normalize(a);
-    const nb = normalize(b);
-    if (!na || !nb) return false;
-
-    if (na === nb) return true;
-
-    if (na.includes(nb) || nb.includes(na)) return true;
-
-    return false;
   }
 
   /**
@@ -2624,28 +2555,4 @@ export class BotRouter {
       hasImage,
     });
   }
-}
-
-const OWNER_ACTIVE_DISCARD_MS = 30_000;
-const TEAM_RESUME_MIN_TOKENS = 2_000;
-
-const COMPLETED_CLAIM =
-  /\b(?:qued[oó]|quedaron|ya est[aá]|fue|ha sido|se (?:agend[oó]|reserv[oó]|cancel[oó]|reagend[oó]|registr[oó]|cre[oó]))\s*(?:ya\s*)?(?:agendad[ao]s?|reservad[ao]s?|cancelad[ao]s?|reagendad[ao]s?|confirmad[ao]s?|registrad[ao]s?|cread[ao]s?)?\b/i;
-const ACTION_PROPOSAL =
-  /\b(?:confirm|agend|apart|reserv|separ|cancel|reagend|registr)/i;
-
-const slotConfirmedInstruction = (said: string) =>
-  `ATENCIÓN: la clienta aceptó («${said.slice(0, 200)}») el día y la hora que le propusiste. Ejecuta ahora la acción con la herramienta que corresponde (crear la reserva o reagendar) usando los datos que ya están en la conversación. No vuelvas a consultar listas ni disponibilidad, no pidas otra confirmación y no anuncies que vas a verificar: responde según el resultado real de la herramienta.`;
-
-const RECONFIRMATION =
-  /\b(?:te (?:funciona|sirve|queda|parece)|est[aá] bien|de acuerdo|correcto|seguro|lo dejamos|la dejamos)\b/i;
-
-const UNCONFIRMED_ACTION_TEXT =
-  'Perdona, no alcancé a completarlo. ¿Me confirmas de nuevo para intentarlo?';
-
-const COMPLETED_WORD =
-  /\b(?:agendad[ao]|reservad[ao]|apartad[ao]|separad[ao]|cancelad[ao]|reagendad[ao]|confirmad[ao]|registrad[ao]|cread[ao])\b|\bse (?:agend[oó]|reserv[oó]|cancel[oó]|reagend[oó]|registr[oó]|cre[oó])\b/i;
-
-function claimsCompleted(text: string): boolean {
-  return COMPLETED_CLAIM.test(text) && COMPLETED_WORD.test(text);
 }
