@@ -105,6 +105,7 @@ import { cutAtSentence, isBlank } from './reply-guard';
 import { ReplyMetricsService } from './reply-metrics.service';
 
 import { ReplyOptions, TurnContext } from './turn-types';
+import { TurnRun } from './turn-run';
 import { RETAINED_IMAGES, RetainedImages } from './retained-images';
 
 /**
@@ -235,12 +236,28 @@ export class TurnProcessor {
     turn: TurnContext,
     scheduleRetry: (turn: TurnContext, delayMs: number) => void,
   ): Promise<void> {
-    const { tenantId, sessionKey, phoneNumber, botConfig, connectionId } = turn;
-    const conversationId = turn.conversationId;
+    const r = new TurnRun(turn, scheduleRetry);
+    if (!(await this.passGates(r))) return;
+    if (!(await this.loadTurn(r))) return;
+    if (!(await this.applyPolicy(r))) return;
+    if (!(await this.resolveIntent(r))) return;
+    if (!(await this.prepareInput(r))) return;
+    if (!(await this.buildPrompt(r))) return;
+    if (!(await this.startModel(r))) return;
+    if (!(await this.obtainReply(r))) return;
+    if (!(await this.reconcileReply(r))) return;
+    await this.deliverReply(r);
+  }
+
+  private async passGates(r: TurnRun): Promise<boolean> {
+    const { sessionKey, phoneNumber, botConfig } = r.turn;
+    const { turn } = r;
+    const { scheduleRetry } = r;
+
     const { humanTakeoverMinutes } = botConfig as {
       humanTakeoverMinutes?: number | null;
     };
-    const waitMinutes = humanTakeoverMinutes ?? 10;
+    r.waitMinutes = humanTakeoverMinutes ?? 10;
 
     const ownerWindowMs = this.ownerWindowMs(botConfig);
     const sinceOwner = this.channel.msSinceActive(sessionKey);
@@ -249,7 +266,7 @@ export class TurnProcessor {
         `Dueño activo en ${sessionKey}. Se responde lo pendiente cuando deje el chat.`,
       );
       scheduleRetry(turn, ownerWindowMs - sinceOwner + 1000);
-      return;
+      return false;
     }
 
     const takeoverEndsAt = await this.humanTakeoverEndsAt(
@@ -265,7 +282,7 @@ export class TurnProcessor {
         turn,
         Math.max(takeoverEndsAt.getTime() - Date.now(), 0) + 1000,
       );
-      return;
+      return false;
     }
 
     if (this.channel.isTyping(sessionKey)) {
@@ -273,36 +290,45 @@ export class TurnProcessor {
         `Cliente escribiendo en ${sessionKey}: se espera a que termine.`,
       );
       scheduleRetry(turn, this.TYPING_RETRY_MS);
-      return;
+      return false;
     }
 
+    return true;
+  }
+
+  private async loadTurn(r: TurnRun): Promise<boolean> {
+    const { phoneNumber, botConfig, conversationId } = r.turn;
+    const { turn } = r;
+    const { scheduleRetry } = r;
+
     turn.answeredUntil = null;
-    let aiData = await this.conversationService.getConversationForAI(
+    r.aiData = await this.conversationService.getConversationForAI(
       conversationId,
       botConfig.maxHistoryMessages,
     );
-    let teamResume = false;
+    r.teamResume = false;
     const holdUntil = await this.waitsForTeamUntil(
       conversationId,
-      aiData,
-      waitMinutes,
+      r.aiData,
+      r.waitMinutes,
     );
     if (holdUntil) {
       this.logger.log(
         `Se espera al equipo en el chat de ${maskChat(phoneNumber)} hasta ${holdUntil.toISOString()}.`,
       );
       scheduleRetry(turn, holdUntil.getTime() - Date.now() + 1000);
-      return;
+      return false;
     }
-    if (aiData.pending.length === 0) {
+    if (r.aiData.pending.length === 0) {
       const answer = await this.conversationService.teamAnswerToResume(
         conversationId,
-        aiData.context,
-        waitMinutes,
+        r.aiData.context,
+        r.waitMinutes,
       );
-      if (!answer || aiData.context[SILENT_RESUME_KEY] === answer.id) return;
-      teamResume = true;
-      aiData.pending = [
+      if (!answer || r.aiData.context[SILENT_RESUME_KEY] === answer.id)
+        return false;
+      r.teamResume = true;
+      r.aiData.pending = [
         {
           id: answer.id,
           content: TEAM_ANSWER_TURN,
@@ -315,74 +341,92 @@ export class TurnProcessor {
         `El equipo respondió en el chat de ${maskChat(phoneNumber)}: el bot retoma la conversación desde ahí.`,
       );
     }
-    turn.answeredUntil = this.lastInboundAt(aiData.pending);
+    turn.answeredUntil = this.lastInboundAt(r.aiData.pending);
 
-    this.readGates.set(conversationId, this.markTurnRead(turn, aiData.pending));
+    this.readGates.set(
+      conversationId,
+      this.markTurnRead(turn, r.aiData.pending),
+    );
 
-    const lastBotMessage = await this.conversationService.lastOutbound(
+    r.lastBotMessage = await this.conversationService.lastOutbound(
       botConfig.id,
       phoneNumber,
     );
-    const freshStart =
-      !teamResume &&
+    r.freshStart =
+      !r.teamResume &&
       this.isIdleSince(
-        lastBotMessage,
+        r.lastBotMessage,
         botConfig.conversationTimeoutMinutes ?? 60,
-        aiData.context,
-        aiData.pending[0]?.createdAt,
+        r.aiData.context,
+        r.aiData.pending[0]?.createdAt,
       );
-    const greetedEarlier =
-      freshStart &&
-      !!lastBotMessage &&
-      Date.now() - lastBotMessage.at.getTime() < GREETED_WINDOW_MS;
-    if (freshStart && lastBotMessage) {
+    r.greetedEarlier =
+      r.freshStart &&
+      !!r.lastBotMessage &&
+      Date.now() - r.lastBotMessage.at.getTime() < GREETED_WINDOW_MS;
+    if (r.freshStart && r.lastBotMessage) {
       this.logger.log(
         `Conversación ${conversationId} sin respuesta de la clienta por más de ${botConfig.conversationTimeoutMinutes ?? 60} min: se empieza de cero.`,
       );
       await this.conversationService.resetConversation(
         conversationId,
-        lastBotMessage.at,
+        r.lastBotMessage.at,
       );
-      aiData = await this.conversationService.getConversationForAI(
+      r.aiData = await this.conversationService.getConversationForAI(
         conversationId,
         botConfig.maxHistoryMessages,
       );
-      if (aiData.pending.length === 0) return;
-      turn.answeredUntil = this.lastInboundAt(aiData.pending);
+      if (r.aiData.pending.length === 0) return false;
+      turn.answeredUntil = this.lastInboundAt(r.aiData.pending);
     }
 
-    let handoffQuiet = false;
-    if (this.conversationService.isBotPaused(aiData.context)) {
+    return true;
+  }
+
+  private async applyPolicy(r: TurnRun): Promise<boolean> {
+    const { conversationId } = r.turn;
+    const { turn } = r;
+
+    r.handoffQuiet = false;
+    if (this.conversationService.isBotPaused(r.aiData.context)) {
       const leaveToTeam =
-        !this.handoffService.isActive(aiData.context) ||
-        aiData.pending.some((m) => m.hasImage);
+        !this.handoffService.isActive(r.aiData.context) ||
+        r.aiData.pending.some((m) => m.hasImage);
       if (leaveToTeam) {
         this.logger.debug(
-          `Bot en pausa en ${conversationId} (${String(aiData.context.botPauseReason ?? 'sin motivo')}); los mensajes quedan para el equipo.`,
+          `Bot en pausa en ${conversationId} (${String(r.aiData.context.botPauseReason ?? 'sin motivo')}); los mensajes quedan para el equipo.`,
         );
-        return;
+        return false;
       }
-      if (aiData.pending.every((m) => acknowledgesOnly(m.content))) {
+      if (r.aiData.pending.every((m) => acknowledgesOnly(m.content))) {
         this.replyMetrics.increment('silenced');
         this.logger.log(
           `Chat ${conversationId} ya traspasado al equipo: un agradecimiento o acuse no se responde.`,
         );
         await this.conversationService.ignorePending(
-          aiData.pending.map((m) => m.id),
+          r.aiData.pending.map((m) => m.id),
         );
-        return;
+        return false;
       }
-      handoffQuiet = true;
+      r.handoffQuiet = true;
     }
 
-    if (await this.exceedsReplyBudget(turn, aiData.context)) return;
+    if (await this.exceedsReplyBudget(turn, r.aiData.context)) return false;
 
-    const intentText = aiData.pending
+    return true;
+  }
+
+  private async resolveIntent(r: TurnRun): Promise<boolean> {
+    const { tenantId, phoneNumber, botConfig, connectionId, conversationId } =
+      r.turn;
+    const { turn } = r;
+
+    r.intentText = r.aiData.pending
       .filter((m) => !m.hasImage)
       .map((m) => m.content)
       .join('\n');
     const intentOutcome: IntentOutcome =
-      handoffQuiet || teamResume
+      r.handoffQuiet || r.teamResume
         ? { handled: false }
         : await this.intentHandler.handle({
             tenantId,
@@ -390,19 +434,19 @@ export class TurnProcessor {
             conversationId,
             phoneNumber,
             connectionId,
-            text: aiData.pending.some((m) => m.hasImage) ? '' : intentText,
-            hasImage: aiData.pending.some((m) => m.hasImage),
-            turnId: aiData.pending[aiData.pending.length - 1].id,
-            context: aiData.context,
-            pendingIds: aiData.pending.map((m) => m.id),
-            lastBotMessage: freshStart ? null : lastBotMessage,
+            text: r.aiData.pending.some((m) => m.hasImage) ? '' : r.intentText,
+            hasImage: r.aiData.pending.some((m) => m.hasImage),
+            turnId: r.aiData.pending[r.aiData.pending.length - 1].id,
+            context: r.aiData.context,
+            pendingIds: r.aiData.pending.map((m) => m.id),
+            lastBotMessage: r.freshStart ? null : r.lastBotMessage,
             loadTools: () =>
               this.toolDefinitionService.getActiveToolsForBot(botConfig.id),
             send: async (reply) => {
               this.publishResponseRequest(
                 conversationId,
                 botConfig.id,
-                intentText,
+                r.intentText,
                 false,
               );
               // Reglas e intenciones fijas (baja, abuso…) ya dejaron su efecto.
@@ -411,9 +455,24 @@ export class TurnProcessor {
               });
             },
           });
-    if (intentOutcome.handled) return;
-    const slim = intentOutcome.slim;
-    const notices = [...(intentOutcome.notices ?? [])];
+    if (intentOutcome.handled) return false;
+    r.slim = intentOutcome.slim;
+    r.notices = [...(intentOutcome.notices ?? [])];
+
+    return true;
+  }
+
+  private async prepareInput(r: TurnRun): Promise<boolean> {
+    const {
+      tenantId,
+      sessionKey,
+      phoneNumber,
+      botConfig,
+      connectionId,
+      conversationId,
+    } = r.turn;
+    const { turn } = r;
+    const { scheduleRetry } = r;
 
     if (!botConfig.aiModels || botConfig.aiModels.length === 0) {
       this.logger.error(
@@ -423,30 +482,29 @@ export class TurnProcessor {
       );
       await this.handleAiUnavailable(
         turn,
-        aiData.context,
+        r.aiData.context,
         'Sin modelos de IA configurados',
       );
-      return;
+      return false;
     }
 
-    const turnId = aiData.pending[aiData.pending.length - 1].id;
+    r.turnId = r.aiData.pending[r.aiData.pending.length - 1].id;
 
-    const combinedText = aiData.pending
+    r.combinedText = r.aiData.pending
       .map((m) => m.content)
       .filter((c) => c !== '[imagen]')
       .join('\n');
-    const hasImage = aiData.pending.some((m) => m.hasImage);
-    const imageMessage = this.retainedImages.get(conversationId);
-    const imageAvailable = hasImage || !!imageMessage;
+    r.hasImage = r.aiData.pending.some((m) => m.hasImage);
+    r.imageMessage = this.retainedImages.get(conversationId);
+    r.imageAvailable = r.hasImage || !!r.imageMessage;
 
-    let userMessageForAI = combinedText || '[imagen recibida]';
-    if (!hasImage && imageMessage && !teamResume) {
-      userMessageForAI = `[la clienta ya envió una imagen en esta conversación y sigue disponible para registrarla]\n${userMessageForAI}`;
+    r.userMessageForAI = r.combinedText || '[imagen recibida]';
+    if (!r.hasImage && r.imageMessage && !r.teamResume) {
+      r.userMessageForAI = `[la clienta ya envió una imagen en esta conversación y sigue disponible para registrarla]\n${r.userMessageForAI}`;
     }
-    let imageVerified: boolean | undefined;
-    if (hasImage && photoRequestedRecently(aiData.context)) {
-      if (!awaitsTeamAnswer(aiData.context)) {
-        const context = aiData.context;
+    if (r.hasImage && photoRequestedRecently(r.aiData.context)) {
+      if (!awaitsTeamAnswer(r.aiData.context)) {
+        const context = r.aiData.context;
         void this.handoffService
           .notifyTeam({
             tenantId,
@@ -469,8 +527,8 @@ export class TurnProcessor {
           .catch(() => undefined);
       }
       const since = new Date().toISOString();
-      aiData.context = {
-        ...aiData.context,
+      r.aiData.context = {
+        ...r.aiData.context,
         [AWAITING_TEAM_KEY]: since,
         [PHOTO_REQUESTED_KEY]: null,
       };
@@ -482,9 +540,9 @@ export class TurnProcessor {
       });
     }
 
-    if (hasImage && imageMessage && botConfig.imageAnalysisEnabled) {
+    if (r.hasImage && r.imageMessage && botConfig.imageAnalysisEnabled) {
       const routing = botConfig as { id: string; systemPrompt: string };
-      const bundle = await this.images.resolveImageBundle(imageMessage, {
+      const bundle = await this.images.resolveImageBundle(r.imageMessage, {
         botConfigId: routing.id,
         systemPrompt: routing.systemPrompt,
         conversationId,
@@ -494,18 +552,18 @@ export class TurnProcessor {
       const applied = await this.images.applyImageBundle(bundle, {
         conversationId,
         phoneNumber,
-        aiData,
+        aiData: r.aiData,
       });
       if (applied.kind === 'REPLY') {
         await this.sendReply(turn, applied.text, 0, undefined, {
           mustDeliver: true,
         });
-        return;
+        return false;
       }
-      imageVerified = applied.imageVerified;
+      r.imageVerified = applied.imageVerified;
       if (applied.prefix) {
-        userMessageForAI = combinedText
-          ? `${applied.prefix}\n${combinedText}`
+        r.userMessageForAI = r.combinedText
+          ? `${applied.prefix}\n${r.combinedText}`
           : applied.prefix;
       }
     }
@@ -513,110 +571,126 @@ export class TurnProcessor {
     if (this.channel.isTyping(sessionKey)) {
       this.logger.debug(`Cliente escribiendo antes de llamar a la IA.`);
       scheduleRetry(turn, this.TYPING_RETRY_MS);
-      return;
+      return false;
     }
 
     this.publishResponseRequest(
       conversationId,
       botConfig.id,
-      combinedText,
-      hasImage,
+      r.combinedText,
+      r.hasImage,
     );
 
-    const allTools = await this.toolDefinitionService.getActiveToolsForBot(
+    return true;
+  }
+
+  private async buildPrompt(r: TurnRun): Promise<boolean> {
+    const { slim } = r;
+    const { phoneNumber, botConfig, conversationId } = r.turn;
+
+    r.allTools = await this.toolDefinitionService.getActiveToolsForBot(
       botConfig.id,
     );
     const affirmsSlot =
-      !freshStart &&
-      lastBotMessage?.content.includes('?') === true &&
-      ACTION_PROPOSAL.test(lastBotMessage.content) &&
-      proposesSingleSlot(lastBotMessage.content) &&
-      isAffirmation(intentText);
-    const tools = slim
-      ? allTools.filter((t) => slim.tools.includes(t.spec.name))
-      : allTools;
-    const blockedThisTurn = blockedToolsForTurn(tools, {
-      handoffQuiet,
+      !r.freshStart &&
+      r.lastBotMessage?.content.includes('?') === true &&
+      ACTION_PROPOSAL.test(r.lastBotMessage.content) &&
+      proposesSingleSlot(r.lastBotMessage.content) &&
+      isAffirmation(r.intentText);
+    r.tools = slim
+      ? r.allTools.filter((t) => slim.tools.includes(t.spec.name))
+      : r.allTools;
+    r.blockedThisTurn = blockedToolsForTurn(r.tools, {
+      handoffQuiet: r.handoffQuiet,
       affirmsSlot,
     });
-    const toolByName = new Map(tools.map((t) => [t.spec.name, t]));
-    const readOnlyTools = new Set(
-      tools.filter((t) => t.readOnly).map((t) => t.spec.name),
+    r.toolByName = new Map(r.tools.map((t) => [t.spec.name, t]));
+    r.readOnlyTools = new Set(
+      r.tools.filter((t) => t.readOnly).map((t) => t.spec.name),
     );
 
-    const alreadyGreeted =
-      greetedEarlier ||
-      teamResume ||
-      aiData.history.some((h) => h.role === MessageRole.ASSISTANT);
+    r.alreadyGreeted =
+      r.greetedEarlier ||
+      r.teamResume ||
+      r.aiData.history.some((h) => h.role === MessageRole.ASSISTANT);
     const situation: string[] = [];
-    if (greetedEarlier) situation.push(ALREADY_GREETED_NOTE);
+    if (r.greetedEarlier) situation.push(ALREADY_GREETED_NOTE);
     if (
-      !teamResume &&
+      !r.teamResume &&
       (await this.conversationService.teamAnswerToResume(
         conversationId,
-        aiData.context,
-        waitMinutes,
+        r.aiData.context,
+        r.waitMinutes,
       ))
     ) {
       situation.push(TEAM_ANSWER_NOTE);
     }
-    if (handoffQuiet) situation.push(handoffQuietNote(aiData.context));
+    if (r.handoffQuiet) situation.push(handoffQuietNote(r.aiData.context));
     if (affirmsSlot) situation.push(AFFIRMED_SLOT_NOTE);
-    const personalNote = handoffQuiet ? null : personalChatNote(aiData.context);
-    if (personalNote) situation.push(personalNote);
-    const firstContact =
-      !handoffQuiet &&
-      !personalNote &&
+    r.personalNote = r.handoffQuiet ? null : personalChatNote(r.aiData.context);
+    if (r.personalNote) situation.push(r.personalNote);
+    r.firstContact =
+      !r.handoffQuiet &&
+      !r.personalNote &&
       !(await this.conversationService.assistantHasReplied(
         botConfig.id,
         phoneNumber,
       ));
 
     const promptInput = {
-      userMessage: userMessageForAI,
-      history: aiData.history,
-      context: aiData.context,
-      summary: aiData.summary,
-      leadingBotMessages: aiData.leadingBotMessages,
-      notices: notices.map((notice) => notice.text),
+      userMessage: r.userMessageForAI,
+      history: r.aiData.history,
+      context: r.aiData.context,
+      summary: r.aiData.summary,
+      leadingBotMessages: r.aiData.leadingBotMessages,
+      notices: r.notices.map((notice) => notice.text),
       situation,
-      hasImage,
-      hasTools: tools.length > 0,
+      hasImage: r.hasImage,
+      hasTools: r.tools.length > 0,
     };
-    const builtPrompt = slim
+    r.builtPrompt = slim
       ? await this.promptEngine.buildSlimPrompt(botConfig.id, slim, promptInput)
       : await this.promptEngine.buildConversationPrompt(
           botConfig.id,
           promptInput,
         );
 
-    const runner = new TurnToolRunner(
+    return true;
+  }
+
+  private async startModel(r: TurnRun): Promise<boolean> {
+    const { tenantId, phoneNumber, botConfig, connectionId, conversationId } =
+      r.turn;
+    const { turn } = r;
+
+    r.runner = new TurnToolRunner(
       this.toolExecutorService,
       this.conversationService,
       this.handoffService,
       {
-        streaks: (aiData.context[FAILURE_STREAKS_KEY] ?? {}) as FailureStreaks,
-        toolByName,
-        blockedThisTurn,
-        readOnlyTools,
-        imageAvailable,
-        imageMessage,
-        aiData,
+        streaks: (r.aiData.context[FAILURE_STREAKS_KEY] ??
+          {}) as FailureStreaks,
+        toolByName: r.toolByName,
+        blockedThisTurn: r.blockedThisTurn,
+        readOnlyTools: r.readOnlyTools,
+        imageAvailable: r.imageAvailable,
+        imageMessage: r.imageMessage,
+        aiData: r.aiData,
         conversationId,
         phoneNumber,
-        turnId,
+        turnId: r.turnId,
         tenantId,
         botConfig,
         connectionId,
       },
     );
-    const turnStartedAt = Date.now();
-    const budget = runner.budget;
-    const toolExecutorFn = tools.length ? runner.execute : undefined;
+    r.turnStartedAt = Date.now();
+    const budget = r.runner.budget;
+    const toolExecutorFn = r.tools.length ? r.runner.execute : undefined;
 
-    const generate = (
+    r.generate = (
       overrides: {
-        reasoningMode?: typeof builtPrompt.reasoningMode;
+        reasoningMode?: typeof r.builtPrompt.reasoningMode;
         maxTokens?: number;
         appendInstruction?: string;
       } = {},
@@ -624,22 +698,22 @@ export class TurnProcessor {
       this.aiOrchestrator.generateResponse({
         botConfigId: botConfig.id,
         systemPrompt: overrides.appendInstruction
-          ? `${builtPrompt.systemPrompt}\n\n${overrides.appendInstruction}`
-          : builtPrompt.systemPrompt,
+          ? `${r.builtPrompt.systemPrompt}\n\n${overrides.appendInstruction}`
+          : r.builtPrompt.systemPrompt,
         systemBlocks: overrides.appendInstruction
           ? systemBlocksOf({
-              ...builtPrompt,
-              dynamicPrompt: `${builtPrompt.dynamicPrompt ?? ''}\n\n${overrides.appendInstruction}`,
+              ...r.builtPrompt,
+              dynamicPrompt: `${r.builtPrompt.dynamicPrompt ?? ''}\n\n${overrides.appendInstruction}`,
             })
-          : systemBlocksOf(builtPrompt),
-        reasoningMode: overrides.reasoningMode ?? builtPrompt.reasoningMode,
-        userMessage: userMessageForAI,
-        history: aiData.history,
-        context: aiData.context,
-        summary: aiData.summary,
-        maxTokens: overrides.maxTokens ?? builtPrompt.maxTokens,
-        temperature: builtPrompt.temperature,
-        tools: tools.length ? tools.map((t) => t.spec) : undefined,
+          : systemBlocksOf(r.builtPrompt),
+        reasoningMode: overrides.reasoningMode ?? r.builtPrompt.reasoningMode,
+        userMessage: r.userMessageForAI,
+        history: r.aiData.history,
+        context: r.aiData.context,
+        summary: r.aiData.summary,
+        maxTokens: overrides.maxTokens ?? r.builtPrompt.maxTokens,
+        temperature: r.builtPrompt.temperature,
+        tools: r.tools.length ? r.tools.map((t) => t.spec) : undefined,
         toolExecutor: toolExecutorFn,
         budget,
       });
@@ -657,17 +731,24 @@ export class TurnProcessor {
       this.logger.log(
         `El cliente escribió de nuevo antes de llamar a la IA en ${conversationId}: se espera para responder con todo junto.`,
       );
-      return;
+      return false;
     }
 
-    let aiResult: Awaited<ReturnType<AiOrchestrator['generateResponse']>>;
+    return true;
+  }
+
+  private async obtainReply(r: TurnRun): Promise<boolean> {
+    const { slim } = r;
+    const { phoneNumber, conversationId } = r.turn;
+    const { turn } = r;
+
     try {
-      aiResult = await generate(
-        teamResume
+      r.aiResult = await r.generate(
+        r.teamResume
           ? {
               reasoningMode: 'AUTO',
               maxTokens: Math.max(
-                builtPrompt.maxTokens ?? 0,
+                r.builtPrompt.maxTokens ?? 0,
                 TEAM_RESUME_MIN_TOKENS,
               ),
             }
@@ -678,16 +759,16 @@ export class TurnProcessor {
       this.logger.error(
         `IA no disponible para ${maskPhone(phoneNumber)}: ${detail}`,
       );
-      if (teamResume) return;
-      await this.handleAiUnavailable(turn, aiData.context, detail);
-      return;
+      if (r.teamResume) return false;
+      await this.handleAiUnavailable(turn, r.aiData.context, detail);
+      return false;
     }
 
     if (
-      teamResume &&
-      isNoReply(aiResult.content) &&
-      !(aiResult.toolCallsExecuted ?? []).some(
-        (call) => call.ok && !readOnlyTools.has(call.name),
+      r.teamResume &&
+      isNoReply(r.aiResult.content) &&
+      !(r.aiResult.toolCallsExecuted ?? []).some(
+        (call) => call.ok && !r.readOnlyTools.has(call.name),
       )
     ) {
       this.replyMetrics.increment('silenced');
@@ -695,39 +776,39 @@ export class TurnProcessor {
         `Nada que continuar tras la respuesta del equipo en ${conversationId}: el bot no escribe.`,
       );
       await this.conversationService.updateContext(conversationId, {
-        contextPatch: { [SILENT_RESUME_KEY]: turnId },
+        contextPatch: { [SILENT_RESUME_KEY]: r.turnId },
       });
-      return;
+      return false;
     }
 
     if (
-      isNoReply(aiResult.content) &&
-      (aiResult.toolCallsExecuted ?? []).some(
-        (call) => call.ok && !readOnlyTools.has(call.name),
+      isNoReply(r.aiResult.content) &&
+      (r.aiResult.toolCallsExecuted ?? []).some(
+        (call) => call.ok && !r.readOnlyTools.has(call.name),
       )
     ) {
-      aiResult = { ...aiResult, content: '' };
+      r.aiResult = { ...r.aiResult, content: '' };
     }
 
     if (
-      isNoReply(aiResult.content) &&
-      !silenceNeedsCheck(handoffQuiet, personalNote, combinedText) &&
-      !looksLikeBusinessRequest(combinedText)
+      isNoReply(r.aiResult.content) &&
+      !silenceNeedsCheck(r.handoffQuiet, r.personalNote, r.combinedText) &&
+      !looksLikeBusinessRequest(r.combinedText)
     ) {
       this.replyMetrics.increment('silenced');
       this.logger.log(
-        `La IA juzgó que el mensaje de ${maskChat(phoneNumber)} no es para el negocio (${handoffQuiet ? 'chat ya traspasado y sin pregunta de citas' : 'sigue una charla personal'}): no se responde.`,
+        `La IA juzgó que el mensaje de ${maskChat(phoneNumber)} no es para el negocio (${r.handoffQuiet ? 'chat ya traspasado y sin pregunta de citas' : 'sigue una charla personal'}): no se responde.`,
       );
-      await this.silenceTurn(conversationId, aiData.pending, handoffQuiet);
-      return;
+      await this.silenceTurn(conversationId, r.aiData.pending, r.handoffQuiet);
+      return false;
     }
 
-    if (isNoReply(aiResult.content)) {
+    if (isNoReply(r.aiResult.content)) {
       this.replyMetrics.increment('silenceChecked');
-      let second: typeof aiResult | null = null;
+      let second: typeof r.aiResult | null = null;
       try {
-        second = await generate({
-          appendInstruction: handoffQuiet
+        second = await r.generate({
+          appendInstruction: r.handoffQuiet
             ? QUIET_NO_REPLY_CONFIRM_INSTRUCTION
             : NO_REPLY_CONFIRM_INSTRUCTION,
         });
@@ -738,10 +819,10 @@ export class TurnProcessor {
       }
       if (
         (!second || isNoReply(second.content)) &&
-        looksLikeBusinessRequest(combinedText)
+        looksLikeBusinessRequest(r.combinedText)
       ) {
         try {
-          second = await generate({
+          second = await r.generate({
             appendInstruction: MUST_REPLY_INSTRUCTION,
           });
         } catch (error) {
@@ -754,10 +835,10 @@ export class TurnProcessor {
           this.replyMetrics.increment('emptyFallback');
           await this.handleAiUnavailable(
             turn,
-            aiData.context,
+            r.aiData.context,
             'La IA se calló ante una solicitud del negocio',
           );
-          return;
+          return false;
         }
       }
       if (!second || isNoReply(second.content)) {
@@ -765,49 +846,53 @@ export class TurnProcessor {
         this.logger.log(
           `La IA juzgó dos veces que el mensaje de ${maskChat(phoneNumber)} no es para el negocio: no se responde y queda para el equipo.`,
         );
-        await this.silenceTurn(conversationId, aiData.pending, handoffQuiet);
-        return;
+        await this.silenceTurn(
+          conversationId,
+          r.aiData.pending,
+          r.handoffQuiet,
+        );
+        return false;
       }
       this.replyMetrics.increment('silenceOverturned');
-      aiResult = second;
+      r.aiResult = second;
     }
 
-    if (isBlank(aiResult.content)) {
+    if (isBlank(r.aiResult.content)) {
       this.replyMetrics.increment('empty');
       this.logger.warn(
-        `Respuesta vacía de la IA para ${maskPhone(phoneNumber)} (stop=${aiResult.stopReason ?? 'n/d'}); se reintenta sin razonamiento.`,
+        `Respuesta vacía de la IA para ${maskPhone(phoneNumber)} (stop=${r.aiResult.stopReason ?? 'n/d'}); se reintenta sin razonamiento.`,
       );
       try {
-        aiResult = await generate({ reasoningMode: 'OFF' });
+        r.aiResult = await r.generate({ reasoningMode: 'OFF' });
       } catch (error) {
         const detail = maskError(error);
         this.replyMetrics.increment('emptyFallback');
-        await this.handleAiUnavailable(turn, aiData.context, detail);
-        return;
+        await this.handleAiUnavailable(turn, r.aiData.context, detail);
+        return false;
       }
-      if (isBlank(aiResult.content) || isNoReply(aiResult.content)) {
+      if (isBlank(r.aiResult.content) || isNoReply(r.aiResult.content)) {
         this.replyMetrics.increment('emptyFallback');
         await this.handleAiUnavailable(
           turn,
-          aiData.context,
+          r.aiData.context,
           'La IA devolvió una respuesta vacía dos veces',
         );
-        return;
+        return false;
       }
       this.replyMetrics.increment('emptyRecovered');
     }
 
-    if (aiResult.stopReason === 'max_tokens') {
-      aiResult = await this.recoverTruncatedReply(
-        aiResult,
-        builtPrompt.maxTokens,
+    if (r.aiResult.stopReason === 'max_tokens') {
+      r.aiResult = await this.recoverTruncatedReply(
+        r.aiResult,
+        r.builtPrompt.maxTokens,
         phoneNumber,
-        generate,
+        r.generate,
       );
     }
 
     if (slim?.hint && (slim.endsOnTools?.length ?? 0) > 0) {
-      const ran = (aiResult.toolCallsExecuted ?? []).some(
+      const ran = (r.aiResult.toolCallsExecuted ?? []).some(
         (call) => call.ok && slim.endsOnTools!.includes(call.name),
       );
       if (!ran) {
@@ -816,7 +901,7 @@ export class TurnProcessor {
           `La clienta confirmó pero la IA no ejecutó la acción (${slim.endsOnTools!.join(', ')}); se reintenta una vez.`,
         );
         try {
-          aiResult = await generate({
+          r.aiResult = await r.generate({
             appendInstruction: `ATENCIÓN: la clienta ya confirmó y en tu intento anterior no ejecutaste la acción (${slim.endsOnTools!.join(' o ')}). Ejecútala ahora con las herramientas. No digas que quedó hecha si la herramienta no lo confirma, y no pases a una persona por esto.`,
           });
         } catch (error) {
@@ -827,29 +912,37 @@ export class TurnProcessor {
       }
     }
 
+    return true;
+  }
+
+  private async reconcileReply(r: TurnRun): Promise<boolean> {
+    const { slim } = r;
+    const { phoneNumber } = r.turn;
+    const { turn } = r;
+
     const confirmedProposal =
       !slim?.hint &&
-      lastBotMessage?.content.includes('?') === true &&
-      ACTION_PROPOSAL.test(lastBotMessage.content) &&
-      isAffirmation(combinedText);
-    const wrote = (result: typeof aiResult) =>
+      r.lastBotMessage?.content.includes('?') === true &&
+      ACTION_PROPOSAL.test(r.lastBotMessage.content) &&
+      isAffirmation(r.combinedText);
+    r.wrote = (result: typeof r.aiResult) =>
       (result.toolCallsExecuted ?? []).some(
-        (call) => call.ok && !readOnlyTools.has(call.name),
+        (call) => call.ok && !r.readOnlyTools.has(call.name),
       );
-    let consistencyRetried = false;
+    r.consistencyRetried = false;
     if (
       confirmedProposal &&
-      claimsCompleted(aiResult.content) &&
-      !wrote(aiResult)
+      claimsCompleted(r.aiResult.content) &&
+      !r.wrote(r.aiResult)
     ) {
-      consistencyRetried = true;
+      r.consistencyRetried = true;
       this.replyMetrics.increment('confirmWithoutAction');
       this.logger.warn(
         `La clienta confirmó y la IA dijo que quedó hecho sin ejecutar ninguna acción para ${maskChat(phoneNumber)}; se reintenta una vez.`,
       );
-      let retried: typeof aiResult | null = null;
+      let retried: typeof r.aiResult | null = null;
       try {
-        retried = await generate({
+        retried = await r.generate({
           appendInstruction:
             'ATENCIÓN: la clienta acaba de confirmar y en tu intento anterior dijiste que quedó hecho sin ejecutar ninguna herramienta, así que NO se hizo. Ejecuta ahora la herramienta que corresponde a lo que confirmó (por ejemplo crear_reserva_whatsapp) y responde según su resultado real. Si lo que confirmó no era una acción, responde sin decir que quedó hecho. No digas que quedó hecho si una herramienta no lo confirma.',
         });
@@ -858,35 +951,35 @@ export class TurnProcessor {
           `Fallo el reintento de la acción confirmada: ${maskError(error)}`,
         );
       }
-      aiResult =
+      r.aiResult =
         retried &&
         !isBlank(retried.content) &&
-        (wrote(retried) || !claimsCompleted(retried.content))
+        (r.wrote(retried) || !claimsCompleted(retried.content))
           ? retried
           : {
-              ...aiResult,
+              ...r.aiResult,
               content: UNCONFIRMED_ACTION_TEXT,
             };
     }
 
     if (
-      !consistencyRetried &&
+      !r.consistencyRetried &&
       confirmedProposal &&
-      proposesSingleSlot(lastBotMessage?.content ?? '') &&
-      !wrote(aiResult)
+      proposesSingleSlot(r.lastBotMessage?.content ?? '') &&
+      !r.wrote(r.aiResult)
     ) {
-      consistencyRetried = true;
+      r.consistencyRetried = true;
       this.replyMetrics.increment('confirmWithoutAction');
       this.logger.warn(
         `La clienta aceptó el horario propuesto y la IA no ejecutó ninguna acción para ${maskChat(phoneNumber)}; se reintenta una vez.`,
       );
       try {
-        const retried = await generate({
-          appendInstruction: slotConfirmedInstruction(combinedText),
+        const retried = await r.generate({
+          appendInstruction: slotConfirmedInstruction(r.combinedText),
         });
         if (!isBlank(retried.content)) {
-          aiResult =
-            claimsCompleted(retried.content) && !wrote(retried)
+          r.aiResult =
+            claimsCompleted(retried.content) && !r.wrote(retried)
               ? { ...retried, content: UNCONFIRMED_ACTION_TEXT }
               : retried;
         }
@@ -897,11 +990,11 @@ export class TurnProcessor {
       }
     }
 
-    if (!consistencyRetried && !isBlank(aiResult.content)) {
+    if (!r.consistencyRetried && !isBlank(r.aiResult.content)) {
       const asksAgain =
         confirmedProposal &&
-        !wrote(aiResult) &&
-        aiResult.content
+        !r.wrote(r.aiResult) &&
+        r.aiResult.content
           .split(/\n+/)
           .filter((bubble) => bubble.includes('?'))
           .some(
@@ -910,12 +1003,12 @@ export class TurnProcessor {
           );
       const repeated = asksAgain
         ? null
-        : findRepeatedQuestion(aiResult.content, [
-            ...aiData.history.map((m) => ({
+        : findRepeatedQuestion(r.aiResult.content, [
+            ...r.aiData.history.map((m) => ({
               fromBot: m.role === MessageRole.ASSISTANT,
               content: m.content,
             })),
-            { fromBot: false, content: combinedText },
+            { fromBot: false, content: r.combinedText },
           ]);
       if (asksAgain || repeated) {
         this.replyMetrics.increment('repeatedQuestion');
@@ -923,13 +1016,13 @@ export class TurnProcessor {
           `La IA volvió a preguntar algo ya respondido para ${maskChat(phoneNumber)}${asksAgain ? ' (otra confirmación tras un sí)' : ''}; se reintenta una vez.`,
         );
         const instruction = asksAgain
-          ? `ATENCIÓN: la clienta ya confirmó («${combinedText.slice(0, 200)}»). No le pidas otra confirmación: ejecuta ahora la acción con la herramienta que corresponde y responde según su resultado real. Si en tu propuesta anterior no le avisaste de los términos del servicio, menciónalo en esta misma respuesta.`
+          ? `ATENCIÓN: la clienta ya confirmó («${r.combinedText.slice(0, 200)}»). No le pidas otra confirmación: ejecuta ahora la acción con la herramienta que corresponde y responde según su resultado real. Si en tu propuesta anterior no le avisaste de los términos del servicio, menciónalo en esta misma respuesta.`
           : `ATENCIÓN: tu respuesta vuelve a preguntar algo que la clienta ya contestó (preguntaste «${repeated!.previous.slice(0, 200)}» y respondió «${repeated!.answer.slice(0, 200)}»). No repitas esa pregunta: usa lo que respondió y avanza. Si su respuesta no trae el dato que necesitas, pídelo de otra forma en una sola frase diciendo para qué es.`;
         try {
-          const retried = await generate({ appendInstruction: instruction });
+          const retried = await r.generate({ appendInstruction: instruction });
           if (!isBlank(retried.content)) {
-            aiResult =
-              claimsCompleted(retried.content) && !wrote(retried)
+            r.aiResult =
+              claimsCompleted(retried.content) && !r.wrote(retried)
                 ? { ...retried, content: UNCONFIRMED_ACTION_TEXT }
                 : retried;
           }
@@ -942,21 +1035,21 @@ export class TurnProcessor {
     }
 
     if (
-      !consistencyRetried &&
-      (aiResult.toolCallsExecuted ?? []).length === 0 &&
-      announcesPendingCheck(aiResult.content)
+      !r.consistencyRetried &&
+      (r.aiResult.toolCallsExecuted ?? []).length === 0 &&
+      announcesPendingCheck(r.aiResult.content)
     ) {
       this.replyMetrics.increment('stalledReply');
       this.logger.warn(
         `La IA anunció que iba a revisar sin llamar herramientas para ${maskChat(phoneNumber)}; se reintenta una vez.`,
       );
       try {
-        const retried = await generate({
+        const retried = await r.generate({
           appendInstruction: STALLED_REPLY_INSTRUCTION,
         });
         if (!isBlank(retried.content)) {
-          aiResult =
-            claimsCompleted(retried.content) && !wrote(retried)
+          r.aiResult =
+            claimsCompleted(retried.content) && !r.wrote(retried)
               ? { ...retried, content: UNCONFIRMED_ACTION_TEXT }
               : retried;
         }
@@ -967,18 +1060,18 @@ export class TurnProcessor {
       }
     }
 
-    const narration = withoutLeakedNarration(aiResult.content);
+    const narration = withoutLeakedNarration(r.aiResult.content);
     if (narration.dropped > 0) {
       this.replyMetrics.increment('leakedNarration');
       this.logger.warn(
         `La IA escribió ${narration.dropped} párrafo(s) que no eran para la clienta (razonamiento o inglés) en ${maskChat(phoneNumber)}: no se envían.`,
       );
       if (narration.content) {
-        aiResult = { ...aiResult, content: narration.content };
+        r.aiResult = { ...r.aiResult, content: narration.content };
       } else {
-        let retried: typeof aiResult | null = null;
+        let retried: typeof r.aiResult | null = null;
         try {
-          retried = await generate({
+          retried = await r.generate({
             appendInstruction: SPANISH_ONLY_INSTRUCTION,
           });
         } catch (error) {
@@ -992,14 +1085,23 @@ export class TurnProcessor {
         if (!retried || isBlank(clean)) {
           await this.handleAiUnavailable(
             turn,
-            aiData.context,
+            r.aiData.context,
             'La IA respondió dos veces con su razonamiento en vez del mensaje',
           );
-          return;
+          return false;
         }
-        aiResult = { ...retried, content: clean };
+        r.aiResult = { ...retried, content: clean };
       }
     }
+
+    return true;
+  }
+
+  private async deliverReply(r: TurnRun): Promise<void> {
+    const { slim } = r;
+    const { sessionKey, phoneNumber, botConfig, conversationId } = r.turn;
+    const { turn } = r;
+    const { scheduleRetry } = r;
 
     if (this.channel.isChatActive(sessionKey, OWNER_ACTIVE_DISCARD_MS)) {
       this.logger.log(
@@ -1011,24 +1113,24 @@ export class TurnProcessor {
 
     const guarded = await this.guardReply({
       turn,
-      content: aiResult.content,
-      recorded: runner.recorded,
-      modelHandoff: runner.modelHandoff,
-      context: aiData.context,
-      turnId,
-      loadTools: () => Promise.resolve(allTools),
-      retry: (instruction) => generate({ appendInstruction: instruction }),
+      content: r.aiResult.content,
+      recorded: r.runner.recorded,
+      modelHandoff: r.runner.modelHandoff,
+      context: r.aiData.context,
+      turnId: r.turnId,
+      loadTools: () => Promise.resolve(r.allTools),
+      retry: (instruction) => r.generate({ appendInstruction: instruction }),
     });
     if (
-      JSON.stringify(runner.streaks) !==
-      JSON.stringify(aiData.context[FAILURE_STREAKS_KEY] ?? {})
+      JSON.stringify(r.runner.streaks) !==
+      JSON.stringify(r.aiData.context[FAILURE_STREAKS_KEY] ?? {})
     ) {
       await this.conversationService.updateContext(conversationId, {
-        contextPatch: { [FAILURE_STREAKS_KEY]: runner.streaks },
+        contextPatch: { [FAILURE_STREAKS_KEY]: r.runner.streaks },
       });
     }
 
-    const lastOutbound = aiData.history
+    const lastOutbound = r.aiData.history
       .filter((h) => h.role === 'assistant')
       .at(-1);
 
@@ -1037,15 +1139,15 @@ export class TurnProcessor {
       this.logger.log(
         `La IA marcó [NO_RESPONDER] tras un reintento para ${maskChat(phoneNumber)}: no se responde y queda para el equipo.`,
       );
-      await this.silenceTurn(conversationId, aiData.pending, handoffQuiet);
+      await this.silenceTurn(conversationId, r.aiData.pending, r.handoffQuiet);
       return;
     }
 
     let reply =
-      alreadyGreeted && !guarded.replaced
+      r.alreadyGreeted && !guarded.replaced
         ? withoutRepeatedGreeting(guarded.content)
         : guarded.content;
-    let tokensUsed = aiResult.tokensUsed;
+    let tokensUsed = r.aiResult.tokensUsed;
 
     if (
       !guarded.replaced &&
@@ -1058,15 +1160,15 @@ export class TurnProcessor {
       try {
         const retryResult = await this.aiOrchestrator.generateResponse({
           botConfigId: botConfig.id,
-          systemPrompt: builtPrompt.systemPrompt,
-          systemBlocks: systemBlocksOf(builtPrompt),
-          reasoningMode: builtPrompt.reasoningMode,
-          userMessage: combinedText || userMessageForAI,
+          systemPrompt: r.builtPrompt.systemPrompt,
+          systemBlocks: systemBlocksOf(r.builtPrompt),
+          reasoningMode: r.builtPrompt.reasoningMode,
+          userMessage: r.combinedText || r.userMessageForAI,
           history: [],
-          context: aiData.context,
-          summary: aiData.summary,
-          maxTokens: builtPrompt.maxTokens,
-          temperature: Math.min((builtPrompt.temperature ?? 0.7) + 0.3, 1.0),
+          context: r.aiData.context,
+          summary: r.aiData.summary,
+          maxTokens: r.builtPrompt.maxTokens,
+          temperature: Math.min((r.builtPrompt.temperature ?? 0.7) + 0.3, 1.0),
         });
 
         if (isTooSimilar(retryResult.content, lastOutbound.content)) {
@@ -1080,7 +1182,7 @@ export class TurnProcessor {
         if (isBlank(reply)) {
           await this.handleAiUnavailable(
             turn,
-            aiData.context,
+            r.aiData.context,
             'El reintento por respuesta duplicada salió vacío',
           );
           return;
@@ -1094,18 +1196,18 @@ export class TurnProcessor {
       }
     }
 
-    const slotTools = tools
+    const slotTools = r.tools
       .map((t) => t.spec.name)
       .filter((name) => /disponib|availab|horario|slot/i.test(name));
-    const calledSlots = (aiResult.toolCallsExecuted ?? []).some((call) =>
+    const calledSlots = (r.aiResult.toolCallsExecuted ?? []).some((call) =>
       slotTools.includes(call.name),
     );
     if (
       !guarded.replaced &&
-      !consistencyRetried &&
+      !r.consistencyRetried &&
       slotTools.length > 0 &&
       !calledSlots &&
-      !wrote(aiResult) &&
+      !r.wrote(r.aiResult) &&
       asksForDay(reply)
     ) {
       this.replyMetrics.increment('askedDayNotSlots');
@@ -1113,13 +1215,13 @@ export class TurnProcessor {
         `La IA preguntó el día en vez de ofrecer cupos para ${maskChat(phoneNumber)}; se reintenta una vez.`,
       );
       try {
-        const retried = await generate({
+        const retried = await r.generate({
           appendInstruction: askedDayInstruction(slotTools),
         });
         if (
           !isBlank(retried.content) &&
           !isNoReply(retried.content) &&
-          !(claimsCompleted(retried.content) && !wrote(retried))
+          !(claimsCompleted(retried.content) && !r.wrote(retried))
         ) {
           reply = retried.content;
         }
@@ -1132,8 +1234,8 @@ export class TurnProcessor {
 
     if (
       !guarded.replaced &&
-      tools.length > 0 &&
-      (aiResult.toolCallsExecuted ?? []).length === 0 &&
+      r.tools.length > 0 &&
+      (r.aiResult.toolCallsExecuted ?? []).length === 0 &&
       deniesOffer(reply)
     ) {
       this.replyMetrics.increment('uncheckedDenial');
@@ -1141,10 +1243,10 @@ export class TurnProcessor {
         `La IA dijo que algo no existe sin revisarlo para ${maskChat(phoneNumber)}; se reintenta una vez.`,
       );
       try {
-        const retried = await generate({
+        const retried = await r.generate({
           appendInstruction: uncheckedDenialInstruction(
-            tools
-              .filter((t) => readOnlyTools.has(t.spec.name))
+            r.tools
+              .filter((t) => r.readOnlyTools.has(t.spec.name))
               .map((t) => t.spec.name),
           ),
         });
@@ -1152,9 +1254,9 @@ export class TurnProcessor {
           !isBlank(retried.content) &&
           !isNoReply(retried.content) &&
           (retried.toolCallsExecuted ?? []).length > 0 &&
-          !(claimsCompleted(retried.content) && !wrote(retried))
+          !(claimsCompleted(retried.content) && !r.wrote(retried))
         ) {
-          aiResult = retried;
+          r.aiResult = retried;
           reply = retried.content;
         }
       } catch (error) {
@@ -1164,23 +1266,23 @@ export class TurnProcessor {
       }
     }
 
-    const toolNames = allTools.map((t) => t.spec.name);
+    const toolNames = r.allTools.map((t) => t.spec.name);
     if (!guarded.replaced && leaksInternals(reply, toolNames)) {
       this.replyMetrics.increment('technicalLeak');
       this.logger.warn(
         `La respuesta para ${maskChat(phoneNumber)} mostraba detalles internos; se reescribe.`,
       );
       let rewritten: string | null = null;
-      if (!wrote(aiResult)) {
+      if (!r.wrote(r.aiResult)) {
         try {
-          const retried = await generate({
+          const retried = await r.generate({
             appendInstruction: TECHNICAL_LEAK_INSTRUCTION,
           });
           if (
             !isBlank(retried.content) &&
             !isNoReply(retried.content) &&
             !leaksInternals(retried.content, toolNames) &&
-            !(claimsCompleted(retried.content) && !wrote(retried))
+            !(claimsCompleted(retried.content) && !r.wrote(retried))
           ) {
             rewritten = retried.content;
           }
@@ -1196,10 +1298,10 @@ export class TurnProcessor {
 
     reply = stripTeamMarker(reply);
     if (
-      firstContact &&
-      !teamResume &&
-      !greetedEarlier &&
-      !runner.modelHandoff &&
+      r.firstContact &&
+      !r.teamResume &&
+      !r.greetedEarlier &&
+      !r.runner.modelHandoff &&
       !guarded.replaced
     ) {
       reply = withIntroduction(
@@ -1214,12 +1316,12 @@ export class TurnProcessor {
     // Si el turno ya hizo algo con efectos (una reserva, un traspaso), el
     // cliente tiene que enterarse aunque haya escrito de nuevo.
     const deliverable =
-      firstContact && runner.firstContactNotice && !runner.modelHandoff
+      r.firstContact && r.runner.firstContactNotice && !r.runner.modelHandoff
         ? [
-            ...notices,
-            { key: 'first_contact', text: runner.firstContactNotice },
+            ...r.notices,
+            { key: 'first_contact', text: r.runner.firstContactNotice },
           ]
-        : notices;
+        : r.notices;
     if (!guarded.replaced && deliverable.length > 0) {
       reply = withNotices(
         reply,
@@ -1228,55 +1330,63 @@ export class TurnProcessor {
     }
 
     const mustDeliver =
-      runner.modelHandoff ||
-      runner.recorded.some((r) => !r.readOnly && r.outcome.kind === 'SUCCESS');
-    const sent = await this.sendReply(turn, reply, tokensUsed, imageVerified, {
-      mustDeliver,
-    });
+      r.runner.modelHandoff ||
+      r.runner.recorded.some(
+        (rec) => !rec.readOnly && rec.outcome.kind === 'SUCCESS',
+      );
+    const sent = await this.sendReply(
+      turn,
+      reply,
+      tokensUsed,
+      r.imageVerified,
+      {
+        mustDeliver,
+      },
+    );
     if (sent && asksForHairPhoto(reply)) {
       await this.conversationService.updateContext(conversationId, {
         contextPatch: { [PHOTO_REQUESTED_KEY]: new Date().toISOString() },
       });
     }
-    if (sent && notices.length > 0) {
+    if (sent && r.notices.length > 0) {
       this.intentHandler.markNoticesDelivered(
         conversationId,
-        notices.map((notice) => notice.key),
+        r.notices.map((notice) => notice.key),
       );
     }
     this.logger.log(
       formatTurnLine({
-        correlationId: turnId,
+        correlationId: r.turnId,
         chat: maskChat(phoneNumber),
         route: slim ? `ia-reducida:${slim.intentKey}` : 'ia-completa',
-        model: aiResult.modelUsed,
-        llmCalls: aiResult.llmCalls,
-        input: aiResult.usage
-          ? aiResult.usage.input +
-            aiResult.usage.cacheRead +
-            aiResult.usage.cacheWrite
+        model: r.aiResult.modelUsed,
+        llmCalls: r.aiResult.llmCalls,
+        input: r.aiResult.usage
+          ? r.aiResult.usage.input +
+            r.aiResult.usage.cacheRead +
+            r.aiResult.usage.cacheWrite
           : undefined,
-        cacheRead: aiResult.usage?.cacheRead,
-        cacheWrite: aiResult.usage?.cacheWrite,
-        output: aiResult.usage?.output,
-        ms: Date.now() - turnStartedAt,
-        tools: runner.toolTraces,
+        cacheRead: r.aiResult.usage?.cacheRead,
+        cacheWrite: r.aiResult.usage?.cacheWrite,
+        output: r.aiResult.usage?.output,
+        ms: Date.now() - r.turnStartedAt,
+        tools: r.runner.toolTraces,
         flags: [
           ...(sent ? [] : ['descartada-desactualizada']),
           ...(guarded.replaced ? ['respuesta-reemplazada'] : []),
-          ...(runner.modelHandoff ? ['traspaso'] : []),
-          ...(aiResult.stopReason === 'max_tokens' ? ['cortada'] : []),
-          ...(runner.toolTraces.some((t) => t.truncated)
+          ...(r.runner.modelHandoff ? ['traspaso'] : []),
+          ...(r.aiResult.stopReason === 'max_tokens' ? ['cortada'] : []),
+          ...(r.runner.toolTraces.some((t) => t.truncated)
             ? ['resultado-recortado']
             : []),
         ],
       }),
     );
-    if (runner.imageConsumed) {
+    if (r.runner.imageConsumed) {
       this.retainedImages.consume(conversationId);
       this.imagePrefetch.discard(conversationId);
     }
-    const okTools = (aiResult.toolCallsExecuted ?? [])
+    const okTools = (r.aiResult.toolCallsExecuted ?? [])
       .filter((call) => call.ok)
       .map((call) => call.name);
     // Una respuesta descartada no avanza el flujo; lo que sí se ejecutó, sí cuenta.
