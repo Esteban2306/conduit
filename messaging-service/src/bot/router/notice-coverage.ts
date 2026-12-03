@@ -1,4 +1,4 @@
-import { normalizeText } from '../intent/normalize';
+import { normalizeText } from 'src/bot/intent/normalize';
 
 const KEY_TOKEN = /https?:\/\/\S+|[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s-]{5,}\d/g;
 const MIN_WORD_LENGTH = 5;

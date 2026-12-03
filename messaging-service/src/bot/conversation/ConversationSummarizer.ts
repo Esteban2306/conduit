@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConversationService, currentSummary } from './ConversationService';
-import { PromptEngine } from '../prompt/PromptEngine';
-import { AiOrchestrator } from '../ai/AiOrchestrator';
+import { PromptEngine } from 'src/bot/prompt/PromptEngine';
+import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 
 /**
  * Lo que el resumen debe conservar sí o sí, sin importar la plantilla

@@ -3,7 +3,7 @@ import { MessageOrchestrator } from './MessageOrchestrator';
 import { MessageController } from './message.controller';
 import { registerMessageQueues } from 'src/queue/message-queues.registration';
 import { TemplateModule } from 'src/core/templates/template.module';
-import { FileParserService } from '../adapters/FileParserService';
+import { FileParserService } from 'src/core/adapters/FileParserService';
 import { JobSigner } from 'src/queue/security/JobSigner';
 import { AuthModule } from 'src/auth/auth.module';
 import { WebhookModule } from 'src/webhooks/webhook.module';

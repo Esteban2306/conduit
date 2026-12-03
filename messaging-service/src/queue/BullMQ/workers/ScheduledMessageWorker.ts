@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { QUEUE_NAMES, MessageJobPayload } from 'src/queue/queues';
 import { MessageProcessor } from 'src/queue/processors/MessageProcessor';
 import { SignedJobPayload } from 'src/queue/security/JobSigner';
-import { closeWorkerGracefully } from '../close-worker';
+import { closeWorkerGracefully } from 'src/queue/BullMQ/close-worker';
 import { logWorkerConnectionErrors } from 'src/queue/BullMQ/worker-connection-log';
 
 @Injectable()

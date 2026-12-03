@@ -9,7 +9,7 @@ import {
   findVariable,
   variableNameSchema,
   variableValueSchema,
-} from '../contracts';
+} from 'src/bot/specialists/contracts';
 
 export const EVAL_IMAGE_EXTENSIONS = [
   '.jpg',

@@ -15,7 +15,7 @@ import {
   Min,
 } from 'class-validator';
 import { IsSafeOutboundUrl } from 'src/shared/security/is-safe-outbound-url.decorator';
-import { ACCEPTABLE_TOOL_VERDICTS } from '../../specialists/constants';
+import { ACCEPTABLE_TOOL_VERDICTS } from 'src/bot/specialists/constants';
 import {
   STABLE_KEY_MAX_LENGTH,
   STABLE_KEY_PATTERN,

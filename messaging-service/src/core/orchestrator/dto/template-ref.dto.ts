@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsUUID, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { InlineTemplateDto } from './inline-template.dto';
-import { HasTemplateSource } from '../validators/has-template-source.validator';
+import { HasTemplateSource } from 'src/core/orchestrator/validators/has-template-source.validator';
 
 export class TemplateRefDto {
   @ApiPropertyOptional({

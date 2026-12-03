@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { MessageJobPayload } from '../queues';
+import { MessageJobPayload } from 'src/queue/queues';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 

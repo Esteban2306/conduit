@@ -4,15 +4,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'src/shared/prisma.service';
-import { ToolSpec } from '../ai/interface/AiProvider';
-import { BotConfigService } from '../config/BotConfigService';
+import { ToolSpec } from 'src/bot/ai/interface/AiProvider';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
 import { CreateToolDefinitionDto } from './dto/create-tool-definition.dto';
 import { UpdateToolDefinitionDto } from './dto/update-tool-definition.dto';
 import { Prisma, VerificationVerdict } from '@prisma/client';
-import { ACCEPTABLE_TOOL_VERDICTS } from '../specialists/constants';
+import { ACCEPTABLE_TOOL_VERDICTS } from 'src/bot/specialists/constants';
 import { stripSchemaPath } from './json-path.util';
-import { declaredOutputSchemaSchema } from '../specialists/contracts';
+import { declaredOutputSchemaSchema } from 'src/bot/specialists/contracts';
 import {
   PARAM_PATH_PATTERN,
   pathsOverlap,

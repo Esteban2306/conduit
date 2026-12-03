@@ -1,14 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ConversationContext } from '../conversation/interfaces/ConversationContext';
+import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { PromptTemplateType, ReasoningMode } from '@prisma/client';
 import { TemplateRepository } from './repositories/TemplateRepository';
 import { SettingsRepository } from './repositories/SettingsRepository';
 import { VariableResolver } from './VariableResolver';
 import { ContextBuilder } from './ContextBuilder';
 import { PromptRenderer } from './PromptRenderer';
-import { HistoryMessage } from '../conversation/interfaces/ConversationHistory';
-import { KnowledgeAssembler } from '../knowledge/KnowledgeAssembler';
+import { HistoryMessage } from 'src/bot/conversation/interfaces/ConversationHistory';
+import { KnowledgeAssembler } from 'src/bot/knowledge/KnowledgeAssembler';
 import { ExternalDataResolver } from 'src/external/ExternalDataResolver';
 import { promptDateLine } from './prompt-clock';
 import { lengthGuide } from './length-guide';

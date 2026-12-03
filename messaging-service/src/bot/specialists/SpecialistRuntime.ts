@@ -6,9 +6,9 @@ import {
   VERIFICATION_VERDICT_EVENTS,
   WebhookDispatcher,
 } from 'src/webhooks/WebhookDispatcher';
-import { AiOrchestrator } from '../ai/AiOrchestrator';
-import { BudgetExceededError, TurnBudget } from '../ai/turn-budget';
-import { ImageOptimizer } from '../helper/ImageOptimizer';
+import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
+import { BudgetExceededError, TurnBudget } from 'src/bot/ai/turn-budget';
+import { ImageOptimizer } from 'src/bot/helper/ImageOptimizer';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { maskSecrets } from 'src/shared/security/mask-secrets';

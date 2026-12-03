@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { sleep } from 'src/shared/utils/sleep';
-import { ZonedClock } from '../utils/zoned-clock';
+import { ZonedClock } from 'src/channels/whatsapp/utils/zoned-clock';
 
 /** Zona en la que se interpretan el horario activo y el corte del día. */
 export const DEFAULT_ACTIVE_HOURS_TIMEZONE = 'America/Bogota';

@@ -1,4 +1,4 @@
-import { normalizeText } from '../intent/normalize';
+import { normalizeText } from 'src/bot/intent/normalize';
 
 const PENDING_CHECK = [
   /\b(?:dejame|permiteme|dame un momento|un momento|un momentico|ya mismo|enseguida|en seguida)\b.{0,40}\b(?:revis|consult|mir|busc|verific|confirm)/,

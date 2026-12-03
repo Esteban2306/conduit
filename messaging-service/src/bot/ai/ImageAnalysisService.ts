@@ -2,11 +2,11 @@ import { maskSecrets } from 'src/shared/security/mask-secrets';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { AiModelRole } from '@prisma/client';
 import { AiOrchestrator } from './AiOrchestrator';
-import { BotConfigService } from '../config/BotConfigService';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { AiModelSelectorService } from './AiModelSelectorService';
 import { downloadMediaMessage, WAMessage } from '@whiskeysockets/baileys';
-import { ImageOptimizer } from '../helper/ImageOptimizer';
-import { PromptEngine } from '../prompt/PromptEngine';
+import { ImageOptimizer } from 'src/bot/helper/ImageOptimizer';
+import { PromptEngine } from 'src/bot/prompt/PromptEngine';
 
 export type ImageAnalysisStatus =
   | 'SUCCESS'

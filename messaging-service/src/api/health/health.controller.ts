@@ -4,7 +4,7 @@ import { PrismaService } from 'src/shared/prisma.service';
 import { ConfigService } from '@nestjs/config';
 import { AppConfig } from 'src/config';
 import { RedisService } from 'src/shared/redis';
-import { Public } from '../middlewares/auth';
+import { Public } from 'src/api/middlewares/auth';
 import { ThrottledErrorLog } from 'src/shared/throttled-error-log';
 
 @ApiTags('Health')

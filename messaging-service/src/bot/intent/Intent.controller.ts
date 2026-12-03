@@ -13,7 +13,7 @@ import { IntentMode } from '@prisma/client';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import type { JwtPayload } from 'src/auth/types/jwt.types';
-import { BotConfigService } from '../config/BotConfigService';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { IntentHandler } from './IntentHandler';
 import { IntentRepository } from './IntentRepository.service';
 import type { IntentInput } from './intent-validation';

@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { IntentHandlerKind, IntentMode, Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
-import { BotConfigService } from '../config/BotConfigService';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { CompiledIntent, compileIntent } from './IntentResolver';
 import { IntentInput, validateIntentInput } from './intent-validation';
 import {

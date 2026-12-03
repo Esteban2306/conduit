@@ -1,11 +1,11 @@
-import { LegacyImageUsageService } from '../ai/LegacyImageUsage.service';
+import { LegacyImageUsageService } from 'src/bot/ai/LegacyImageUsage.service';
 import { sleep } from 'src/shared/utils/sleep';
 import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   IMAGE_NOT_ANALYZED,
   IMAGE_WARNING_KEY,
   ImageNotAnalyzedReason,
-} from '../conversation/image-warning';
+} from 'src/bot/conversation/image-warning';
 import {
   forwardRef,
   Inject,
@@ -13,61 +13,61 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
-import { BotConfigService } from '../config/BotConfigService';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import {
   stripTeamMarker,
   ConversationService,
-} from '../conversation/ConversationService';
+} from 'src/bot/conversation/ConversationService';
 import { downloadMediaMessage, WAMessage } from '@whiskeysockets/baileys';
 import { BotStatus, ReasoningMode } from '@prisma/client';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
-import { AiOrchestrator } from '../ai/AiOrchestrator';
+import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 import {
   ImageAnalysisResult,
   ImageAnalysisService,
-} from '../ai/ImageAnalysisService';
+} from 'src/bot/ai/ImageAnalysisService';
 import {
   PreparedImage,
   SpecialistRunOutcome,
   SpecialistRuntime,
   prepareImage,
-} from '../specialists/SpecialistRuntime';
-import { MAX_TIMEOUT_MS } from '../specialists/contracts';
+} from 'src/bot/specialists/SpecialistRuntime';
+import { MAX_TIMEOUT_MS } from 'src/bot/specialists/contracts';
 import {
   IMAGE_ANALYSIS_CAPABILITY,
   SPECIALIST_BLOCK_TEXT,
-} from '../specialists/constants';
+} from 'src/bot/specialists/constants';
 import {
   FACTS_KEY,
   buildFact,
   markConsumed,
   mergeFacts,
-} from '../specialists/facts';
-import { ConversationContext } from '../conversation/interfaces/ConversationContext';
+} from 'src/bot/specialists/facts';
+import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
 import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
 import { MessageDebouncer } from './MessageDebouncer';
-import { BuiltPrompt, PromptEngine } from '../prompt/PromptEngine';
-import type { SystemBlocks } from '../ai/interface/AiProvider';
+import { BuiltPrompt, PromptEngine } from 'src/bot/prompt/PromptEngine';
+import type { SystemBlocks } from 'src/bot/ai/interface/AiProvider';
 import {
   ResolvedTool,
   ToolDefinitionService,
-} from '../tools/ToolDefinitionService';
+} from 'src/bot/tools/ToolDefinitionService';
 import {
   ToolExecutorService,
   AttachedImage,
-} from '../tools/ToolExecutor.service';
-import { HandoffService } from '../handoff/Handoff.service';
+} from 'src/bot/tools/ToolExecutor.service';
+import { HandoffService } from 'src/bot/handoff/Handoff.service';
 import {
   AudioTranscriptionService,
   transcribedContent,
-} from '../ai/AudioTranscriptionService';
-import { SystemPauseService } from '../pause/SystemPause.service';
+} from 'src/bot/ai/AudioTranscriptionService';
+import { SystemPauseService } from 'src/bot/pause/SystemPause.service';
 import {
   FAILURE_STREAKS_KEY,
   HANDOFF_AT_KEY,
-} from '../handoff/handoff-defaults';
+} from 'src/bot/handoff/handoff-defaults';
 import {
   AWAITING_TEAM_KEY,
   TEAM_ANSWER_KEY,
@@ -97,18 +97,18 @@ import {
   withoutRepeatedGreeting,
   withIntroduction,
 } from './repeated-greeting';
-import { promisesHumanContact } from '../handoff/handoff-promise';
-import { TurnBudget } from '../ai/turn-budget';
-import { limitToolData } from '../tools/tool-result-limit';
+import { promisesHumanContact } from 'src/bot/handoff/handoff-promise';
+import { TurnBudget } from 'src/bot/ai/turn-budget';
+import { limitToolData } from 'src/bot/tools/tool-result-limit';
 import { formatTurnLine, maskChat, ToolTrace } from './turn-trace';
 import {
   jittered,
   readDelayMs,
 } from 'src/channels/whatsapp/baileys/human-timing';
-import { IntentHandler } from '../intent/IntentHandler';
-import { IntentOutcome, isTaskDone } from '../intent/intent-turn';
-import { proposesSingleSlot } from '../intent/slot-proposal';
-import { isAffirmation } from '../intent/normalize';
+import { IntentHandler } from 'src/bot/intent/IntentHandler';
+import { IntentOutcome, isTaskDone } from 'src/bot/intent/intent-turn';
+import { proposesSingleSlot } from 'src/bot/intent/slot-proposal';
+import { isAffirmation } from 'src/bot/intent/normalize';
 import { findRepeatedQuestion } from './repeated-question';
 import {
   announcesPendingCheck,
@@ -126,11 +126,11 @@ import {
   STALLED_REPLY_INSTRUCTION,
 } from './stalled-reply';
 import { withNotices } from './notice-coverage';
-import { MessageRole } from '../conversation/types/MessageRole';
-import { AiOutageDigestService } from '../tools/AiOutageDigest.service';
+import { MessageRole } from 'src/bot/conversation/types/MessageRole';
+import { AiOutageDigestService } from 'src/bot/tools/AiOutageDigest.service';
 import { ImagePrefetchService } from './ImagePrefetch.service';
-import { BotEscalationService } from '../tools/BotEscalation.service';
-import { ConversationSummarizer } from '../conversation/ConversationSummarizer';
+import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
+import { ConversationSummarizer } from 'src/bot/conversation/ConversationSummarizer';
 import {
   acknowledgesOnly,
   isIgnorableAcknowledgement,
@@ -151,12 +151,12 @@ import {
   phoneToJid,
 } from 'src/channels/whatsapp/utils/jid.util';
 import { chatKey } from 'src/channels/whatsapp/utils/chat-key';
-import { MutedContactService } from '../mute/MutedContact.service';
+import { MutedContactService } from 'src/bot/mute/MutedContact.service';
 import { maskError, maskSecrets } from 'src/shared/security/mask-secrets';
 import {
   EXPIRED_REPLY,
   IGNORED_INBOUND,
-} from '../conversation/ConversationService';
+} from 'src/bot/conversation/ConversationService';
 import {
   EXPECTED_FAILURES_BEFORE_OFFER,
   FailureStreaks,
@@ -165,7 +165,7 @@ import {
   nextStreaks,
   unresolvedFailures,
   reportsTeamNotified,
-} from '../tools/tool-outcome';
+} from 'src/bot/tools/tool-outcome';
 import { cutAtSentence, isBlank } from './reply-guard';
 import { ReplyMetricsService } from './reply-metrics.service';
 import { RetainedImages } from './retained-images';

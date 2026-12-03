@@ -12,9 +12,9 @@ import { BaileysSessionManager } from './BaileysSessionManager';
 import { randomBytes } from 'node:crypto';
 import { WASocket } from '@whiskeysockets/baileys';
 import { BotSentMessageRegistry } from 'src/channels/whatsapp/baileys/BotSentMessageRegistry';
-import { normalizeWhatsAppAddress } from '../utils/whatsapp-address.util';
-import { isLidAddress, phoneToJid } from '../utils/jid.util';
-import { WhatsAppContactService } from '../contacts/WhatsAppContactService';
+import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
+import { isLidAddress, phoneToJid } from 'src/channels/whatsapp/utils/jid.util';
+import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
 import { typingMs } from './human-timing';
 import {

@@ -5,7 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
-import { JwtPayload } from '../types/jwt.types';
+import { JwtPayload } from 'src/auth/types/jwt.types';
 
 const MANAGERS: ReadonlySet<string> = new Set([UserRole.OWNER, UserRole.ADMIN]);
 

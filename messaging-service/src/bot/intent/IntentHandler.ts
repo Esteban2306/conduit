@@ -1,11 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { proposesSeveralSlots } from './slot-proposal';
 import { isLidAddress } from 'src/channels/whatsapp/utils/jid.util';
-import { HandoffService } from '../handoff/Handoff.service';
-import { ConversationService } from '../conversation/ConversationService';
-import { BotEscalationService } from '../tools/BotEscalation.service';
-import { ResolvedTool } from '../tools/ToolDefinitionService';
-import { ToolExecutorService } from '../tools/ToolExecutor.service';
+import { HandoffService } from 'src/bot/handoff/Handoff.service';
+import { ConversationService } from 'src/bot/conversation/ConversationService';
+import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
+import { ResolvedTool } from 'src/bot/tools/ToolDefinitionService';
+import { ToolExecutorService } from 'src/bot/tools/ToolExecutor.service';
 import { HardRulesService } from './HardRules.service';
 import {
   AI_CLASSIFIER_MAX_WORDS,

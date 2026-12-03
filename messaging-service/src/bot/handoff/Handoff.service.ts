@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConversationService } from '../conversation/ConversationService';
-import { IntentRepository } from '../intent/IntentRepository.service';
-import { BotEscalationService } from '../tools/BotEscalation.service';
-import { ResolvedTool } from '../tools/ToolDefinitionService';
-import { ToolExecutorService } from '../tools/ToolExecutor.service';
+import { ConversationService } from 'src/bot/conversation/ConversationService';
+import { IntentRepository } from 'src/bot/intent/IntentRepository.service';
+import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
+import { ResolvedTool } from 'src/bot/tools/ToolDefinitionService';
+import { ToolExecutorService } from 'src/bot/tools/ToolExecutor.service';
 import { isLidAddress } from 'src/channels/whatsapp/utils/jid.util';
 import {
   DEFAULT_AI_UNAVAILABLE_AGAIN_TEXT,

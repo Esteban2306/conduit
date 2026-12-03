@@ -11,15 +11,21 @@ import { PrismaService } from 'src/shared/prisma.service';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
 import { canonicalJson, setByPath, unsetByPath } from './json-path.util';
 import { readVerifiedParams } from './verified-params';
-import { IMAGE_WARNING_KEY } from '../conversation/image-warning';
+import { IMAGE_WARNING_KEY } from 'src/bot/conversation/image-warning';
 import { createHmac } from 'crypto';
-import { variablesRecordSchema } from '../specialists/contracts';
-import { hashImage, NORMALIZED_HASH_VERSION } from '../specialists/image-hash';
+import { variablesRecordSchema } from 'src/bot/specialists/contracts';
+import {
+  hashImage,
+  NORMALIZED_HASH_VERSION,
+} from 'src/bot/specialists/image-hash';
 import {
   AcceptableRecord,
   VerificationLedger,
-} from '../specialists/VerificationLedger';
-import { TOOL_READ_TIMEOUT_MS, TOOL_WRITE_TIMEOUT_MS } from '../ai/turn-budget';
+} from 'src/bot/specialists/VerificationLedger';
+import {
+  TOOL_READ_TIMEOUT_MS,
+  TOOL_WRITE_TIMEOUT_MS,
+} from 'src/bot/ai/turn-budget';
 
 /**
  * Headers con la identidad verificada del chat. Los pone Conduit (no el

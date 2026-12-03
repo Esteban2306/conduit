@@ -11,8 +11,8 @@ import { EventBusService } from 'src/infra/events/event.service';
 import type { DomainEvent } from 'src/infra/events/interface/event.interface';
 import { isBlank, splitBubbles } from 'src/bot/router/reply-guard';
 import { ReplyMetricsService } from 'src/bot/router/reply-metrics.service';
-import { OutboundReplyService } from '../outbox/OutboundReply.service';
-import { OutboundReplyDispatcher } from '../outbox/OutboundReplyDispatcher';
+import { OutboundReplyService } from 'src/channels/whatsapp/outbox/OutboundReply.service';
+import { OutboundReplyDispatcher } from 'src/channels/whatsapp/outbox/OutboundReplyDispatcher';
 
 @Injectable()
 export class BaileysMessageSender {

@@ -1,4 +1,4 @@
-import { MessageRole } from '../types/MessageRole';
+import { MessageRole } from 'src/bot/conversation/types/MessageRole';
 
 export interface HistoryMessage {
   role: MessageRole;

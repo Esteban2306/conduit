@@ -5,7 +5,7 @@ import {
   awaitsTeamAnswer,
   takeoverEndsAt,
 } from './team-reply';
-import { ConversationService } from '../conversation/ConversationService';
+import { ConversationService } from 'src/bot/conversation/ConversationService';
 
 const NOW = new Date('2026-11-23T18:00:00.000Z').getTime();
 const TEN_MIN = 10 * 60 * 1000;

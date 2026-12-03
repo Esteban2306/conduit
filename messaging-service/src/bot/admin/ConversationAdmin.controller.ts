@@ -20,10 +20,10 @@ import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { PrismaService } from 'src/shared/prisma.service';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
-import { BotConfigService } from '../config/BotConfigService';
-import { ConversationService } from '../conversation/ConversationService';
-import { BotRouter } from '../router/BotRouter';
-import { MutedContactService } from '../mute/MutedContact.service';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
+import { ConversationService } from 'src/bot/conversation/ConversationService';
+import { BotRouter } from 'src/bot/router/BotRouter';
+import { MutedContactService } from 'src/bot/mute/MutedContact.service';
 import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
 import {
   CreateEscalationContactDto,

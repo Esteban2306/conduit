@@ -16,7 +16,7 @@ import { randomUUID } from 'crypto';
 import { Boom } from '@hapi/boom';
 import { PrismaService } from 'src/shared/prisma.service';
 import { BotRouter } from 'src/bot/router/BotRouter';
-import { WhatsAppConnectionService } from '../WhatsAppConnection.service';
+import { WhatsAppConnectionService } from 'src/channels/whatsapp/WhatsAppConnection.service';
 import { BaileysRateLimiter, WarmupLevel } from './BaileysRateLimiter';
 import { SessionDecryptError, usePrismaAuthState } from './BaileysAuthState';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
@@ -31,8 +31,8 @@ import {
   FLAP_THRESHOLD,
   FORBIDDEN_CONFIRM_WINDOW_MS,
 } from './disconnect-classifier';
-import { OpsAlertService } from '../alerts/OpsAlert.service';
-import { WhatsAppContactService } from '../contacts/WhatsAppContactService';
+import { OpsAlertService } from 'src/channels/whatsapp/alerts/OpsAlert.service';
+import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
 import { TtlCacheStore } from './TtlCacheStore';
 import { READ_TIMEOUT_MS, withTimeout } from './with-timeout';
@@ -42,8 +42,8 @@ import {
   isPhoneJid,
   jidUser,
   phoneToJid,
-} from '../utils/jid.util';
-import { chatKey } from '../utils/chat-key';
+} from 'src/channels/whatsapp/utils/jid.util';
+import { chatKey } from 'src/channels/whatsapp/utils/chat-key';
 
 export interface NumberConflict {
   tenantId: string;

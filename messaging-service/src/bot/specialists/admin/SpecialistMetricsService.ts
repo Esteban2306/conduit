@@ -2,8 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
-import { VERDICTS } from '../contracts';
-import { ModelPrice, buildPriceTable, estimateCostUsd } from '../pricing';
+import { VERDICTS } from 'src/bot/specialists/contracts';
+import {
+  ModelPrice,
+  buildPriceTable,
+  estimateCostUsd,
+} from 'src/bot/specialists/pricing';
 import { parseOrThrow } from './specialist-admin.schemas';
 import {
   DEFAULT_METRICS_DAYS,

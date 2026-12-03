@@ -1,4 +1,4 @@
-import type { ResolvedTool } from '../tools/ToolDefinitionService';
+import type { ResolvedTool } from 'src/bot/tools/ToolDefinitionService';
 import type { SlimConfig } from './intent-types';
 
 export interface IntentTurn {

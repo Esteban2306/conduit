@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { MessageChannel } from '@prisma/client';
-import { ChannelRouter } from '../router/ChannelRouter';
+import { ChannelRouter } from 'src/channels/router/ChannelRouter';
 import { ConfigService } from '@nestjs/config';
-import { ChannelPreference, IChannelPlugin } from '../types/IChannelPlugin';
+import {
+  ChannelPreference,
+  IChannelPlugin,
+} from 'src/channels/types/IChannelPlugin';
 
 export interface ResolvedChannels {
   plugin: Array<{ plugin: IChannelPlugin; channel: string }>;

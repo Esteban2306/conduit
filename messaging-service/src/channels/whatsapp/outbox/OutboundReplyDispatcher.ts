@@ -11,12 +11,12 @@ import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { EventBusService } from 'src/infra/events/event.service';
 import type { SendGate } from 'src/channels/types/IChannelPlugin';
-import { OpsAlertService } from '../alerts/OpsAlert.service';
-import { BaileysPlugin } from '../baileys/BaileysPlugin';
-import { BaileysSessionManager } from '../baileys/BaileysSessionManager';
-import { MessageReceiptTracker } from '../baileys/MessageReceiptTracker';
-import { isLidAddress, phoneToJid } from '../utils/jid.util';
-import { chatKey } from '../utils/chat-key';
+import { OpsAlertService } from 'src/channels/whatsapp/alerts/OpsAlert.service';
+import { BaileysPlugin } from 'src/channels/whatsapp/baileys/BaileysPlugin';
+import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
+import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
+import { isLidAddress, phoneToJid } from 'src/channels/whatsapp/utils/jid.util';
+import { chatKey } from 'src/channels/whatsapp/utils/chat-key';
 import { OutboundReplyService } from './OutboundReply.service';
 import { TYPING_HOLD_MAX_MS, verdictFor } from './outbox-policy';
 

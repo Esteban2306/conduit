@@ -4,19 +4,19 @@ import {
   AWAITING_TEAM_KEY,
   PHOTO_REQUESTED_KEY,
   TEAM_ANSWER_KEY,
-} from '../router/team-reply';
+} from 'src/bot/router/team-reply';
 import { Injectable } from '@nestjs/common';
-import { ConversationContext } from '../conversation/interfaces/ConversationContext';
-import { FACTS_KEY, renderFacts } from '../specialists/facts';
-import { IMAGE_WARNING_KEY } from '../conversation/image-warning';
+import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
+import { FACTS_KEY, renderFacts } from 'src/bot/specialists/facts';
+import { IMAGE_WARNING_KEY } from 'src/bot/conversation/image-warning';
 import {
   PERSONAL_CHAT_AT_KEY,
   PERSONAL_CHAT_TEXT_KEY,
-} from '../router/chat-situation';
+} from 'src/bot/router/chat-situation';
 import {
   PINNED_MEMORY_KEY,
   pinnedEntriesOf,
-} from '../conversation/pinned-memory';
+} from 'src/bot/conversation/pinned-memory';
 
 export interface BuiltContext {
   block: string | null;

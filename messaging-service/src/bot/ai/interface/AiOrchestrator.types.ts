@@ -7,7 +7,7 @@ import {
   ToolExecutor,
   ToolSpec,
 } from './AiProvider';
-import type { TurnBudget } from '../turn-budget';
+import type { TurnBudget } from 'src/bot/ai/turn-budget';
 
 export interface GenerateResponseInput {
   botConfigId: string;

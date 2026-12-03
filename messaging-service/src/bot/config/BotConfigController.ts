@@ -1,4 +1,4 @@
-import { UpdateBotConfigDto } from '../dto/update-bot-config.dto';
+import { UpdateBotConfigDto } from 'src/bot/dto/update-bot-config.dto';
 import {
   Body,
   Controller,
@@ -12,8 +12,8 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { BotConfigService } from './BotConfigService';
-import { CreateBotConfigDto } from '../dto/create-bot-config.dto';
-import { CreateAiModelDto } from '../dto/create-ai-model.dto';
+import { CreateBotConfigDto } from 'src/bot/dto/create-bot-config.dto';
+import { CreateAiModelDto } from 'src/bot/dto/create-ai-model.dto';
 import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';

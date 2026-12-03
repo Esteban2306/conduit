@@ -8,9 +8,9 @@ import { VariableResolver } from './VariableResolver';
 import { ContextBuilder } from './ContextBuilder';
 import { PromptRenderer } from './PromptRenderer';
 import { PrismaService } from 'src/shared/prisma.service';
-import { KnowledgeAssembler } from '../knowledge/KnowledgeAssembler';
+import { KnowledgeAssembler } from 'src/bot/knowledge/KnowledgeAssembler';
 import { ExternalDataModule } from 'src/external/ExternalData.module';
-import { BotConfigModule } from '../config/BotConfig.module';
+import { BotConfigModule } from 'src/bot/config/BotConfig.module';
 import { AuthModule } from 'src/auth/auth.module';
 
 @Module({

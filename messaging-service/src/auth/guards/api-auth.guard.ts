@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtGuard } from './jwt-auth.guard';
-import { ApiKeyGuard } from '../api/ApiKeyGuard';
+import { ApiKeyGuard } from 'src/auth/api/ApiKeyGuard';
 
 @Injectable()
 export class ApiAuthGuard implements CanActivate {

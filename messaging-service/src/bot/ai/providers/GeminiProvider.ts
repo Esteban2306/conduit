@@ -10,7 +10,7 @@ import {
   GenerateTextInput,
   GenerateTextResult,
   AnalyzeImageInput,
-} from '../interface/AiProvider';
+} from 'src/bot/ai/interface/AiProvider';
 
 @Injectable()
 export class GeminiProvider implements AiProvider {

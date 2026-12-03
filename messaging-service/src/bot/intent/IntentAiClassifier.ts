@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AiOrchestrator } from '../ai/AiOrchestrator';
+import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 import { IntentRecord } from './intent-types';
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;

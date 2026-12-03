@@ -1,4 +1,4 @@
-import { normalizeText } from '../intent/normalize';
+import { normalizeText } from 'src/bot/intent/normalize';
 
 /**
  * Promesas de que una persona va a actuar ("se pondrá en contacto", "te

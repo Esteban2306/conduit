@@ -10,7 +10,7 @@ import { DLQHandler } from 'src/queue/Orchestrator/deadletter/DLQHandler';
 import { ErrorClassifier } from 'src/core/errors/ErrorClassifier';
 import { MessageJobPayload } from 'src/queue/queues';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
-import { JobSigner, SignedJobPayload } from '../security/JobSigner';
+import { JobSigner, SignedJobPayload } from 'src/queue/security/JobSigner';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';

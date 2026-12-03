@@ -2,29 +2,29 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import { AiErrorClassifier } from '../../ai/AiErrorClassifier';
-import { AiModelSelectorService } from '../../ai/AiModelSelectorService';
-import { AiOrchestrator } from '../../ai/AiOrchestrator';
-import { AiProviderFactory } from '../../ai/AiProviderFactory';
-import { AnthropicProvider } from '../../ai/providers/AnthropicProvider';
-import { CustomProvider } from '../../ai/providers/CustomProvider';
-import { GeminiProvider } from '../../ai/providers/GeminiProvider';
-import { GroqProvider } from '../../ai/providers/GroqProvider';
-import { MistralProvider } from '../../ai/providers/MistralProvider';
-import { OpenAIProvider } from '../../ai/providers/OpenAIProvider';
-import { OpenRouterProvider } from '../../ai/providers/OpenRouterProvider';
+import { AiErrorClassifier } from 'src/bot/ai/AiErrorClassifier';
+import { AiModelSelectorService } from 'src/bot/ai/AiModelSelectorService';
+import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
+import { AiProviderFactory } from 'src/bot/ai/AiProviderFactory';
+import { AnthropicProvider } from 'src/bot/ai/providers/AnthropicProvider';
+import { CustomProvider } from 'src/bot/ai/providers/CustomProvider';
+import { GeminiProvider } from 'src/bot/ai/providers/GeminiProvider';
+import { GroqProvider } from 'src/bot/ai/providers/GroqProvider';
+import { MistralProvider } from 'src/bot/ai/providers/MistralProvider';
+import { OpenAIProvider } from 'src/bot/ai/providers/OpenAIProvider';
+import { OpenRouterProvider } from 'src/bot/ai/providers/OpenRouterProvider';
 import { configFactory } from 'src/config';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
-import { undeclaredGroundingKeys } from '../grounding-config';
+import { undeclaredGroundingKeys } from 'src/bot/specialists/grounding-config';
 import {
   contextSourcesDocumentSchema,
   outputSchemaDocumentSchema,
   rulesDocumentSchema,
   validateRulesAgainst,
-} from '../contracts';
-import { buildPriceTable } from '../pricing';
-import { SpecialistRuntime } from '../SpecialistRuntime';
-import { dryRunDraftSchema } from '../admin/specialist-verification.schemas';
+} from 'src/bot/specialists/contracts';
+import { buildPriceTable } from 'src/bot/specialists/pricing';
+import { SpecialistRuntime } from 'src/bot/specialists/SpecialistRuntime';
+import { dryRunDraftSchema } from 'src/bot/specialists/admin/specialist-verification.schemas';
 import { loadBank, MAX_EVAL_CASES, validateExpected } from './eval-case';
 import { compareRuns, parseRun } from './eval-compare';
 import {

@@ -7,8 +7,8 @@ import {
   AnalyzeImageInput,
   ReasoningLevel,
   TokenUsage,
-} from '../interface/AiProvider';
-import { AI_CALL_TIMEOUT_MS } from '../turn-budget';
+} from 'src/bot/ai/interface/AiProvider';
+import { AI_CALL_TIMEOUT_MS } from 'src/bot/ai/turn-budget';
 
 const SHORT_CACHE: Anthropic.CacheControlEphemeral = { type: 'ephemeral' };
 

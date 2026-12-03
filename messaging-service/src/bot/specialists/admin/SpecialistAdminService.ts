@@ -16,8 +16,8 @@ import {
   outputSchemaDocumentSchema,
   rulesDocumentSchema,
   validateRulesAgainst,
-} from '../contracts';
-import { undeclaredGroundingKeys } from '../grounding-config';
+} from 'src/bot/specialists/contracts';
+import { undeclaredGroundingKeys } from 'src/bot/specialists/grounding-config';
 import {
   createSpecialistSchema,
   listSpecialistsSchema,
