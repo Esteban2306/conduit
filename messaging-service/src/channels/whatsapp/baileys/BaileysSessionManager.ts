@@ -32,7 +32,7 @@ import {
   FORBIDDEN_CONFIRM_WINDOW_MS,
 } from './disconnect-classifier';
 import { OpsAlertService } from 'src/channels/whatsapp/alerts/OpsAlert.service';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
 import { TtlCacheStore } from './TtlCacheStore';
 import { READ_TIMEOUT_MS, withTimeout } from './with-timeout';

@@ -30,7 +30,7 @@ import { FileParserService } from 'src/core/adapters/FileParserService';
 import { BatchResult } from './type/batch-result.type';
 import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 

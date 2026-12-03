@@ -13,7 +13,7 @@ import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
 import { JobSigner, SignedJobPayload } from 'src/queue/security/JobSigner';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 
 const TERMINAL_STATUSES: MessageStatus[] = [
   MessageStatus.SENT,

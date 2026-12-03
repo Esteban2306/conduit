@@ -14,7 +14,7 @@ import { WASocket } from '@whiskeysockets/baileys';
 import { BotSentMessageRegistry } from 'src/channels/whatsapp/baileys/BotSentMessageRegistry';
 import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 import { isLidAddress, phoneToJid } from 'src/shared/whatsapp/jid.util';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
 import { typingMs } from 'src/shared/whatsapp/human-timing';
 import {

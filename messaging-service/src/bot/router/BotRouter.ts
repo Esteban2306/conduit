@@ -6,13 +6,7 @@ import {
   IMAGE_WARNING_KEY,
   ImageNotAnalyzedReason,
 } from 'src/bot/conversation/image-warning';
-import {
-  forwardRef,
-  Inject,
-  Injectable,
-  Logger,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { BotConfigService } from 'src/bot/config/BotConfigService';
 import {
   stripTeamMarker,
@@ -45,8 +39,7 @@ import {
   mergeFacts,
 } from 'src/bot/specialists/facts';
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
-import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
-import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
+import { ChannelBridge } from './channel-bridge';
 import { MessageDebouncer } from './MessageDebouncer';
 import { BuiltPrompt, PromptEngine } from 'src/bot/prompt/PromptEngine';
 import type { SystemBlocks } from 'src/bot/ai/interface/AiProvider';
@@ -167,7 +160,6 @@ import { cutAtSentence, isBlank } from './reply-guard';
 import { ReplyMetricsService } from './reply-metrics.service';
 import { RetainedImages } from './retained-images';
 import { shownOutcomes } from './image-outcomes';
-import { OutboundReplyService } from 'src/channels/whatsapp/outbox/OutboundReply.service';
 
 interface TurnContext {
   tenantId: string;
@@ -246,15 +238,13 @@ export class BotRouter {
   private static readonly TRUNCATED_RETRY_MAX_TOKENS = 2048;
 
   constructor(
-    @Inject(forwardRef(() => BaileysSessionManager))
-    private readonly sessionManager: BaileysSessionManager,
+    private readonly channel: ChannelBridge,
 
     private readonly botConfigService: BotConfigService,
     private readonly conversationService: ConversationService,
     private readonly eventBus: EventBusService,
     private readonly aiOrchestrator: AiOrchestrator,
     private readonly imageAnalysisService: ImageAnalysisService,
-    private readonly receiptTracker: MessageReceiptTracker,
     private readonly debouncer: MessageDebouncer,
     private readonly promptEngine: PromptEngine,
     private readonly toolDefinitionService: ToolDefinitionService,
@@ -269,7 +259,6 @@ export class BotRouter {
     private readonly specialistRuntime: SpecialistRuntime,
     private readonly imagePrefetch: ImagePrefetchService<ImageBundle>,
     @Optional() private readonly legacyUsage?: LegacyImageUsageService,
-    @Optional() private readonly outbox?: OutboundReplyService,
     @Optional()
     private readonly audioTranscription?: AudioTranscriptionService,
     @Optional() private readonly mutedContacts?: MutedContactService,
@@ -671,8 +660,7 @@ export class BotRouter {
     phoneNumber: string,
   ): Promise<boolean> {
     if (
-      this.receiptTracker.msSinceActive(sessionKey) <
-      this.ownerWindowMs(botConfig)
+      this.channel.msSinceActive(sessionKey) < this.ownerWindowMs(botConfig)
     ) {
       return false;
     }
@@ -726,7 +714,7 @@ export class BotRouter {
     const waitMinutes = humanTakeoverMinutes ?? 10;
 
     const ownerWindowMs = this.ownerWindowMs(botConfig);
-    const sinceOwner = this.receiptTracker.msSinceActive(sessionKey);
+    const sinceOwner = this.channel.msSinceActive(sessionKey);
     if (sinceOwner < ownerWindowMs) {
       this.logger.log(
         `Dueño activo en ${sessionKey}. Se responde lo pendiente cuando deje el chat.`,
@@ -751,7 +739,7 @@ export class BotRouter {
       return;
     }
 
-    if (this.receiptTracker.isTyping(sessionKey)) {
+    if (this.channel.isTyping(sessionKey)) {
       this.logger.debug(
         `Cliente escribiendo en ${sessionKey}: se espera a que termine.`,
       );
@@ -993,7 +981,7 @@ export class BotRouter {
       }
     }
 
-    if (this.receiptTracker.isTyping(sessionKey)) {
+    if (this.channel.isTyping(sessionKey)) {
       this.logger.debug(`Cliente escribiendo antes de llamar a la IA.`);
       this.scheduleRetry(turn, this.TYPING_RETRY_MS);
       return;
@@ -1681,7 +1669,7 @@ export class BotRouter {
       }
     }
 
-    if (this.receiptTracker.isChatActive(sessionKey, OWNER_ACTIVE_DISCARD_MS)) {
+    if (this.channel.isChatActive(sessionKey, OWNER_ACTIVE_DISCARD_MS)) {
       this.logger.log(
         `Dueño activo mientras la IA procesaba. Respuesta descartada; se reintenta después.`,
       );
@@ -2555,7 +2543,7 @@ export class BotRouter {
       ) {
         return true;
       }
-      if (this.receiptTracker.isTyping(turn.sessionKey)) {
+      if (this.channel.isTyping(turn.sessionKey)) {
         if (Date.now() >= deadline) return false;
         held = true;
         await sleep(this.TYPING_POLL_MS);
@@ -2580,9 +2568,8 @@ export class BotRouter {
     conversationId: string,
     phoneNumber: string,
   ): Promise<void> {
-    if (!this.outbox) return;
     try {
-      const discarded = await this.outbox.supersedeUnsent(conversationId);
+      const discarded = await this.channel.supersedeUnsent(conversationId);
       if (discarded > 0) {
         this.replyMetrics.increment('superseded');
         this.logger.log(
@@ -3006,14 +2993,14 @@ export class BotRouter {
       const ids = pending
         .map((m) => m.waMessageId)
         .filter((id): id is string => !!id);
-      if (ids.length === 0 || !this.sessionManager.get(turn.connectionId))
+      if (ids.length === 0 || !this.channel.hasSession(turn.connectionId))
         return;
 
       await sleep(readDelayMs());
       const remoteJid = isLidAddress(turn.phoneNumber)
         ? turn.phoneNumber
         : phoneToJid(turn.phoneNumber);
-      await this.sessionManager.readMessages(
+      await this.channel.markRead(
         turn.connectionId,
         ids.map((id) => ({ remoteJid, id, fromMe: false })),
       );
@@ -3031,7 +3018,7 @@ export class BotRouter {
     try {
       if (!message.key.remoteJid) return;
 
-      await this.sessionManager.readMessages(connectionId, [message.key]);
+      await this.channel.markRead(connectionId, [message.key]);
     } catch (err) {
       this.logger.debug(`no se puede marcar como leido: ${err.message}`);
     }

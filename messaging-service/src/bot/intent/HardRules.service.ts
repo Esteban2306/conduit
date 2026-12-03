@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
 import {

@@ -18,6 +18,7 @@ import { EventEmitter } from 'events';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { BotRouter } from 'src/bot/router/BotRouter';
+import { ChannelBridge } from 'src/bot/router/channel-bridge';
 import { TEAM_ANSWER_TURN } from 'src/bot/router/team-reply';
 import { ImagePrefetchService } from 'src/bot/router/ImagePrefetch.service';
 import { exposedVariables } from 'src/bot/specialists/facts';
@@ -586,8 +587,18 @@ function world(
   const legacyUsageRecord = jest.fn();
   let audioResult: Record<string, unknown> = { kind: 'UNAVAILABLE' };
   const audioTranscribe = jest.fn(() => Promise.resolve(audioResult));
+  const channel = new ChannelBridge();
+  channel.register({
+    hasSession: () => !!sessionManager.get(),
+    markRead: (id, keys) =>
+      Promise.resolve(sessionManager.readMessages(id, keys)),
+    isChatActive: (key, withinMs) => tracker.isChatActive(key, withinMs),
+    isTyping: (key) => tracker.isTyping(key),
+    msSinceActive: (key) => tracker.msSinceActive(key),
+    supersedeUnsent: () => Promise.resolve(0),
+  });
   const router = new BotRouter(
-    sessionManager as never,
+    channel,
     {
       getConfigForRouting: later(() => botConfig),
       findActiveForTenant: later(() => botConfig),
@@ -620,7 +631,6 @@ function world(
       analyzeBuffer: imageAnalyzeBuffer,
       downloadOriginal: imageDownload,
     } as never,
-    tracker,
     debouncer,
     {
       buildConversationPrompt: later((_bot: string, input: unknown) => {
@@ -689,7 +699,6 @@ function world(
     { findBindings: specialistFindMode, run: specialistRun } as never,
     prefetch,
     { record: legacyUsageRecord } as never,
-    undefined,
     { transcribe: audioTranscribe } as never,
     { isMuted } as never,
   );

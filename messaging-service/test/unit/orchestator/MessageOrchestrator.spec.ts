@@ -9,7 +9,7 @@ import { TemplateService } from 'src/core/templates/TemplateService';
 import { JobSigner } from 'src/queue/security/JobSigner';
 import { FileParserService } from 'src/core/adapters/FileParserService';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import {
   makeMessagePayload,
   makeWhatsAppPayload,
