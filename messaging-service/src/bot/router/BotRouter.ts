@@ -1,4 +1,5 @@
 import { LegacyImageUsageService } from '../ai/LegacyImageUsage.service';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   IMAGE_NOT_ANALYZED,
   IMAGE_WARNING_KEY,
@@ -324,7 +325,7 @@ export class BotRouter {
         `Inconsistencia de datos: la conexión ${connectionId} (tenant ${tenantId}) ` +
           `apunta a botConfigId ${botConfigId}, que no existe o no pertenece a ` +
           `este tenant. Revisa WhatsAppConnection.botConfigId para esta conexión. ` +
-          `Mensaje de ${phoneNumber} ignorado.`,
+          `Mensaje de ${maskPhone(phoneNumber)} ignorado.`,
       );
       return;
     }
@@ -333,7 +334,7 @@ export class BotRouter {
     if (botInactive) {
       this.logger.warn(
         `El bot "${botConfig.name}" (${botConfig.id}) de la conexión ${connectionId} ` +
-          `está en estado ${botConfig.status}, no ACTIVE: el mensaje de ${phoneNumber} ` +
+          `está en estado ${botConfig.status}, no ACTIVE: el mensaje de ${maskPhone(phoneNumber)} ` +
           `se guarda sin respuesta automática. Actívalo desde el panel para que responda.`,
       );
     }
@@ -345,7 +346,7 @@ export class BotRouter {
             .isMuted(botConfig.id, phoneNumber, connectionId)
             .catch((error: unknown) => {
               this.logger.warn(
-                `No se pudo revisar si ${phoneNumber} está silenciado; se atiende normal: ${maskError(error)}`,
+                `No se pudo revisar si ${maskPhone(phoneNumber)} está silenciado; se atiende normal: ${maskError(error)}`,
               );
               return false;
             })
@@ -358,7 +359,7 @@ export class BotRouter {
 
     if (messageAgeMs > MaxAgeMs) {
       this.logger.debug(
-        `Mensage de ${phoneNumber} igonrado: anguedad ${Math.round(messageAgeMs / 60000)} min > limite ${botConfig.maxMessageAgeMinutes} min`,
+        `Mensage de ${maskPhone(phoneNumber)} igonrado: anguedad ${Math.round(messageAgeMs / 60000)} min > limite ${botConfig.maxMessageAgeMinutes} min`,
       );
 
       if (!silent) void this.markAsRead(message, connectionId);
@@ -428,14 +429,14 @@ export class BotRouter {
 
     if (silent) {
       this.logger.debug(
-        `${muted ? 'Contacto silenciado' : paused ? 'Sistema en pausa' : 'Bot apagado'}: mensaje de ${phoneNumber} guardado sin respuesta automática.`,
+        `${muted ? 'Contacto silenciado' : paused ? 'Sistema en pausa' : 'Bot apagado'}: mensaje de ${maskPhone(phoneNumber)} guardado sin respuesta automática.`,
       );
       return;
     }
 
     if (ignorable) {
       this.logger.debug(
-        `Acuse de recibo de ${phoneNumber}: "${text}" (sin pregunta abierta). Marcando leído.`,
+        `Acuse de recibo de ${maskPhone(phoneNumber)}: "${text}" (sin pregunta abierta). Marcando leído.`,
       );
       void this.markAsRead(message, connectionId);
       return;
@@ -743,7 +744,7 @@ export class BotRouter {
     );
     if (takeoverEndsAt) {
       this.logger.log(
-        `Takeover humano para ${phoneNumber}. Bot en pausa; si nadie del equipo contesta, lo pendiente se responde a las ${takeoverEndsAt.toISOString()}.`,
+        `Takeover humano para ${maskPhone(phoneNumber)}. Bot en pausa; si nadie del equipo contesta, lo pendiente se responde a las ${takeoverEndsAt.toISOString()}.`,
       );
       this.scheduleRetry(
         turn,
@@ -1356,7 +1357,9 @@ export class BotRouter {
       );
     } catch (error) {
       const detail = maskError(error);
-      this.logger.error(`IA no disponible para ${phoneNumber}: ${detail}`);
+      this.logger.error(
+        `IA no disponible para ${maskPhone(phoneNumber)}: ${detail}`,
+      );
       if (teamResume) return;
       await this.handleAiUnavailable(turn, aiData.context, detail);
       return;
@@ -1454,7 +1457,7 @@ export class BotRouter {
     if (isBlank(aiResult.content)) {
       this.replyMetrics.increment('empty');
       this.logger.warn(
-        `Respuesta vacía de la IA para ${phoneNumber} (stop=${aiResult.stopReason ?? 'n/d'}); se reintenta sin razonamiento.`,
+        `Respuesta vacía de la IA para ${maskPhone(phoneNumber)} (stop=${aiResult.stopReason ?? 'n/d'}); se reintenta sin razonamiento.`,
       );
       try {
         aiResult = await generate({ reasoningMode: 'OFF' });
@@ -1732,7 +1735,7 @@ export class BotRouter {
       this.isTooSimilar(reply, lastOutbound.content)
     ) {
       this.logger.warn(
-        `Respuesta duplicada detectada para ${phoneNumber}. Se genera otra.`,
+        `Respuesta duplicada detectada para ${maskPhone(phoneNumber)}. Se genera otra.`,
       );
       try {
         const retryResult = await this.aiOrchestrator.generateResponse({
@@ -1750,7 +1753,7 @@ export class BotRouter {
 
         if (this.isTooSimilar(retryResult.content, lastOutbound.content)) {
           this.logger.warn(
-            `Reintento también similar para ${phoneNumber}. Descartando para evitar spam.`,
+            `Reintento también similar para ${maskPhone(phoneNumber)}. Descartando para evitar spam.`,
           );
           return;
         }
@@ -2037,7 +2040,7 @@ export class BotRouter {
     if (noticed) return true;
 
     this.logger.warn(
-      `Tope de ${this.MAX_REPLIES_PER_CONTACT_HOUR} respuestas/hora alcanzado con ${turn.phoneNumber}: bot en pausa 1 h.`,
+      `Tope de ${this.MAX_REPLIES_PER_CONTACT_HOUR} respuestas/hora alcanzado con ${maskPhone(turn.phoneNumber)}: bot en pausa 1 h.`,
     );
     await this.conversationService.updateContext(turn.conversationId, {
       contextPatch: { abuseNoticeAt: new Date().toISOString() },
@@ -2080,7 +2083,7 @@ export class BotRouter {
       BotRouter.TRUNCATED_RETRY_MAX_TOKENS,
     );
     this.logger.warn(
-      `Respuesta cortada por tope de tokens para ${phoneNumber}; se regenera con ${ceiling}.`,
+      `Respuesta cortada por tope de tokens para ${maskPhone(phoneNumber)}; se regenera con ${ceiling}.`,
     );
     let result = truncated;
     try {
@@ -2390,7 +2393,7 @@ export class BotRouter {
         };
       }
       this.logger.warn(
-        `Análisis de imagen no disponible (${analysis.status}) para ${ctx.phoneNumber}. Continuando sin contexto de imagen.`,
+        `Análisis de imagen no disponible (${analysis.status}) para ${maskPhone(ctx.phoneNumber)}. Continuando sin contexto de imagen.`,
       );
       return notAnalyzed(
         analysis.status === 'PROVIDER_UNAVAILABLE'
@@ -2462,7 +2465,7 @@ export class BotRouter {
     );
     if (blocking) {
       this.logger.warn(
-        `Verificación no disponible para ${ctx.phoneNumber} y el vínculo exige bloquear: se responde el texto de espera.`,
+        `Verificación no disponible para ${maskPhone(ctx.phoneNumber)} y el vínculo exige bloquear: se responde el texto de espera.`,
       );
       return {
         kind: 'REPLY',
@@ -2500,7 +2503,7 @@ export class BotRouter {
     if (isBlank(content)) {
       this.replyMetrics.increment('blockedEmpty');
       this.logger.error(
-        `Se descartó un envío vacío para ${turn.phoneNumber}; no se manda nada al canal.`,
+        `Se descartó un envío vacío para ${maskPhone(turn.phoneNumber)}; no se manda nada al canal.`,
       );
       return false;
     }
@@ -2509,7 +2512,7 @@ export class BotRouter {
     if (!options.mustDeliver && (await this.isOutdated(turn))) {
       this.replyMetrics.increment('superseded');
       this.logger.log(
-        `Respuesta a ${turn.phoneNumber} descartada: el cliente escribió de nuevo mientras se preparaba.`,
+        `Respuesta a ${maskPhone(turn.phoneNumber)} descartada: el cliente escribió de nuevo mientras se preparaba.`,
       );
       return false;
     }
@@ -2585,13 +2588,13 @@ export class BotRouter {
       if (discarded > 0) {
         this.replyMetrics.increment('superseded');
         this.logger.log(
-          `${phoneNumber} escribió de nuevo: ${discarded} respuesta(s) sin enviar descartada(s).`,
+          `${maskPhone(phoneNumber)} escribió de nuevo: ${discarded} respuesta(s) sin enviar descartada(s).`,
         );
       }
     } catch (error) {
       // Si falla, la respuesta sale como antes y el mensaje nuevo se contesta después.
       this.logger.warn(
-        `No se pudieron descartar las respuestas pendientes de ${phoneNumber}: ${error instanceof Error ? error.message : String(error)}`,
+        `No se pudieron descartar las respuestas pendientes de ${maskPhone(phoneNumber)}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -2703,7 +2706,7 @@ export class BotRouter {
     if (fault && !modelHandoff) {
       this.replyMetrics.increment('handoffForced');
       this.logger.warn(
-        `Traspaso desde el servidor por "${fault.tool}" (${fault.outcome.kind}${fault.outcome.code ? ` ${fault.outcome.code}` : ''}) para ${turn.phoneNumber}.`,
+        `Traspaso desde el servidor por "${fault.tool}" (${fault.outcome.kind}${fault.outcome.code ? ` ${fault.outcome.code}` : ''}) para ${maskPhone(turn.phoneNumber)}.`,
       );
       return handoff(
         `${fault.outcome.kind === 'EXPECTED' ? 'Requiere persona' : 'Fallo técnico'} en ${fault.tool}${fault.outcome.code ? ` (${fault.outcome.code})` : ''}`,
@@ -2720,7 +2723,7 @@ export class BotRouter {
     ) {
       this.replyMetrics.increment('promiseBlocked');
       this.logger.warn(
-        `La IA prometió una persona sin traspaso para ${turn.phoneNumber}; se hace el traspaso real.`,
+        `La IA prometió una persona sin traspaso para ${maskPhone(turn.phoneNumber)}; se hace el traspaso real.`,
       );
       return handoff(
         'La IA prometió que una persona escribiría sin haber hecho el traspaso',
@@ -2892,7 +2895,9 @@ export class BotRouter {
       return;
     }
 
-    this.logger.debug(`Takeover humano registrado para ${phoneNumber}`);
+    this.logger.debug(
+      `Takeover humano registrado para ${maskPhone(phoneNumber)}`,
+    );
   }
 
   private extractContent(message: WAMessage): {

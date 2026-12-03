@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Logger } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { PrismaService } from 'src/shared/prisma.service';
 import { ConfigService } from '@nestjs/config';
@@ -9,6 +9,8 @@ import { Public } from '../middlewares/auth';
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
+  private readonly logger = new Logger(HealthController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
@@ -29,21 +31,30 @@ export class HealthController {
       dbStatus.status === 'ok' ? await this.checkWhatsApp() : null;
     const pending =
       dbStatus.status === 'ok' ? await this.prisma.pendingMigrations() : [];
+    if (redisStatus.status !== 'ok') {
+      this.logger.warn(`Health: Redis ${redisStatus.error ?? 'sin detalle'}`);
+    }
+    if (pending.length > 0) {
+      this.logger.warn(`Health: migraciones pendientes ${pending.join(', ')}`);
+    }
     const allHealthy =
       dbStatus.status === 'ok' &&
       pending.length === 0 &&
       redisStatus.status === 'ok' &&
       whatsapp?.status === 'ok';
 
+    // Público: solo estados. El detalle (nombres de migraciones, mensajes de
+    // error, versión, entorno) queda en el log, no en la respuesta.
     return {
       status: allHealthy ? 'ok' : 'degraded',
       timestamp: new Date().toISOString(),
-      environment: this.configService.get('app.nodeEnv', { infer: true }),
-      version: process.env.npm_package_version ?? '1.0.0',
       service: {
-        database: { ...dbStatus, pendingMigrations: pending },
-        redis: redisStatus,
-        whatsapp,
+        database: {
+          status: dbStatus.status,
+          migrations: pending.length === 0 ? 'ok' : 'pending',
+        },
+        redis: { status: redisStatus.status },
+        whatsapp: whatsapp ? { status: whatsapp.status } : null,
       },
     };
   }
@@ -62,30 +73,18 @@ export class HealthController {
     for (const group of groups) counts[group.status] = group._count._all;
 
     const needsAttention = (counts.ERROR ?? 0) + (counts.BANNED ?? 0);
-    return {
-      status: needsAttention > 0 ? 'attention_required' : 'ok',
-      connections: counts,
-    };
+    return { status: needsAttention > 0 ? 'attention_required' : 'ok' };
   }
 
-  private async checkDatabase(): Promise<{
-    status: string;
-    latencyMs?: number;
-    error?: string;
-  }> {
-    const start = Date.now();
+  private async checkDatabase(): Promise<{ status: string }> {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
-      return {
-        status: 'ok',
-        latencyMs: Date.now() - start,
-      };
+      return { status: 'ok' };
     } catch (error) {
-      return {
-        status: 'error',
-        error:
-          error instanceof Error ? error.message : 'Unknown database error',
-      };
+      this.logger.warn(
+        `Health: base de datos ${error instanceof Error ? error.message : 'error desconocido'}`,
+      );
+      return { status: 'error' };
     }
   }
 }

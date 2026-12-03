@@ -8,6 +8,11 @@ export const configValidationSchema = Joi.object({
   PORT: Joi.number().default(3001),
   API_SECRET_KEY: Joi.string().required(),
   FRONTEND_URL: Joi.string().uri().default('http://localhost:3000'),
+  // Salida HTTP (anti-SSRF): en producción se bloquean hosts internos salvo estas excepciones.
+  OUTBOUND_ALLOW_PRIVATE_HOSTS: Joi.string().valid('true', 'false').optional(),
+  OUTBOUND_ALLOWED_HOSTS: Joi.string().allow('').optional(),
+  // Saltos de proxy de confianza (Railway = 1) para leer la IP real del cliente.
+  TRUST_PROXY_HOPS: Joi.number().integer().min(0).default(0),
 
   JWT_SECRET: Joi.string().min(32).required(),
 

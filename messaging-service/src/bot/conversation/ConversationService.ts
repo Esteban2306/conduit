@@ -1,4 +1,5 @@
 import { warningsOf } from './image-warning';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   BadRequestException,
   Injectable,
@@ -148,7 +149,7 @@ export class ConversationService {
     }
 
     this.logger.log(
-      `Nueva conversación: ${dto.phoneNumber} → bot ${dto.botConfigId}`,
+      `Nueva conversación: ${maskPhone(dto.phoneNumber)} → bot ${dto.botConfigId}`,
     );
 
     const conversation = await this.prisma.conversation.create({
@@ -1129,7 +1130,7 @@ export class ConversationService {
 
     if (!conv) return null;
 
-    this.logger.log(`Reabriendo conversación: ${phoneNumber}`);
+    this.logger.log(`Reabriendo conversación: ${maskPhone(phoneNumber)}`);
 
     return this.prisma.conversation.update({
       where: { id: conv.id },

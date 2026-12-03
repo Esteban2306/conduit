@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { assertSafeOutboundUrl } from 'src/shared/security/outbound-url';
 import { ToolInvocationStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
@@ -314,6 +315,9 @@ export class ToolExecutorService {
       deadlineAt === undefined ? Infinity : deadlineAt - Date.now();
     let lastError: unknown;
 
+    // Antes del bucle: un destino bloqueado no se reintenta.
+    await assertSafeOutboundUrl(url);
+
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const budgetMs = Math.min(timeoutMs, left());
       if (budgetMs < MIN_ATTEMPT_MS && attempt > 1) break;
@@ -325,6 +329,8 @@ export class ToolExecutorService {
       try {
         const response = await fetch(url, {
           ...init,
+          // Una redirección podría llevar a un host interno sin pasar por la validación.
+          redirect: 'error',
           signal: controller.signal,
         });
         const body = await response.json().catch(() => null);

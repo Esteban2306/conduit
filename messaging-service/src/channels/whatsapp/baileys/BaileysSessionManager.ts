@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import { ConfigService } from '@nestjs/config';
 import makeWASocket, {
   WAMessageKey,
@@ -833,7 +834,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
       if (!phoneJid) {
         this.logger.debug(
-          `Remitente ${remoteJid} sin teléfono resoluble (LID); se atiende por LID.`,
+          `Remitente ${maskPhone(remoteJid)} sin teléfono resoluble (LID); se atiende por LID.`,
         );
         return;
       }

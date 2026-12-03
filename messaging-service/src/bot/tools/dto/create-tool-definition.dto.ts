@@ -9,12 +9,12 @@ import {
   IsObject,
   IsOptional,
   IsString,
-  IsUrl,
   Matches,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
+import { IsSafeOutboundUrl } from 'src/shared/security/is-safe-outbound-url.decorator';
 import { ACCEPTABLE_TOOL_VERDICTS } from '../../specialists/constants';
 import {
   STABLE_KEY_MAX_LENGTH,
@@ -34,7 +34,7 @@ export class CreateToolDefinitionDto {
   @IsObject()
   parametersSchema: Record<string, unknown>;
 
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @IsSafeOutboundUrl()
   endpointUrl: string;
 
   @IsOptional()

@@ -36,7 +36,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       error,
       ...(details !== undefined ? { details } : {}),
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: pathOf(request),
     };
 
     this.log(statusCode, request, exception, body);
@@ -118,7 +118,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     exception: unknown,
     body: ErrorResponseBody,
   ): void {
-    const context = `${request.method} ${request.url}`;
+    const context = `${request.method} ${pathOf(request)}`;
 
     if (statusCode >= 500) {
       const stack = exception instanceof Error ? exception.stack : undefined;
@@ -130,4 +130,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       this.logger.warn(`${context} → ${statusCode} | ${body.message}`);
     }
   }
+}
+
+/** Solo la ruta: el query string puede traer teléfonos, tokens o correos del cliente. */
+function pathOf(request: Request): string {
+  return request.path ?? request.url.split('?')[0];
 }

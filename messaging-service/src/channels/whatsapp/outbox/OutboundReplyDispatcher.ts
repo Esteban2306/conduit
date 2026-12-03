@@ -4,6 +4,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import { generateMessageIDV2 } from '@whiskeysockets/baileys';
 import { OutboundReply, OutboundReplyStatus } from '@prisma/client';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
@@ -181,7 +182,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
         this.typingHolds.delete(row.groupId);
         await this.outbox.supersedeGroup(row.groupId);
         this.logger.log(
-          `Respuesta a ${row.phoneNumber} descartada: el cliente escribió de nuevo antes de que saliera.`,
+          `Respuesta a ${maskPhone(row.phoneNumber)} descartada: el cliente escribió de nuevo antes de que saliera.`,
         );
         return 'blocked';
       case 'hold':
@@ -214,7 +215,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
         );
         await this.outbox.failRestOfGroup(row.groupId, row.seq);
         this.logger.error(
-          `Respuesta a ${row.phoneNumber} no entregada: ${result.error}`,
+          `Respuesta a ${maskPhone(row.phoneNumber)} no entregada: ${result.error}`,
         );
         await this.finalizeGroup(row.groupId);
         return 'blocked';
@@ -304,7 +305,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
         )
         .catch((error: unknown) => {
           this.logger.error(
-            `No fue posible guardar la respuesta enviada a ${first.phoneNumber}: ${error instanceof Error ? error.message : String(error)}`,
+            `No fue posible guardar la respuesta enviada a ${maskPhone(first.phoneNumber)}: ${error instanceof Error ? error.message : String(error)}`,
           );
         });
       this.eventBus.publish(EVENT_TYPES.CHANNEL_SEND_COMPLETED, {

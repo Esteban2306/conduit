@@ -1,7 +1,8 @@
-import { ArrayMinSize, IsArray, IsString, IsUrl } from 'class-validator';
+import { ArrayMinSize, IsArray, IsString } from 'class-validator';
+import { IsSafeOutboundUrl } from 'src/shared/security/is-safe-outbound-url.decorator';
 
 export class CreateWebhookDto {
-  @IsUrl({}, { message: 'url debe ser una URL válida' })
+  @IsSafeOutboundUrl({ message: 'url debe ser una URL http(s) pública' })
   url: string;
 
   @IsArray()

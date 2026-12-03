@@ -7,13 +7,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { GlobalExceptionFilter } from 'src/shared/filters/global-exception.filter';
 
-function run(exception: unknown) {
+function run(exception: unknown, url = '/api/v1/x') {
   const json = jest.fn();
   const status = jest.fn().mockReturnValue({ json });
   const host = {
     switchToHttp: () => ({
       getResponse: () => ({ status }),
-      getRequest: () => ({ url: '/api/v1/x', method: 'POST' }),
+      getRequest: () => ({ url, method: 'POST' }),
     }),
   };
   const filter = new GlobalExceptionFilter();
@@ -93,5 +93,15 @@ describe('GlobalExceptionFilter: details', () => {
     const { body } = run(new HttpException('texto', 418));
     expect(body).toMatchObject({ statusCode: 418, message: 'texto' });
     expect(body).not.toHaveProperty('details');
+  });
+});
+
+describe('GlobalExceptionFilter: path', () => {
+  it('no devuelve el query string en la respuesta', () => {
+    const { body } = run(
+      new BadRequestException('x'),
+      '/api/v1/contacts?phone=573001112233&token=abc',
+    );
+    expect(body.path).toBe('/api/v1/contacts');
   });
 });

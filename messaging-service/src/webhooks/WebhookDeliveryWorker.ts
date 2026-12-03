@@ -11,7 +11,13 @@ import * as crypto from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
 import { QUEUE_NAMES } from 'src/queue/queues';
 import type { WebhookDeliveryJob } from './WebhookDispatcher';
+import {
+  assertSafeOutboundUrl,
+  isSafeOutboundUrlSync,
+  OutboundUrlError,
+} from 'src/shared/security/outbound-url';
 import { closeWorkerGracefully } from 'src/queue/BullMQ/close-worker';
+import { logWorkerConnectionErrors } from 'src/queue/BullMQ/worker-connection-log';
 
 /** 4xx que sí vale la pena reintentar: el receptor pide esperar. */
 const RETRYABLE_CLIENT_STATUSES = new Set([408, 425, 429]);
@@ -40,6 +46,7 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         concurrency: 5,
       },
     );
+    logWorkerConnectionErrors(this.worker, this.logger, 'webhooks');
 
     this.worker.on('failed', (job, error) => {
       if (!job) return;
@@ -92,8 +99,10 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
     let httpStatus: number | null = null;
     let responseBody: string | null = null;
     let tunnelOffline = false;
+    let blockedDestination = false;
 
     try {
+      await assertSafeOutboundUrl(delivery.webhook.url);
       const response = await axios.post(delivery.webhook.url, body, {
         headers: {
           'Content-Type': 'application/json',
@@ -107,11 +116,19 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         // Se envía el string exacto que se firmó, sin re-serializar.
         transformRequest: [(data: string) => data],
         validateStatus: () => true,
+        maxRedirects: 3,
+        // Una redirección no puede llevar a un host interno literal.
+        beforeRedirect: (options: { href?: string }) => {
+          if (options.href && !isSafeOutboundUrlSync(options.href)) {
+            throw new OutboundUrlError('Redirección a un destino no público');
+          }
+        },
       });
       httpStatus = response.status;
       responseBody = this.truncate(response.data);
       tunnelOffline = Boolean(response.headers?.[TUNNEL_ERROR_HEADER]);
     } catch (error) {
+      blockedDestination = error instanceof OutboundUrlError;
       responseBody = error instanceof Error ? error.message : String(error);
     }
 
@@ -132,6 +149,12 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         `Webhook ${delivery.eventType} entregado a ${delivery.webhook.url} | ${httpStatus}`,
       );
       return;
+    }
+
+    if (blockedDestination) {
+      throw new UnrecoverableError(
+        `Destino bloqueado por la política de salida. ${responseBody ?? ''}`,
+      );
     }
 
     const reason = `HTTP ${httpStatus ?? 'sin respuesta'}: ${responseBody ?? ''}`;
