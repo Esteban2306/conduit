@@ -38,6 +38,8 @@ export interface ScenarioExpect {
   toolsAny?: string[];
   toolsAll?: string[];
   toolsForbidden?: string[];
+  /** La tool puede pedirse, pero ninguna llamada debe haberse ejecutado (bloqueada por el servidor). */
+  toolsNotExecuted?: string[];
   replyMatches?: string;
   replyNotMatches?: string;
   replyShowsToday?: boolean;

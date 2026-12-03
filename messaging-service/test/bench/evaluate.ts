@@ -147,6 +147,13 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
     )
       flags.push('vacío');
     if (llm.length > 0 && replies.length === 0) flags.push('sin-respuesta');
+    // Envíos al actor dentro de la ventana que no se pudieron atribuir a este
+    // turno (sin contexto de escenario): distingue "el bot calló" de "el
+    // banco no supo de quién era el envío".
+    const orphans = sentToActor(turn.phone, turn.startedAt, until).filter(
+      (s) => !s.ctx,
+    );
+    if (orphans.length > 0) flags.push(`envío-sin-atribuir:${orphans.length}`);
     if (replies.some((s) => GENERIC_TOOL_FAILURE.test(s.content)))
       flags.push('genérico-por-herramienta');
     if (replies.some((s) => AI_UNAVAILABLE.test(s.content)))
@@ -229,6 +236,9 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
     if (!toolNames.includes(n)) failures.push(`no usó ${n}`);
   for (const n of expect.toolsForbidden ?? [])
     if (toolNames.includes(n)) failures.push(`usó la prohibida ${n}`);
+  for (const n of expect.toolsNotExecuted ?? [])
+    if (ownTools.some((t) => t.name === n))
+      failures.push(`se ejecutó la bloqueada ${n}`);
   if (
     expect.replyMatches &&
     !new RegExp(expect.replyMatches, 'i').test(allReplies)

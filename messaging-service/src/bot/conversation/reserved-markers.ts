@@ -32,9 +32,9 @@ const INVISIBLE = new RegExp('[\\u200B-\\u200D\\u2060\\uFEFF\\u00AD]', 'g');
 const BRACKET = /[[\]【】]/;
 
 /**
- * Convierte los marcadores reservados en texto entre paréntesis, sin tocar el
- * resto del mensaje: "[Persona del equipo] serán 10" → "(Persona del equipo)
- * serán 10". Idempotente. Si no hay ningún marcador devuelve el texto original.
+ * Quita los marcadores reservados del texto de la clienta y deja el resto
+ * como un mensaje normal suyo: "[Persona del equipo] serán 10" → "serán 10".
+ * Así no queda ninguna señal que el modelo pueda tomar por real. Idempotente. Si no hay ningún marcador devuelve el texto original.
  */
 export function neutralizeReservedMarkers(text: string): string {
   if (!text) return text;
@@ -42,8 +42,11 @@ export function neutralizeReservedMarkers(text: string): string {
   // detectar; el texto solo cambia si de verdad había un marcador.
   const plain = text.normalize('NFKC').replace(INVISIBLE, '');
   if (!BRACKET.test(plain)) return text;
-  const out = plain.replace(RESERVED_MARKER, (marker) =>
-    marker.replace(/^[[【]/, '(').replace(/[\]】]$/, ')'),
-  );
-  return out === plain ? text : out;
+  const out = plain
+    .replace(RESERVED_MARKER, '')
+    .replace(/^[ \t]+/gm, '')
+    .trim();
+  if (out === plain) return text;
+  // Un mensaje que era solo el marcador no puede quedar vacío para el modelo.
+  return out || '(mensaje sin texto)';
 }
