@@ -19,6 +19,7 @@ import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { BotRouter } from 'src/bot/router/BotRouter';
 import { TurnProcessor } from 'src/bot/router/TurnProcessor';
+import { SILENT_RESUME_KEY } from 'src/bot/router/team-reply';
 import { RetainedImages } from 'src/bot/router/retained-images';
 import { ChannelBridge } from 'src/bot/router/channel-bridge';
 import { ImageTurnService } from 'src/bot/router/ImageTurnService';
@@ -379,6 +380,7 @@ function world(
 ) {
   const metrics = new ReplyMetricsService();
   let promptMaxTokens = 400;
+  let aiModels: Array<{ id: string }> = [{ id: 'm1' }];
   let notifyResult = true;
   let systemPaused = false;
   const mutedAddresses = new Set<string>();
@@ -575,7 +577,9 @@ function world(
       return imageAnalysisEnabled;
     },
     systemPrompt: 'PROMPT DEL BOT',
-    aiModels: [{ id: 'm1' }],
+    get aiModels() {
+      return aiModels;
+    },
   };
   const prefetch = new ImagePrefetchService<any>({
     get: (key: string) =>
@@ -958,6 +962,9 @@ function world(
     },
     setDownloadFails: (value: boolean) => {
       downloadFails = value;
+    },
+    setAiModels: (value: Array<{ id: string }>) => {
+      aiModels = value;
     },
     setBotPaused: (value: boolean) => {
       (conversations.isBotPaused as jest.Mock).mockReturnValue(value);
@@ -4956,6 +4963,7 @@ describe('Etapas de answerPending: caracterización de las ramas de error', () =
     jest.useRealTimers();
   });
 
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
   const NEGOCIO = '¿Tienes cupo el viernes para un masaje?';
   const SILENCIO = '[NO_RESPONDER]';
   const INGLES =
@@ -5121,6 +5129,439 @@ describe('Etapas de answerPending: caracterización de las ramas de error', () =
 
       expect(w.sends).toHaveLength(1);
       expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+    });
+  });
+
+  describe('prepareInput / startModel: antes de llamar a la IA', () => {
+    it('un bot activo sin modelos de IA configurados no calla: avisa que no está disponible y no llama a la IA', async () => {
+      const w = world();
+      w.setAiModels([]);
+      await turno(w, 'hola');
+
+      expect(w.aiCalls).toEqual([]);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+    });
+
+    it('si la clienta empieza a escribir justo antes de la IA, se pospone y se responde cuando termina', async () => {
+      const w = world();
+      w.intentHandle.mockImplementationOnce(() => {
+        w.clientTyping(A);
+        return Promise.resolve({ handled: false } as never);
+      });
+      w.inbound(A, 'hola');
+      await settle(DELAY_MS + 1_000);
+      expect(w.aiCalls).toEqual([]);
+      expect(w.sends).toEqual([]);
+
+      await settle(60_000);
+      expect(w.aiCalls).toEqual(['hola']);
+      expect(w.sends.map((s) => s.content)).toEqual(['respuesta a: hola']);
+    });
+
+    it('si llega otro mensaje mientras se prepara el turno, no responde la versión vieja: contesta una vez con todo junto', async () => {
+      const w = world();
+      w.intentHandle.mockImplementationOnce(async () => {
+        w.inbound(A, 'y también quiero saber el precio');
+        await new Promise<void>((res) => setTimeout(res, 500));
+        return { handled: false } as never;
+      });
+      w.inbound(A, 'hola');
+      await settle(DELAY_MS + 30_000);
+
+      expect(w.metrics.snapshot().superseded).toBeGreaterThanOrEqual(1);
+      expect(w.aiCalls).toHaveLength(1);
+      expect(w.aiCalls[0]).toContain('hola');
+      expect(w.aiCalls[0]).toContain('y también quiero saber el precio');
+      expect(w.sends).toHaveLength(1);
+    });
+  });
+
+  describe('reanudación tras la respuesta del equipo', () => {
+    const reanuda = async (ai: NonNullable<Parameters<typeof world>[1]>) => {
+      const store = new Store();
+      const w = world(store, (m, call) =>
+        m === TEAM_ANSWER_TURN ? ai(m, call) : `respuesta a: ${m}`,
+      );
+      w.setTools(['info_negocio']);
+      w.inbound(A, 'Les mando la foto de mi cabello');
+      await settle(DELAY_MS + 2_000);
+      store.conversationOf(A)!.context.esperaRespuestaEquipo =
+        new Date().toISOString();
+      w.ownerWrites(A, 'Para tu pelo valdría 250 mil');
+      await settle(11 * 60_000);
+      return { w, store };
+    };
+
+    it('si la IA falla al retomar, el bot no escribe ni manda el aviso de fallo a la clienta', async () => {
+      const { w } = await reanuda(() => {
+        throw new Error('proveedor caído');
+      });
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends.filter((s) => s.to === A)).toHaveLength(1);
+    });
+
+    it('si calla tras consultar solo herramientas de lectura, no escribe y deja constancia de que ya retomó', async () => {
+      const { w, store } = await reanuda(() => ({
+        content: SILENCIO,
+        toolCallsExecuted: [{ name: 'info_negocio', arguments: {}, ok: true }],
+      }));
+
+      expect(w.sends.filter((s) => s.to === A)).toHaveLength(1);
+      expect(w.metrics.snapshot().silenced).toBe(1);
+      expect(store.conversationOf(A)!.context[SILENT_RESUME_KEY]).toBeTruthy();
+    });
+  });
+
+  describe('obtainReply: el silencio no se confirma', () => {
+    it('si falla la confirmación del silencio en un mensaje que no es del negocio, igual no responde', async () => {
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return SILENCIO;
+        throw new Error('proveedor caído');
+      });
+      await turno(w, 'jaja ayer vi a Pedro en el parque');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends).toEqual([]);
+      expect(w.notifications).toEqual([]);
+      expect(w.metrics.snapshot().silenced).toBe(1);
+    });
+
+    it('si fallan la confirmación y el reintento forzado ante una solicitud del negocio, avisa que no está disponible', async () => {
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return SILENCIO;
+        throw new Error('proveedor caído');
+      });
+      await turno(w, NEGOCIO);
+
+      expect(w.aiCalls).toHaveLength(3);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+      expect(w.metrics.snapshot().emptyFallback).toBe(1);
+    });
+  });
+
+  describe('reintentos de coherencia que fallan: la clienta nunca recibe algo falso', () => {
+    const propuesta = (content: string) => {
+      const store = new Store();
+      store.lastOutboundValue = { content, at: minutesAgo(1) };
+      return store;
+    };
+
+    it('plan reducido: si la acción confirmada no se ejecutó y el reintento lanza, se envía la respuesta original', async () => {
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return 'Un momento y lo dejo listo 🌿';
+        throw new Error('proveedor caído');
+      });
+      w.setTools(['listar_tratamientos', 'crear_reserva_whatsapp']);
+      w.intentHandle.mockImplementationOnce(() =>
+        Promise.resolve({
+          handled: false,
+          slim: {
+            intentKey: 'booking',
+            prompt: 'Eres un asistente de citas',
+            tools: ['listar_tratamientos', 'crear_reserva_whatsapp'],
+            via: 'rules',
+            hint: 'confirm',
+            endsOnTools: ['crear_reserva_whatsapp'],
+          },
+        } as never),
+      );
+      await turno(w, 'sí, confírmala');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.metrics.snapshot().confirmWithoutAction).toBe(1);
+      expect(w.sends.map((s) => s.content)).toEqual([
+        'Un momento y lo dejo listo 🌿',
+      ]);
+    });
+
+    it('tras un sí, si dijo que quedó hecho sin ejecutar nada y el reintento lanza, no afirma la reserva', async () => {
+      const w = world(
+        propuesta('Tu cita de nutrición quedaría el lunes. ¿Te la confirmo?'),
+        (_m, call) => {
+          if (call === 1)
+            return {
+              content: 'Tu cita de nutrición quedó apartada para el lunes.',
+              toolCallsExecuted: [],
+            };
+          throw new Error('proveedor caído');
+        },
+      );
+      w.setTools(['crear_reserva_whatsapp']);
+      await turno(w, 'sí, confírmala');
+
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).not.toMatch(/quedó apartada/);
+    });
+
+    it('si acepta el horario propuesto y el reintento lanza, se envía la respuesta original sin afirmar nada', async () => {
+      const w = world(
+        propuesta('¿Te aparto el lunes 23 a las 8:00 a. m. por $200.000?'),
+        (_m, call) => {
+          if (call === 1)
+            return 'Antes de reservar, te pido un momento para validarlo 🌿';
+          throw new Error('proveedor caído');
+        },
+      );
+      w.setTools(['crear_reserva_whatsapp']);
+      await turno(w, 'Sí, confírmala');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends.map((s) => s.content)).toEqual([
+        'Antes de reservar, te pido un momento para validarlo 🌿',
+      ]);
+    });
+
+    it('si repite una pregunta ya respondida y el reintento lanza, se envía la respuesta original', async () => {
+      const store = new Store();
+      store.historyValue = [
+        {
+          role: 'assistant',
+          content:
+            'Para reservar, ¿me confirmas tu nombre completo y tu fecha de nacimiento?',
+        },
+      ];
+      const w = world(store, (_m, call) => {
+        if (call === 1)
+          return 'Gracias. ¿Me das tu nombre completo y tu fecha de nacimiento?';
+        throw new Error('proveedor caído');
+      });
+      await turno(w, 'Camila Torres Ruiz, 3 de marzo de 1995');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.metrics.snapshot().repeatedQuestion).toBe(1);
+    });
+
+    it('si anuncia que va a revisar y el reintento lanza, igual responde algo (no se queda esperando)', async () => {
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return 'Te doy el valor y los cupos ahora mismo 🌿';
+        throw new Error('proveedor caído');
+      });
+      await turno(w, 'Cuando me puedes dar una cita\nY el valor');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.metrics.snapshot().stalledReply).toBe(1);
+    });
+  });
+
+  describe('deliverReply: reintentos de última hora que fallan', () => {
+    it('si pregunta el día en vez de ofrecer cupos y el reintento lanza, se envía la respuesta original', async () => {
+      const original =
+        'La Terapia de hidratación cuesta $200.000. ¿Qué día te gustaría venir?';
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return original;
+        throw new Error('proveedor caído');
+      });
+      w.setTools(['disponibilidad_combo']);
+      await turno(w, 'Hola, quiero agendar una terapia de hidratación');
+
+      expect(w.sends.map((s) => s.content)).toEqual([original]);
+      expect(w.metrics.snapshot().askedDayNotSlots).toBe(1);
+    });
+
+    it('si niega algo sin revisar y el reintento lanza, se envía la respuesta original', async () => {
+      const original = 'No tenemos servicio de nutrición en el spa 🌿';
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return original;
+        throw new Error('proveedor caído');
+      });
+      w.setTools(['listar_tratamientos']);
+      await turno(w, 'quiero otra cita de nutrición');
+
+      expect(w.sends.map((s) => s.content)).toEqual([original]);
+      expect(w.metrics.snapshot().uncheckedDenial).toBe(1);
+    });
+
+    it('si muestra nombres de herramientas y la reescritura lanza, se quita esa frase en vez de enviarla', async () => {
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1)
+          return 'Tu cita quedó pendiente. Te pido consultar con info_negocio cómo pagarlo.';
+        throw new Error('proveedor caído');
+      });
+      w.setTools(['info_negocio']);
+      await turno(w, '¿cómo pago?');
+
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).not.toMatch(/info_negocio/);
+      expect(w.sends[0].content.trim()).not.toBe('');
+    });
+
+    it('si toda la respuesta era un detalle interno, envía el texto neutro en vez de un mensaje vacío', async () => {
+      const w = world(
+        new Store(),
+        () => 'Veo que el ID que usé corresponde a otro servicio.',
+      );
+      await turno(w, '¿a qué hora es?');
+
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content.trim()).not.toBe('');
+      expect(w.sends[0].content).not.toMatch(/\bID\b/);
+    });
+  });
+
+  describe('ramas restantes: foto de cabello, guardia de éxito falso y herramientas', () => {
+    it('el aviso al equipo por la foto de cabello carga las herramientas y, si no se pudo avisar, el turno sigue sin pausar al bot', async () => {
+      const store = new Store();
+      const w = world(store, (m) =>
+        m.includes('imagen')
+          ? 'Gracias, ya la recibimos.'
+          : 'Envíame una foto de tu cabello desde atrás. El equipo la revisará y te escribirá el precio por aquí.',
+      );
+      w.handoffNotify.mockImplementationOnce(async (req?: unknown) => {
+        await (req as { loadTools: () => Promise<unknown> }).loadTools();
+        return false;
+      });
+      w.inbound(A, '¿te mando foto para el precio?');
+      await settle(DELAY_MS + 2_000);
+      w.inboundImage(A);
+      await settle(DELAY_MS + 2_000);
+
+      expect(w.handoffNotify).toHaveBeenCalledTimes(1);
+      expect(w.sends.length).toBeGreaterThanOrEqual(2);
+      expect(store.conversationOf(A)!.context.botPausedUntil).toBeUndefined();
+    });
+
+    it('el despachador de intenciones puede cargar las herramientas activas del bot', async () => {
+      const w = world();
+      w.setTools(['info_negocio']);
+      let loaded: unknown;
+      w.intentHandle.mockImplementationOnce(async (t?: unknown) => {
+        loaded = await (t as { loadTools: () => Promise<unknown> }).loadTools();
+        return { handled: false } as never;
+      });
+      await turno(w, 'hola');
+
+      expect(loaded).toEqual([
+        expect.objectContaining({ spec: { name: 'info_negocio' } }),
+      ]);
+      expect(w.sends).toHaveLength(1);
+    });
+
+    it('si tras reiniciar por inactividad ya no queda nada pendiente, el turno termina sin responder', async () => {
+      const store = new Store();
+      store.lastOutboundValue = {
+        content: 'Hola, Luz 🌿',
+        at: minutesAgo(120),
+      };
+      const w = world(store);
+      const original = w.conversations.getConversationForAI as jest.Mock;
+      const real = original.getMockImplementation()!;
+      let calls = 0;
+      original.mockImplementation(async (...args: unknown[]) => {
+        calls += 1;
+        const result = (await real(...args)) as { pending: unknown[] };
+        return calls === 1 ? result : { ...result, pending: [] };
+      });
+      const processorLogger = {
+        debug: jest.fn(),
+        log: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      };
+      const botRouter = w.router as unknown as {
+        processor: { logger: unknown };
+      };
+      botRouter.processor.logger = processorLogger;
+      (w.router as unknown as { logger: unknown }).logger = processorLogger;
+      await turno(w, 'hola de nuevo');
+
+      expect(processorLogger.error).not.toHaveBeenCalled();
+      expect(store.resets).toHaveLength(1);
+      expect(w.aiCalls).toEqual([]);
+      expect(w.sends).toEqual([]);
+    });
+
+    it('si el aviso al equipo por la foto de cabello se rechaza, el bot igual responde a la clienta', async () => {
+      const w = world(new Store(), (m) =>
+        m.includes('imagen')
+          ? 'Gracias, ya la recibimos.'
+          : 'Envíame una foto de tu cabello desde atrás. El equipo la revisará y te escribirá el precio por aquí.',
+      );
+      w.handoffNotify.mockImplementationOnce(() =>
+        Promise.reject(new Error('equipo no disponible')),
+      );
+      w.inbound(A, '¿te mando foto para el precio?');
+      await settle(DELAY_MS + 2_000);
+      w.inboundImage(A);
+      await settle(DELAY_MS + 2_000);
+
+      expect(w.handoffNotify).toHaveBeenCalledTimes(1);
+      expect(w.sends.map((x) => x.content).at(-1)).toBe(
+        'Gracias, ya la recibimos.',
+      );
+    });
+
+    it('el traspaso forzado por un fallo técnico puede cargar las herramientas activas', async () => {
+      const w = world(new Store(), () => ({
+        content: 'Listo, tu cita quedó agendada.',
+        toolCallsExecuted: [
+          { name: 'crear_reserva_whatsapp', arguments: {}, ok: false },
+        ],
+      }));
+      w.setTools(['crear_reserva_whatsapp']);
+      w.setToolResults({
+        crear_reserva_whatsapp: { status: 'TECHNICAL_ERROR', httpStatus: 503 },
+      });
+      w.setToolScript(async (exec) => {
+        await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+      });
+      let loaded: unknown;
+      w.handoffPerform.mockImplementationOnce(async (req?: unknown) => {
+        loaded = await (
+          req as { loadTools: () => Promise<unknown> }
+        ).loadTools();
+        return {
+          notified: true,
+          alreadyHandedOff: false,
+          text: 'TEXTO FIJO DE TRASPASO',
+        };
+      });
+      await turno(w, 'sí, confírmala');
+
+      expect(loaded).toEqual([
+        expect.objectContaining({ spec: { name: 'crear_reserva_whatsapp' } }),
+      ]);
+      expect(w.sends.map((x) => x.content)).toEqual(['TEXTO FIJO DE TRASPASO']);
+    });
+
+    it('si el reintento por éxito falso responde [NO_RESPONDER], el bot no envía nada y deja el mensaje al equipo', async () => {
+      const w = world(new Store(), (_m, call) =>
+        call === 1
+          ? {
+              content: 'Listo, tu cita quedó agendada.',
+              toolCallsExecuted: [
+                { name: 'crear_reserva_whatsapp', arguments: {}, ok: false },
+              ],
+            }
+          : SILENCIO,
+      );
+      w.setTools(['crear_reserva_whatsapp']);
+      w.setToolResults({
+        crear_reserva_whatsapp: {
+          status: 'BUSINESS_ERROR',
+          httpStatus: 409,
+          body: {
+            statusCode: 409,
+            code: 'PLACEMENT_NO_SLOT_THAT_DAY',
+            message: 'No hay horario disponible ese día.',
+            nextStep: 'OFFER_OTHER_SLOT',
+          },
+        },
+      });
+      w.setToolScript(async (exec, n) => {
+        if (n === 1)
+          await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+      });
+      await turno(w, 'sí, confírmala');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.metrics.snapshot().successClaimBlocked).toBe(1);
+      expect(w.sends).toEqual([]);
+      expect(w.metrics.snapshot().silenced).toBe(1);
     });
   });
 
