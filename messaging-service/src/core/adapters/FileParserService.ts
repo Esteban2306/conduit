@@ -1,5 +1,5 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
-import * as xlsx from 'xlsx';
+import { readSheet } from 'read-excel-file/node';
 import * as Papa from 'papaparse';
 import { ConfigService } from '@nestjs/config';
 
@@ -10,6 +10,22 @@ export interface FileParseResult {
   errors: Array<{ row: number; message: string }>;
 }
 
+/**
+ * Las celdas llegan tipadas (número, fecha, booleano). Los teléfonos suelen ser
+ * numéricos: se convierten sin notación científica ni separadores.
+ */
+function cellToText(cell: unknown): string {
+  if (cell === null || cell === undefined) return '';
+  if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+  if (typeof cell === 'number') {
+    return Number.isInteger(cell) && Math.abs(cell) < 1e21
+      ? BigInt(cell).toString()
+      : String(cell);
+  }
+  if (typeof cell === 'boolean') return cell ? 'TRUE' : 'FALSE';
+  return typeof cell === 'string' ? cell.trim() : '';
+}
+
 const REQUIRED_COLUMNS = ['address', 'channel'];
 const DEFAULT_MAX_ROWS = 5000;
 
@@ -17,11 +33,11 @@ const DEFAULT_MAX_ROWS = 5000;
 export class FileParserService {
   constructor(private readonly config: ConfigService) {}
 
-  parse(
+  async parse(
     buffer: Buffer,
     mimetype: string,
     originalName: string,
-  ): FileParseResult {
+  ): Promise<FileParseResult> {
     const extension = originalName.split('.').pop()?.toLocaleLowerCase();
 
     let result: FileParseResult;
@@ -39,10 +55,10 @@ export class FileParserService {
       extension === 'xlsx' ||
       extension === 'xls'
     ) {
-      result = this.parseExcel(buffer);
+      result = await this.parseExcel(buffer, extension);
     } else {
       throw new BadRequestException(
-        `Formato no soportado: ${mimetype}. Usa CSV o Excel (.xlsx/.xls)`,
+        `Formato no soportado: ${mimetype}. Usa CSV o Excel (.xlsx)`,
       );
     }
 
@@ -104,43 +120,44 @@ export class FileParserService {
     };
   }
 
-  private parseExcel(buffer: Buffer): FileParseResult {
-    const workbook = xlsx.read(buffer, { type: 'buffer' });
-
-    const sheetName = workbook.SheetNames[0];
-
-    if (!sheetName) {
-      throw new BadRequestException('excel file dont has sheets');
+  private async parseExcel(
+    buffer: Buffer,
+    extension: string | undefined,
+  ): Promise<FileParseResult> {
+    let sheet: unknown[][];
+    try {
+      sheet = await readSheet(buffer);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'XLS_FILE_NOT_SUPPORTED' || extension === 'xls') {
+        throw new BadRequestException(
+          'El formato Excel antiguo (.xls) no es compatible. ' +
+            'Guarda el archivo como .xlsx o CSV y vuelve a subirlo.',
+        );
+      }
+      throw new BadRequestException(
+        'No se pudo leer el archivo Excel. Verifica que sea un .xlsx válido.',
+      );
     }
 
-    const sheet = workbook.Sheets[sheetName];
+    if (sheet.length === 0) {
+      throw new BadRequestException('El archivo Excel no tiene datos.');
+    }
 
-    const rows = xlsx.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-      defval: '',
-      raw: false,
-    });
-
-    const normalizedRows = rows.map((row) => {
-      const normalized: Record<string, unknown> = {};
-
-      for (const [key, value] of Object.entries(row)) {
-        normalized[key.trim().toLowerCase()] = value;
-      }
-
-      return normalized;
-    });
-
-    const headers =
-      normalizedRows.length > 0 ? Object.keys(normalizedRows[0]) : [];
-
+    const headers = sheet[0].map((h) => cellToText(h).trim().toLowerCase());
     this.validateHeaders(headers);
 
-    return {
-      rows: normalizedRows,
-      totalRows: normalizedRows.length,
-      headers,
-      errors: [],
-    };
+    const rows: Record<string, unknown>[] = [];
+    for (const cells of sheet.slice(1)) {
+      const row: Record<string, unknown> = {};
+      headers.forEach((header, i) => {
+        if (header) row[header] = cellToText(cells[i]);
+      });
+      // Misma regla que el CSV: se omiten las filas totalmente vacías.
+      if (Object.values(row).some((v) => v !== '')) rows.push(row);
+    }
+
+    return { rows, totalRows: rows.length, headers, errors: [] };
   }
 
   private validateHeaders(headers: string[]): void {

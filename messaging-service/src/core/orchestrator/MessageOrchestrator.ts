@@ -145,7 +145,7 @@ export class MessageOrchestrator {
     file: Express.Multer.File,
     dto: FileDispatchDto,
   ) {
-    const parsed = this.fileParser.parse(
+    const parsed = await this.fileParser.parse(
       file.buffer,
       file.mimetype,
       file.originalname,
