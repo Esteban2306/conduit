@@ -4947,3 +4947,228 @@ describe('Respuestas desactualizadas: si el cliente escribe de nuevo, se espera 
     expect(contents(w, B)).toEqual(['respuesta a: mensaje de B']);
   });
 });
+
+describe('Etapas de answerPending: caracterización de las ramas de error', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const NEGOCIO = '¿Tienes cupo el viernes para un masaje?';
+  const SILENCIO = '[NO_RESPONDER]';
+  const INGLES =
+    "I'll call the tool now and then I need to know what the user wants for this";
+  const turno = async (w: ReturnType<typeof world>, text: string) => {
+    w.inbound(A, text);
+    await settle(DELAY_MS + 2_000);
+  };
+
+  describe('applyPolicy: tope de respuestas por hora', () => {
+    const conTope = () => {
+      const w = world();
+      const pauseBot = jest.fn(() => Promise.resolve());
+      Object.assign(w.conversations, { pauseBot });
+      (w.conversations.countBotRepliesSince as jest.Mock).mockResolvedValue(30);
+      return { w, pauseBot };
+    };
+
+    it('al llegar al tope avisa una vez, pausa el bot una hora y no llama a la IA', async () => {
+      const { w, pauseBot } = conTope();
+      await turno(w, 'hola');
+
+      expect(w.aiCalls).toEqual([]);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/muchos mensajes seguidos/);
+      expect(pauseBot).toHaveBeenCalledWith(
+        expect.any(String),
+        60,
+        'Tope de mensajes por hora',
+      );
+    });
+
+    it('con el aviso ya dado dentro de la hora, los siguientes mensajes se ignoran sin repetirlo', async () => {
+      const { w, pauseBot } = conTope();
+      await turno(w, 'hola');
+      await turno(w, 'sigo aquí');
+
+      expect(w.aiCalls).toEqual([]);
+      expect(w.sends).toHaveLength(1);
+      expect(pauseBot).toHaveBeenCalledTimes(1);
+    });
+
+    it('por debajo del tope responde con normalidad', async () => {
+      const { w, pauseBot } = conTope();
+      (w.conversations.countBotRepliesSince as jest.Mock).mockResolvedValue(29);
+      await turno(w, 'hola');
+
+      expect(w.sends.map((x) => x.content)).toEqual(['respuesta a: hola']);
+      expect(pauseBot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('obtainReply', () => {
+    it('si la IA lanza una excepción, la clienta recibe el aviso y el equipo se entera', async () => {
+      const w = world(new Store(), () => {
+        throw new Error('proveedor caído');
+      });
+      await turno(w, 'hola');
+
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+      expect(w.notifications).toHaveLength(1);
+    });
+
+    it('si la IA calla ante una solicitud del negocio tres veces, no se queda en silencio: avisa que no está disponible', async () => {
+      const w = world(new Store(), () => SILENCIO);
+      await turno(w, NEGOCIO);
+
+      expect(w.aiCalls).toHaveLength(3);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+      expect(w.metrics.snapshot()).toMatchObject({
+        silenceChecked: 1,
+        emptyFallback: 1,
+      });
+    });
+
+    it('si la IA calla primero pero al confirmar responde, se envía esa respuesta', async () => {
+      const w = world(new Store(), (_m, call) =>
+        call === 1 ? SILENCIO : 'Claro, el viernes tengo cupo.',
+      );
+      await turno(w, NEGOCIO);
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends.map((s) => s.content)).toEqual([
+        'Claro, el viernes tengo cupo.',
+      ]);
+      expect(w.metrics.snapshot()).toMatchObject({
+        silenceChecked: 1,
+        silenceOverturned: 1,
+      });
+    });
+
+    it('si la IA calla ante algo que no es del negocio, no responde ni avisa de fallo', async () => {
+      const w = world(new Store(), () => SILENCIO);
+      await turno(w, 'jaja ayer vi a Pedro en el parque');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends).toEqual([]);
+      expect(w.notifications).toEqual([]);
+      expect(w.metrics.snapshot()).toMatchObject({
+        silenceChecked: 1,
+        silenced: 1,
+      });
+    });
+
+    it('si el reintento sin razonamiento tras una respuesta vacía también falla, avisa que no está disponible', async () => {
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return '';
+        throw new Error('proveedor caído');
+      });
+      await turno(w, 'hola');
+
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+      expect(w.metrics.snapshot().emptyFallback).toBe(1);
+    });
+  });
+
+  describe('reconcileReply: razonamiento filtrado en la respuesta', () => {
+    it('quita el párrafo en inglés y envía solo el que es para la clienta', async () => {
+      const w = world(
+        new Store(),
+        () => `${INGLES}\n\nHola, ¿en qué te ayudo hoy?`,
+      );
+      await turno(w, 'hola');
+
+      expect(w.aiCalls).toHaveLength(1);
+      expect(w.sends.map((s) => s.content)).toEqual([
+        'Hola, ¿en qué te ayudo hoy?',
+      ]);
+      expect(w.metrics.snapshot().leakedNarration).toBe(1);
+    });
+
+    it('si toda la respuesta es razonamiento, reintenta una vez en español y envía esa', async () => {
+      const w = world(new Store(), (_m, call) =>
+        call === 1 ? INGLES : 'Hola, ¿en qué te ayudo hoy?',
+      );
+      await turno(w, 'hola');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends.map((s) => s.content)).toEqual([
+        'Hola, ¿en qué te ayudo hoy?',
+      ]);
+    });
+
+    it('si el reintento también es razonamiento, no lo envía: avisa que no está disponible', async () => {
+      const w = world(new Store(), () => INGLES);
+      await turno(w, 'hola');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+      expect(w.sends[0].content).not.toMatch(/tool/);
+    });
+
+    it('si el reintento en español lanza, tampoco se envía el razonamiento', async () => {
+      const w = world(new Store(), (_m, call) => {
+        if (call === 1) return INGLES;
+        throw new Error('proveedor caído');
+      });
+      await turno(w, 'hola');
+
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+    });
+  });
+
+  describe('deliverReply: respuesta duplicada', () => {
+    const REPETIDA = 'Misma respuesta de siempre, con todo el detalle.';
+    const conHistorial = () => {
+      const store = new Store();
+      store.historyValue = [{ role: 'assistant', content: REPETIDA }];
+      return store;
+    };
+
+    it('si el reintento por duplicado sale igual de parecido, no envía nada (evita spam)', async () => {
+      const w = world(conHistorial(), () => REPETIDA);
+      await turno(w, 'otra vez');
+
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends).toEqual([]);
+    });
+
+    it('si el reintento por duplicado sale vacío, avisa que no está disponible en vez de enviar un mensaje en blanco', async () => {
+      const w = world(conHistorial(), (_m, call) =>
+        call === 1 ? REPETIDA : '​',
+      );
+      await turno(w, 'otra vez');
+
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toMatch(/no puedo atenderte/);
+    });
+
+    it('si el reintento por duplicado lanza, no se envía nada', async () => {
+      const w = world(conHistorial(), (_m, call) => {
+        if (call === 1) return REPETIDA;
+        throw new Error('proveedor caído');
+      });
+      await turno(w, 'otra vez');
+
+      expect(w.sends).toEqual([]);
+    });
+
+    it('si el reintento por duplicado trae algo distinto, se envía eso', async () => {
+      const w = world(conHistorial(), (_m, call) =>
+        call === 1 ? REPETIDA : 'Te cuento algo diferente: tenemos cupo hoy.',
+      );
+      await turno(w, 'otra vez');
+
+      expect(w.sends.map((s) => s.content)).toEqual([
+        'Te cuento algo diferente: tenemos cupo hoy.',
+      ]);
+    });
+  });
+});
