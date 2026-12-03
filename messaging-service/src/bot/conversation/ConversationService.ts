@@ -1210,7 +1210,12 @@ export class ConversationService {
         AND (processing = false OR "lockedUntil" < NOW())
     `;
       return result > 0;
-    } catch {
+    } catch (error) {
+      // Sin este registro un fallo de la base (p. ej. migración sin aplicar)
+      // se vería como «bloqueada por otro proceso» y el bot callaría sin pista.
+      this.logger.error(
+        `No se pudo tomar el lock de la conversación ${conversationId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
     }
   }
@@ -1239,20 +1244,6 @@ export class ConversationService {
         lockOwner: null,
       },
     });
-  }
-
-  async isLocked(conversationId: string): Promise<boolean> {
-    const conv = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-      select: { processing: true, lockedUntil: true },
-    });
-    if (!conv) return false;
-    if (!conv.processing) return false;
-    if (conv.processing && conv.lockedUntil && conv.lockedUntil < new Date()) {
-      await this.releaseLock(conversationId);
-      return false;
-    }
-    return true;
   }
 
   // ejecutar cada minuto con cron por si la conversacion muere

@@ -31,7 +31,7 @@ export class SharedCoordination {
     try {
       const reply = await this.redis
         .getClient()
-        .set(`conduit:claim:${key}`, '1', 'PX', ttlMs, 'NX');
+        .set(this.redisKey(key), '1', 'PX', Math.ceil(ttlMs), 'NX');
       this.errorLog.recovered();
       return reply === 'OK';
     } catch (error) {
@@ -43,11 +43,20 @@ export class SharedCoordination {
   /** Devuelve la reclamación (p. ej. cuando el aviso no llegó a entregarse). */
   async forget(key: string): Promise<void> {
     this.local.delete(key);
-    try {
-      await this.redis.getClient().del(`conduit:claim:${key}`);
-    } catch (error) {
-      this.errorLog.error(error);
+    // Un reintento: si el DEL falla, el aviso fallido quedaría suprimido toda la ventana.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await this.redis.getClient().del(this.redisKey(key));
+        return;
+      } catch (error) {
+        this.errorLog.error(error);
+      }
     }
+  }
+
+  /** El entorno va en la clave: staging y producción pueden compartir Redis. */
+  private redisKey(key: string): string {
+    return `conduit:${process.env.NODE_ENV ?? 'dev'}:claim:${key}`;
   }
 
   private claimLocal(key: string, ttlMs: number): boolean {

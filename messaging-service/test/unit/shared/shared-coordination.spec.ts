@@ -14,7 +14,13 @@ describe('SharedCoordination', () => {
 
     await expect(coordination.claimOnce('a', 1_000)).resolves.toBe(true);
     await expect(coordination.claimOnce('a', 1_000)).resolves.toBe(false);
-    expect(set).toHaveBeenCalledWith('conduit:claim:a', '1', 'PX', 1_000, 'NX');
+    expect(set).toHaveBeenCalledWith(
+      expect.stringMatching(/^conduit:[a-z]+:claim:a$/),
+      '1',
+      'PX',
+      1_000,
+      'NX',
+    );
   });
 
   it('sin Redis cae a la memoria local con la misma regla', async () => {
