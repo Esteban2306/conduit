@@ -1,3 +1,4 @@
+import { lookup as lookupCallback, LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 
@@ -31,12 +32,15 @@ const V4_BLOCKED: Array<[string, number]> = [
   ['240.0.0.0', 4],
 ];
 for (const [net, prefix] of V4_BLOCKED) blocked.addSubnet(net, prefix, 'ipv4');
-blocked.addAddress('::', 'ipv6');
-blocked.addAddress('::1', 'ipv6');
+// ::/96 cubre :: , ::1 y las IPv4 "compatibles" (::127.0.0.1).
+blocked.addSubnet('::', 96, 'ipv6');
 blocked.addSubnet('fc00::', 7, 'ipv6');
 blocked.addSubnet('fe80::', 10, 'ipv6');
 blocked.addSubnet('ff00::', 8, 'ipv6');
 blocked.addSubnet('64:ff9b::', 96, 'ipv6');
+blocked.addSubnet('64:ff9b:1::', 48, 'ipv6');
+blocked.addSubnet('2001::', 32, 'ipv6'); // Teredo
+blocked.addSubnet('2002::', 16, 'ipv6'); // 6to4 (lleva una IPv4 embebida)
 
 const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal'];
 
@@ -163,4 +167,36 @@ export async function assertSafeOutboundUrl(
     throw new OutboundUrlError('El destino no es una dirección pública');
   }
   return url;
+}
+
+/**
+ * `lookup` para el agente HTTP: la IP que se valida es la misma a la que se
+ * conecta el socket. Cierra la ventana de DNS rebinding que dejaría
+ * validar con una resolución y conectar con otra. Solo restringe en producción.
+ */
+export function safeLookup(
+  hostname: string,
+  options: unknown,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | LookupAddress[],
+    family?: number,
+  ) => void,
+): void {
+  const policy = outboundPolicy();
+  const wantsAll = (options as { all?: boolean } | undefined)?.all === true;
+  lookupCallback(hostname, { all: true, verbatim: true }, (err, addresses) => {
+    if (err) return callback(err, '', 0);
+    const host = hostname.replace(/\.$/, '').toLowerCase();
+    const exempt = !policy.enforce || policy.allowedHosts.has(host);
+    if (!exempt && addresses.some((a) => isBlockedAddress(a.address))) {
+      const blockedErr: NodeJS.ErrnoException = new OutboundUrlError(
+        'El destino no es una dirección pública',
+      );
+      blockedErr.code = 'EBLOCKED';
+      return callback(blockedErr, '', 0);
+    }
+    if (wantsAll) return callback(null, addresses);
+    return callback(null, addresses[0].address, addresses[0].family);
+  });
 }

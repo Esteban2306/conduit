@@ -5,11 +5,20 @@ import { ConfigService } from '@nestjs/config';
 import { AppConfig } from 'src/config';
 import { RedisService } from 'src/shared/redis';
 import { Public } from '../middlewares/auth';
+import { ThrottledErrorLog } from 'src/shared/throttled-error-log';
 
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);
+  private readonly redisLog = new ThrottledErrorLog(
+    this.logger,
+    'Health: Redis',
+  );
+  private readonly dbLog = new ThrottledErrorLog(
+    this.logger,
+    'Health: base de datos',
+  );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -31,12 +40,9 @@ export class HealthController {
       dbStatus.status === 'ok' ? await this.checkWhatsApp() : null;
     const pending =
       dbStatus.status === 'ok' ? await this.prisma.pendingMigrations() : [];
-    if (redisStatus.status !== 'ok') {
-      this.logger.warn(`Health: Redis ${redisStatus.error ?? 'sin detalle'}`);
-    }
-    if (pending.length > 0) {
-      this.logger.warn(`Health: migraciones pendientes ${pending.join(', ')}`);
-    }
+    // El healthcheck se sondea cada pocos segundos: un log por sondeo llenaría el registro.
+    if (redisStatus.status === 'ok') this.redisLog.recovered();
+    else this.redisLog.error(redisStatus.error ?? 'sin detalle');
     const allHealthy =
       dbStatus.status === 'ok' &&
       pending.length === 0 &&
@@ -79,11 +85,10 @@ export class HealthController {
   private async checkDatabase(): Promise<{ status: string }> {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
+      this.dbLog.recovered();
       return { status: 'ok' };
     } catch (error) {
-      this.logger.warn(
-        `Health: base de datos ${error instanceof Error ? error.message : 'error desconocido'}`,
-      );
+      this.dbLog.error(error);
       return { status: 'error' };
     }
   }

@@ -1,5 +1,6 @@
 import {
   assertSafeOutboundUrl,
+  safeLookup,
   isBlockedAddress,
   isSafeOutboundUrlSync,
   OutboundUrlError,
@@ -25,6 +26,9 @@ describe('isBlockedAddress', () => {
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
     '::ffff:a9fe:a9fe',
+    '::7f00:1',
+    '2002:7f00:1::1',
+    '2001:0:4136:e378:8000:63bf:3fff:fdd2',
   ])('bloquea %s', (ip) => expect(isBlockedAddress(ip)).toBe(true));
 
   it.each(['8.8.8.8', '172.32.0.1', '1.1.1.1', '2606:4700:4700::1111'])(
@@ -100,5 +104,31 @@ describe('assertSafeOutboundUrl', () => {
     await expect(
       assertSafeOutboundUrl('http://127.0.0.1:3000/x', dev),
     ).resolves.toBeInstanceOf(URL);
+  });
+});
+
+describe('safeLookup (agente HTTP)', () => {
+  const original = process.env.NODE_ENV;
+  afterEach(() => {
+    process.env.NODE_ENV = original;
+  });
+
+  function resolve(host: string) {
+    return new Promise<{ err: NodeJS.ErrnoException | null; address: unknown }>(
+      (done) => safeLookup(host, {}, (err, address) => done({ err, address })),
+    );
+  }
+
+  it('en producción rechaza un host que resuelve a loopback', async () => {
+    process.env.NODE_ENV = 'production';
+    const { err } = await resolve('localhost');
+    expect(err?.code).toBe('EBLOCKED');
+  });
+
+  it('fuera de producción deja resolver localhost', async () => {
+    process.env.NODE_ENV = 'development';
+    const { err, address } = await resolve('localhost');
+    expect(err).toBeNull();
+    expect(address).toBeTruthy();
   });
 });
