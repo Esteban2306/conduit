@@ -324,7 +324,7 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
       logger: { debug: jest.fn(), warn: jest.fn(), log: jest.fn() },
       processingConversations: new Set<string>(),
       rerunRequested: new Set<string>(),
-      readGates: new Map<string, Promise<void>>(),
+      processor: { clearReadGate: jest.fn() },
       conversationService,
       systemPause: { isPaused: jest.fn().mockResolvedValue(false) },
       debouncer: { hasPending: jest.fn(), debounce: jest.fn() },

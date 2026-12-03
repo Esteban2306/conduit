@@ -18,6 +18,8 @@ import { EventEmitter } from 'events';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { BotRouter } from 'src/bot/router/BotRouter';
+import { TurnProcessor } from 'src/bot/router/TurnProcessor';
+import { RetainedImages } from 'src/bot/router/retained-images';
 import { ChannelBridge } from 'src/bot/router/channel-bridge';
 import { ImageTurnService } from 'src/bot/router/ImageTurnService';
 import { TEAM_ANSWER_TURN } from 'src/bot/router/team-reply';
@@ -618,102 +620,127 @@ function world(
     prefetch,
     { record: legacyUsageRecord } as never,
   );
+  const botConfigServiceDep = {
+    getConfigForRouting: later(() => botConfig),
+    findActiveForTenant: later(() => botConfig),
+  } as never;
+  const eventBusDep = eventBus as never;
+  const aiOrchestratorDep = {
+    generateResponse: jest.fn(
+      async (input: {
+        userMessage: string;
+        reasoningMode?: string;
+        maxTokens?: number;
+        toolExecutor?: unknown;
+        tools?: Array<{ name: string }>;
+      }) => {
+        aiCalls.push(input.userMessage);
+        aiInputs.push(input);
+        await toolScript?.(input.toolExecutor as never, aiCalls.length);
+        const out = ai(input.userMessage, aiCalls.length);
+        return {
+          tokensUsed: 10,
+          toolCallsExecuted: [],
+          ...(typeof out === 'string' ? { content: out } : out),
+        };
+      },
+    ),
+  } as never;
+  const promptEngineDep = {
+    buildConversationPrompt: later((_bot: string, input: unknown) => {
+      promptInputs.push(input as Record<string, any>);
+      return {
+        systemPrompt: '',
+        maxTokens: promptMaxTokens,
+        temperature: 0.7,
+      };
+    }),
+    buildSlimPrompt: later((_bot: string, plan: unknown) => {
+      slimPrompts.push(plan);
+      return {
+        systemPrompt: 'slim',
+        maxTokens: promptMaxTokens,
+        temperature: 0.7,
+      };
+    }),
+  } as never;
+  const toolDefinitionServiceDep = {
+    getActiveToolsForBot: later(() => activeTools),
+  } as never;
+  const toolExecutorDep = {
+    execute: later((req: { toolDefinitionId: string }) => {
+      const name = req.toolDefinitionId.replace(/^def-/, '');
+      const r = toolResults[name] ?? { status: 'SUCCESS', httpStatus: 200 };
+      return {
+        status: r.status,
+        responseBody: r.body ?? {},
+        httpStatus: r.httpStatus ?? 200,
+        errorDetail: null,
+        invocationId: null,
+      };
+    }),
+  } as never;
+  const summarizerDep = { refreshIfNeeded: later(() => undefined) } as never;
+  const replyMetricsDep = metrics;
+  const aiOutageDigestDep = {
+    report: (...args: unknown[]) => {
+      notifications.push(args);
+    },
+  } as never;
+  const intentHandlerDep = {
+    handle: intentHandle,
+    afterSlimTurn,
+    identity: () => Promise.resolve(store.identity),
+    markNoticesDelivered,
+  } as never;
+  const handoffDep = {
+    perform: handoffPerform,
+    afterModelHandoff: handoffAfter,
+    notifyTeam: handoffNotify,
+    isActive: (context: Record<string, unknown>) =>
+      typeof context.handoffAt === 'string' &&
+      typeof context.botPausedUntil === 'string' &&
+      new Date(context.botPausedUntil).getTime() > Date.now(),
+    aiUnavailableText: (_botId: string, again: boolean) =>
+      Promise.resolve(
+        again ? DEFAULT_AI_UNAVAILABLE_AGAIN_TEXT : DEFAULT_AI_UNAVAILABLE_TEXT,
+      ),
+  } as never;
+  const systemPauseDep = { isPaused: later(() => systemPaused) } as never;
+  const audioTranscriptionDep = { transcribe: audioTranscribe } as never;
+  const mutedContactsDep = { isMuted } as never;
+  const retained = new RetainedImages<never>();
+  const processor = new TurnProcessor(
+    channel,
+    conversations as never,
+    eventBusDep,
+    aiOrchestratorDep,
+    images,
+    promptEngineDep,
+    toolDefinitionServiceDep,
+    toolExecutorDep,
+    botEscalation as never,
+    summarizerDep,
+    replyMetricsDep,
+    aiOutageDigestDep,
+    intentHandlerDep,
+    handoffDep,
+    prefetch,
+    retained as never,
+  );
   const router = new BotRouter(
     channel,
-    {
-      getConfigForRouting: later(() => botConfig),
-      findActiveForTenant: later(() => botConfig),
-    } as never,
+    botConfigServiceDep,
     conversations as never,
-    eventBus as never,
-    {
-      generateResponse: jest.fn(
-        async (input: {
-          userMessage: string;
-          reasoningMode?: string;
-          maxTokens?: number;
-          toolExecutor?: unknown;
-          tools?: Array<{ name: string }>;
-        }) => {
-          aiCalls.push(input.userMessage);
-          aiInputs.push(input);
-          await toolScript?.(input.toolExecutor as never, aiCalls.length);
-          const out = ai(input.userMessage, aiCalls.length);
-          return {
-            tokensUsed: 10,
-            toolCallsExecuted: [],
-            ...(typeof out === 'string' ? { content: out } : out),
-          };
-        },
-      ),
-    } as never,
     debouncer,
     images,
-    {
-      buildConversationPrompt: later((_bot: string, input: unknown) => {
-        promptInputs.push(input as Record<string, any>);
-        return {
-          systemPrompt: '',
-          maxTokens: promptMaxTokens,
-          temperature: 0.7,
-        };
-      }),
-      buildSlimPrompt: later((_bot: string, plan: unknown) => {
-        slimPrompts.push(plan);
-        return {
-          systemPrompt: 'slim',
-          maxTokens: promptMaxTokens,
-          temperature: 0.7,
-        };
-      }),
-    } as never,
-    { getActiveToolsForBot: later(() => activeTools) } as never,
-    {
-      execute: later((req: { toolDefinitionId: string }) => {
-        const name = req.toolDefinitionId.replace(/^def-/, '');
-        const r = toolResults[name] ?? { status: 'SUCCESS', httpStatus: 200 };
-        return {
-          status: r.status,
-          responseBody: r.body ?? {},
-          httpStatus: r.httpStatus ?? 200,
-          errorDetail: null,
-          invocationId: null,
-        };
-      }),
-    } as never,
-    botEscalation as never,
-    { refreshIfNeeded: later(() => undefined) } as never,
-    metrics,
-    {
-      report: (...args: unknown[]) => {
-        notifications.push(args);
-      },
-    } as never,
-    {
-      handle: intentHandle,
-      afterSlimTurn,
-      identity: () => Promise.resolve(store.identity),
-      markNoticesDelivered,
-    } as never,
-    {
-      perform: handoffPerform,
-      afterModelHandoff: handoffAfter,
-      notifyTeam: handoffNotify,
-      isActive: (context: Record<string, unknown>) =>
-        typeof context.handoffAt === 'string' &&
-        typeof context.botPausedUntil === 'string' &&
-        new Date(context.botPausedUntil).getTime() > Date.now(),
-      aiUnavailableText: (_botId: string, again: boolean) =>
-        Promise.resolve(
-          again
-            ? DEFAULT_AI_UNAVAILABLE_AGAIN_TEXT
-            : DEFAULT_AI_UNAVAILABLE_TEXT,
-        ),
-    } as never,
-    { isPaused: later(() => systemPaused) } as never,
+    replyMetricsDep,
+    systemPauseDep,
     prefetch,
-    { transcribe: audioTranscribe } as never,
-    { isMuted } as never,
+    processor,
+    retained as never,
+    audioTranscriptionDep,
+    mutedContactsDep,
   );
   (router as unknown as { logger: object }).logger = {
     debug: jest.fn(),

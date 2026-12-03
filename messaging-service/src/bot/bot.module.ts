@@ -17,6 +17,8 @@ import { ProactiveMessageRecorder } from './conversation/ProactiveMessageRecorde
 import { BotRouter } from './router/BotRouter';
 import { ChannelBridge } from './router/channel-bridge';
 import { ImageTurnService } from './router/ImageTurnService';
+import { TurnProcessor } from './router/TurnProcessor';
+import { RETAINED_IMAGES, RetainedImages } from './router/retained-images';
 import { ImageAnalysisService } from './ai/ImageAnalysisService';
 import { AudioTranscriptionService } from './ai/AudioTranscriptionService';
 import { LegacyImageUsageService } from './ai/LegacyImageUsage.service';
@@ -92,6 +94,11 @@ import { SystemPauseService } from './pause/SystemPause.service';
     BotRouter,
     ChannelBridge,
     ImageTurnService,
+    TurnProcessor,
+    {
+      provide: RETAINED_IMAGES,
+      useFactory: () => new RetainedImages(),
+    },
     AiModelSelectorService,
     AiProviderFactory,
     AiOrchestrator,
