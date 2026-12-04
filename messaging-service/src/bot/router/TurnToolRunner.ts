@@ -348,7 +348,12 @@ export class TurnToolRunner {
         ? c.invocationId === outcome.invocationId
         : c.tool === tool && c.text === extracted.text,
     );
-    if (!duplicate && this.confirmations.length < MAX_CONFIRMATIONS_PER_TURN) {
+    if (!duplicate && this.confirmations.length >= MAX_CONFIRMATIONS_PER_TURN) {
+      // Pasado el tope no se oculta nada: el modelo sigue confirmando ese efecto.
+      this.effectConfirmationMissing += 1;
+      return outcome.responseBody;
+    }
+    if (!duplicate) {
       this.confirmations.push({
         tool,
         invocationId: outcome.invocationId,

@@ -274,5 +274,7 @@ describe('TurnToolRunner: confirmación de efectos', () => {
       'Reserva 2.',
       'Reserva 3.',
     ]);
+    // El 4.º y 5.º efecto no se ocultan al modelo: él los sigue confirmando.
+    expect(runner.effectConfirmationMissing).toBe(2);
   });
 });

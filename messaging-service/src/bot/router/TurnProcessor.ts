@@ -1181,8 +1181,11 @@ export class TurnProcessor {
         : modelContent;
     let tokensUsed = r.aiResult.tokensUsed;
 
+    // Con una confirmación del negocio no se deduplica: esos reintentos salen
+    // de la función antes de componer y perderían un hecho ya ocurrido.
     if (
       !guarded.replaced &&
+      effects.length === 0 &&
       !isBlank(reply) &&
       lastOutbound &&
       isTooSimilar(reply, lastOutbound.content)

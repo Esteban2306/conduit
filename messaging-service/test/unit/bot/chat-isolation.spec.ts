@@ -5987,6 +5987,28 @@ describe('Confirmación de efectos redactada por el servidor', () => {
     expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
   });
 
+  it('texto del modelo igual al último mensaje: no se descarta ni se pierde la confirmación', async () => {
+    const same = 'Para terminar, envíame el comprobante del abono.';
+    const store = new Store();
+    const w = world(store, () => ({ content: same, toolCallsExecuted: wrote }));
+    w.setTools(['crear_reserva_whatsapp'], [], [], [], [], {
+      crear_reserva_whatsapp: 'ACTIVE',
+    });
+    w.setToolResults({ crear_reserva_whatsapp: CREATED });
+    w.setToolScript((exec) =>
+      exec({ name: 'crear_reserva_whatsapp', arguments: {} }).then(
+        () => undefined,
+      ),
+    );
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+    w.inbound(A, 'sí, agenda otra');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends).toHaveLength(2);
+    expect(w.sends[1].content).toContain(CONFIRMATION);
+  });
+
   it('SHADOW: no cambia lo que se envía', async () => {
     const w = booked(
       () => ({
