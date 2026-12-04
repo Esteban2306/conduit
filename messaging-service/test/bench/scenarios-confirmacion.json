@@ -1,0 +1,59 @@
+{
+ "scenarios": [
+  {
+   "id": "c01",
+   "category": "reagendar",
+   "title": "Reagendar de punta a punta: día, hora y un sí claro mueven la cita",
+   "prior": {
+    "client": { "name": "Natalia Vargas", "birthDate": "1993-04-18" },
+    "reservations": [
+     {
+      "treatment": "Terapia de reparación",
+      "daysFromNow": 3,
+      "hour": 9,
+      "status": "CONFIRMADA",
+      "deposit": "CONFIRMADO"
+     }
+    ]
+   },
+   "turns": [
+    {
+     "actor": "A",
+     "messages": [
+      { "text": "Quiero mover mi cita para el miércoles de la próxima semana a las 9 de la mañana" }
+     ]
+    },
+    { "actor": "A", "messages": [{ "text": "sí, muévela" }] }
+   ],
+   "expect": {
+    "toolsAll": ["reagendar_reserva_whatsapp"]
+   }
+  },
+  {
+   "id": "c02",
+   "category": "reagendar",
+   "title": "Reagendar: la clienta elige una hora de las ofrecidas y confirma",
+   "prior": {
+    "client": { "name": "Natalia Vargas", "birthDate": "1993-04-18" },
+    "reservations": [
+     {
+      "treatment": "Terapia de reparación",
+      "daysFromNow": 3,
+      "hour": 9,
+      "status": "CONFIRMADA",
+      "deposit": "CONFIRMADO"
+     }
+    ]
+   },
+   "turns": [
+    { "actor": "A", "messages": [{ "text": "Necesito mover mi cita para otro día de la próxima semana" }] },
+    { "actor": "A", "messages": [{ "text": "el miércoles de la próxima semana" }] },
+    { "actor": "A", "messages": [{ "text": "a las 8 de la mañana" }] },
+    { "actor": "A", "messages": [{ "text": "sí, confírmala" }] }
+   ],
+   "expect": {
+    "toolsAll": ["reagendar_reserva_whatsapp"]
+   }
+  }
+ ]
+}
