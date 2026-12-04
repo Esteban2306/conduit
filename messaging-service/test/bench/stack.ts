@@ -253,6 +253,7 @@ export async function startStack(
   );
   log(`Leonice de pruebas en :${BENCH.leonicePort}`);
   await conduit.refreshToolNames();
+  await conduit.publishClaimRules();
   const hookDeadline = Date.now() + 60_000;
   for (;;) {
     const { rows } = await conduit.db.query<{ n: string }>(

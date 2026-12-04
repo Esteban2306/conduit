@@ -93,6 +93,9 @@ import {
   personalChatNote,
   personalChatPatch,
 } from './chat-situation';
+import { ClaimGuardService } from 'src/bot/claims/ClaimGuard.service';
+import { buildClaimRetryInstruction } from 'src/bot/claims/claim-evaluator';
+import { CLAIM_FALLBACK_TEXT } from 'src/bot/claims/claim-types';
 import {
   AFFIRMED_SLOT_NOTE,
   blockedToolsForTurn,
@@ -153,6 +156,7 @@ export class TurnProcessor {
     private readonly imagePrefetch: ImagePrefetchService<ImageBundle>,
     @Inject(RETAINED_IMAGES)
     private readonly retainedImages: RetainedImages<WAMessage>,
+    private readonly claimGuard: ClaimGuardService,
   ) {}
 
   /** El router lo llama al terminar el turno. */
@@ -1131,6 +1135,7 @@ export class TurnProcessor {
       turnId: r.turnId,
       loadTools: () => Promise.resolve(r.allTools),
       retry: (instruction) => r.generate({ appendInstruction: instruction }),
+      allowClaimRetry: !r.consistencyRetried && !r.runner.budget.expired(),
     });
     if (
       JSON.stringify(r.runner.streaks) !==
@@ -1305,6 +1310,36 @@ export class TurnProcessor {
       }
       reply = rewritten ?? scrubInternals(reply, toolNames);
       if (isBlank(reply)) reply = UNCONFIRMED_ACTION_TEXT;
+    }
+
+    // Última puerta: los reintentos de arriba regeneran texto sin pasar por
+    // guardReply; si ese texto nuevo afirma algo sin respaldo, se reemplaza.
+    if (!guarded.replaced && reply !== guarded.content) {
+      const gate = await this.claimGuard.check({
+        botConfigId: (botConfig as { id: string }).id,
+        conversationId,
+        text: reply,
+        recorded: r.runner.recorded,
+      });
+      if (!gate.ok) {
+        this.replyMetrics.increment('claimReplaced');
+        if (gate.violation.remedy.onExhausted === 'HANDOFF') {
+          const handedOff = await this.handoffService.perform({
+            tenantId: r.turn.tenantId,
+            botConfigId: r.turn.botConfig.id,
+            conversationId,
+            connectionId: r.turn.connectionId,
+            phoneNumber,
+            turnId: r.turnId,
+            reason: `Afirmación sin respaldo (${gate.violation.ruleKey})`,
+            context: r.aiData.context,
+            loadTools: () => Promise.resolve(r.allTools),
+          });
+          reply = handedOff.text;
+        } else {
+          reply = gate.violation.remedy.fallbackText ?? CLAIM_FALLBACK_TEXT;
+        }
+      }
     }
 
     reply = stripTeamMarker(reply);
@@ -1681,6 +1716,8 @@ export class TurnProcessor {
     retry: (
       instruction: string,
     ) => ReturnType<AiOrchestrator['generateResponse']>;
+    /** Falso en la segunda vuelta o si el turno ya gastó su reintento: el seguro solo reemplaza. */
+    allowClaimRetry?: boolean;
   }): Promise<{ content: string; replaced: boolean }> {
     const { turn, recorded, modelHandoff } = input;
     const pending = unresolvedFailures(recorded);
@@ -1748,7 +1785,10 @@ export class TurnProcessor {
           `ATENCIÓN: ${writeFailure.tool} falló (${code ?? 'error'}: ${message ?? 'sin detalle'}) y NO se hizo. No digas que quedó hecho: explícaselo a la clienta en una frase simple${nextStep ? ` y sigue este paso: ${nextStep}` : ' y ofrece una alternativa'}.`,
         );
         if (!claimsCompleted(second.content) && !isBlank(second.content)) {
-          return { content: second.content, replaced: false };
+          return this.claimStep(
+            { ...input, content: second.content, allowClaimRetry: false },
+            handoff,
+          );
         }
       } catch (error) {
         this.logger.error(
@@ -1757,6 +1797,69 @@ export class TurnProcessor {
       }
       return {
         content: `No pude completarlo: ${message ?? 'el sistema no lo permitió'}`,
+        replaced: true,
+      };
+    }
+
+    return this.claimStep(input, handoff);
+  }
+
+  /**
+   * Seguro "afirmación con evidencia": si el texto afirma algo que ninguna
+   * acción respalda, pide otra respuesta (una vez) y, si sigue igual, aplica
+   * el remedio de la regla. Un solo camino para todas las salidas de guardReply.
+   */
+  private async claimStep(
+    input: Parameters<TurnProcessor['guardReply']>[0],
+    handoff: (
+      reason: string,
+      keepReply?: boolean,
+    ) => Promise<{ content: string; replaced: boolean }>,
+  ): Promise<{ content: string; replaced: boolean }> {
+    const { turn, recorded } = input;
+    const claim = await this.claimGuard.check({
+      botConfigId: turn.botConfig.id,
+      conversationId: turn.conversationId,
+      text: input.content,
+      recorded,
+    });
+    for (const shadow of claim.shadow) {
+      this.replyMetrics.increment('claimShadow');
+      this.logger.warn(
+        `[SHADOW] ${shadow.ruleKey}: afirmación sin respaldo en ${maskPhone(turn.phoneNumber)}.`,
+      );
+    }
+    if (!claim.ok) {
+      const { violation } = claim;
+      this.replyMetrics.increment('claimUnbacked');
+      this.logger.warn(
+        `Regla ${violation.ruleKey}: afirmación sin respaldo en ${maskPhone(turn.phoneNumber)}.`,
+      );
+      if (input.allowClaimRetry !== false) {
+        try {
+          this.replyMetrics.increment('claimRetried');
+          const second = await input.retry(
+            buildClaimRetryInstruction(violation),
+          );
+          if (!isBlank(second.content)) {
+            return this.guardReply({
+              ...input,
+              content: second.content,
+              allowClaimRetry: false,
+            });
+          }
+        } catch (error) {
+          this.logger.error(
+            `Fallo el reintento por afirmación sin respaldo: ${maskError(error)}`,
+          );
+        }
+      }
+      this.replyMetrics.increment('claimReplaced');
+      if (violation.remedy.onExhausted === 'HANDOFF') {
+        return handoff(`Afirmación sin respaldo (${violation.ruleKey})`);
+      }
+      return {
+        content: violation.remedy.fallbackText ?? CLAIM_FALLBACK_TEXT,
         replaced: true,
       };
     }

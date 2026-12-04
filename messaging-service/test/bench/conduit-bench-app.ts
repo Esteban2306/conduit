@@ -22,6 +22,7 @@ export interface ConduitBench {
   integrationId: string;
   integrationSecret: string;
   refreshToolNames: () => Promise<void>;
+  publishClaimRules: () => Promise<void>;
   sourceLimits: {
     dailyTokenLimit: number | null;
     minuteRequestLimit: number | null;
@@ -161,6 +162,8 @@ export async function startConduit(
   const { SecretEncryptionService } =
     await import('src/shared/security/secret-encryption.service');
   const { ApiKeyService } = await import('src/auth/api/ApiKeyService');
+  const { ClaimRuleRepository } =
+    await import('src/bot/claims/ClaimRuleRepository.service');
   const { ExternalIntegrationService } =
     await import('src/external/integrations/ExternalIntegration.service');
   const sourceEncryption = new SecretEncryptionService({
@@ -320,6 +323,35 @@ export async function startConduit(
 
   await app.listen(BENCH.conduitPort, '127.0.0.1');
 
+  /** Publica las reglas del negocio por el repositorio real (valida contra las herramientas ya registradas). */
+  const publishClaimRules = async (): Promise<void> => {
+    const claimRulesFile = process.env.BENCH_CLAIM_RULES_FILE;
+    if (claimRulesFile) {
+      const { rules } = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, claimRulesFile), 'utf8'),
+      ) as {
+        rules: Record<
+          string,
+          Parameters<InstanceType<typeof ClaimRuleRepository>['upsert']>[3]
+        >;
+      };
+      for (const [key, input] of Object.entries(rules)) {
+        try {
+          await app
+            .get(ClaimRuleRepository)
+            .upsert(BENCH.sourceBotId, tenant.id, key, input);
+        } catch (error) {
+          const detail = (
+            error as { getResponse?: () => unknown }
+          ).getResponse?.();
+          throw new Error(
+            `BENCH_CLAIM_RULES_FILE: la regla "${key}" no se pudo publicar: ${JSON.stringify(detail ?? String(error))}`,
+          );
+        }
+      }
+    }
+  };
+
   return {
     app,
     tenantId: tenant.id,
@@ -332,6 +364,7 @@ export async function startConduit(
     whatsappPlugin,
     integrationId: integration.id,
     integrationSecret: integration.secret,
+    publishClaimRules,
     refreshToolNames: async () => {
       const { rows } = await db.query<{ id: string; name: string }>(
         'SELECT id, name FROM "ToolDefinition"',

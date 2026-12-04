@@ -50,6 +50,10 @@ import { IntentHandler } from './intent/IntentHandler';
 import { IntentResolver } from './intent/IntentResolver';
 import { IntentMetricsService } from './intent/intent-metrics.service';
 import { IntentController } from './intent/Intent.controller';
+import { ClaimRuleController } from './claims/Claim.controller';
+import { ClaimRuleRepository } from './claims/ClaimRuleRepository.service';
+import { ClaimGuardService } from './claims/ClaimGuard.service';
+import { EvidenceSource } from './claims/EvidenceSource.service';
 import { AiOutageDigestService } from './tools/AiOutageDigest.service';
 import { BotEscalationService } from './tools/BotEscalation.service';
 import { SecurityModule } from 'src/shared/security/security.module';
@@ -78,6 +82,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
     ConversationAdminController,
     MutedContactsController,
     IntentController,
+    ClaimRuleController,
     SystemPauseController,
     SpecialistController,
     SpecialistModelController,
@@ -129,6 +134,9 @@ import { SystemPauseService } from './pause/SystemPause.service';
     AiOutageDigestService,
     IntentResolver,
     IntentRepository,
+    ClaimRuleRepository,
+    EvidenceSource,
+    ClaimGuardService,
     HardRulesService,
     HandoffService,
     IntentAiClassifier,

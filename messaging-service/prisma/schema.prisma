@@ -358,6 +358,7 @@ model BotConfig {
   toolDefinitions ToolDefinition[]
   escalationContacts BotEscalationContact[]
   intents BotIntent[]
+  claimRules BotClaimRule[]
   specialistBindings BotSpecialistBinding[]
   mutedContacts MutedContact[]
 
@@ -837,6 +838,31 @@ enum IntentHandlerKind {
   TOOL_DIRECT
   HANDOFF
   LLM_SLIM
+}
+
+/// Seguro "afirmación con evidencia": si la respuesta afirma algo (claimPatterns)
+/// y no hay una acción que lo respalde (evidence), Conduit pide otra respuesta o
+/// la reemplaza. Datos del negocio: Conduit no conoce sus herramientas.
+model BotClaimRule {
+  id              String     @id @default(uuid())
+  botConfigId     String
+  key             String
+  description     String     @default("")
+  mode            IntentMode @default(SHADOW)
+  priority        Int        @default(100)
+  claimPatterns   Json       @default("[]")
+  denyPatterns    Json       @default("[]")
+  ignoreQuestions Boolean    @default(true)
+  evidence        Json       @default("[]")
+  remedy          Json       @default("{\"onExhausted\":\"REPLACE\"}")
+  notes           String?    @db.Text
+  version         Int        @default(1)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  botConfig BotConfig @relation(fields: [botConfigId], references: [id], onDelete: Cascade)
+
+  @@unique([botConfigId, key])
 }
 
 model BotIntent {

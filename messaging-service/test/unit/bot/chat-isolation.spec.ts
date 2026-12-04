@@ -381,6 +381,9 @@ function world(
   const metrics = new ReplyMetricsService();
   let promptMaxTokens = 400;
   let aiModels: Array<{ id: string }> = [{ id: 'm1' }];
+  type ClaimCheck = (input: unknown) => Promise<unknown>;
+  let claimCheck: ClaimCheck = () => Promise.resolve({ ok: true, shadow: [] });
+  const claimChecks: unknown[] = [];
   let notifyResult = true;
   let systemPaused = false;
   const mutedAddresses = new Set<string>();
@@ -713,6 +716,12 @@ function world(
   const systemPauseDep = { isPaused: later(() => systemPaused) } as never;
   const audioTranscriptionDep = { transcribe: audioTranscribe } as never;
   const mutedContactsDep = { isMuted } as never;
+  const claimGuardDep = {
+    check: (input: unknown) => {
+      claimChecks.push(input);
+      return claimCheck(input);
+    },
+  } as never;
   const retained = new RetainedImages<never>();
   const processor = new TurnProcessor(
     channel,
@@ -731,6 +740,7 @@ function world(
     handoffDep,
     prefetch,
     retained as never,
+    claimGuardDep,
   );
   const router = new BotRouter(
     channel,
@@ -962,6 +972,10 @@ function world(
     },
     setDownloadFails: (value: boolean) => {
       downloadFails = value;
+    },
+    claimChecks,
+    setClaimCheck: (fn: ClaimCheck) => {
+      claimCheck = fn;
     },
     setAiModels: (value: Array<{ id: string }>) => {
       aiModels = value;
@@ -5617,6 +5631,209 @@ describe('Etapas de answerPending: caracterización de las ramas de error', () =
       expect(w.metrics.snapshot().successClaimBlocked).toBe(1);
       expect(w.sends).toEqual([]);
       expect(w.metrics.snapshot().silenced).toBe(1);
+    });
+  });
+
+  describe('seguro "afirmación con evidencia" (ClaimGuard)', () => {
+    const AFIRMA = 'Tu cita quedó agendada para el jueves.';
+    const violation = (
+      onExhausted: 'REPLACE' | 'HANDOFF',
+      fallbackText?: string,
+    ) => ({
+      ok: false,
+      shadow: [],
+      violation: {
+        ruleKey: 'booking.created_claim',
+        mode: 'ACTIVE',
+        sentence: AFIRMA,
+        expected: ['crear_reserva_whatsapp'],
+        remedy: { onExhausted, fallbackText },
+      },
+    });
+    const claimsOnlyWhenAffirms =
+      (onExhausted: 'REPLACE' | 'HANDOFF', fallbackText?: string) =>
+      (input: unknown) =>
+        Promise.resolve(
+          (input as { text: string }).text.includes('quedó agendada')
+            ? violation(onExhausted, fallbackText)
+            : { ok: true, shadow: [] },
+        );
+
+    it('afirma sin respaldo: pide otra respuesta y envía la corregida', async () => {
+      const w = world(new Store(), (_m, call) =>
+        call === 1
+          ? { content: AFIRMA, toolCallsExecuted: [] }
+          : {
+              content: 'Dime el día y la hora exactos y la dejo hecha.',
+              toolCallsExecuted: [],
+            },
+      );
+      w.setClaimCheck(claimsOnlyWhenAffirms('REPLACE'));
+      await turno(w, 'sí, confírmala');
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends.map((x) => x.content)).toEqual([
+        'Dime el día y la hora exactos y la dejo hecha.',
+      ]);
+      const m = w.metrics.snapshot();
+      expect([m.claimUnbacked, m.claimRetried, m.claimReplaced]).toEqual([
+        1, 1, 0,
+      ]);
+    });
+
+    it('si el reintento sigue afirmando, se envía el texto de la regla (REPLACE) y no la afirmación', async () => {
+      const w = world(new Store(), () => ({
+        content: AFIRMA,
+        toolCallsExecuted: [],
+      }));
+      w.setClaimCheck(
+        claimsOnlyWhenAffirms(
+          'REPLACE',
+          'Aún no la dejé registrada, ¿me confirmas los datos?',
+        ),
+      );
+      await turno(w, 'sí, confírmala');
+      expect(w.aiCalls).toHaveLength(2);
+      expect(w.sends.map((x) => x.content)).toEqual([
+        'Aún no la dejé registrada, ¿me confirmas los datos?',
+      ]);
+      expect(w.metrics.snapshot().claimReplaced).toBe(1);
+    });
+
+    it('sin texto propio usa el mensaje genérico de Conduit', async () => {
+      const w = world(new Store(), () => ({
+        content: AFIRMA,
+        toolCallsExecuted: [],
+      }));
+      w.setClaimCheck(claimsOnlyWhenAffirms('REPLACE'));
+      await turno(w, 'sí, confírmala');
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).not.toContain('quedó agendada');
+    });
+
+    it('onExhausted HANDOFF hace el traspaso real en vez de enviar la afirmación', async () => {
+      const w = world(new Store(), () => ({
+        content: AFIRMA,
+        toolCallsExecuted: [],
+      }));
+      w.setClaimCheck(claimsOnlyWhenAffirms('HANDOFF'));
+      await turno(w, 'sí, confírmala');
+      expect(w.handoffPerform).toHaveBeenCalledTimes(1);
+      expect(w.sends.map((x) => x.content)).not.toContain(AFIRMA);
+    });
+
+    it('una regla en SHADOW solo cuenta: el texto sale intacto y sin reintento', async () => {
+      const w = world(new Store(), () => ({
+        content: AFIRMA,
+        toolCallsExecuted: [],
+      }));
+      w.setClaimCheck(() =>
+        Promise.resolve({
+          ok: true,
+          shadow: [
+            {
+              ruleKey: 'k',
+              mode: 'SHADOW',
+              sentence: AFIRMA,
+              expected: [],
+              remedy: { onExhausted: 'REPLACE' },
+            },
+          ],
+        }),
+      );
+      await turno(w, 'sí, confírmala');
+      expect(w.aiCalls).toHaveLength(1);
+      expect(w.sends.map((x) => x.content)).toEqual([AFIRMA]);
+      expect(w.metrics.snapshot().claimShadow).toBe(1);
+    });
+
+    describe('última puerta (texto regenerado fuera de guardReply)', () => {
+      const REPETIDA = 'Misma respuesta de siempre, con todo el detalle.';
+      const conHistorial = () => {
+        const store = new Store();
+        store.historyValue = [{ role: 'assistant', content: REPETIDA }];
+        return store;
+      };
+
+      it('un reintento por duplicado que afirma sin respaldo se reemplaza por el texto de la regla', async () => {
+        const w = world(conHistorial(), (_m, call) =>
+          call === 1 ? REPETIDA : AFIRMA,
+        );
+        w.setClaimCheck(
+          claimsOnlyWhenAffirms('REPLACE', 'Aún no la registré.'),
+        );
+        await turno(w, 'otra vez');
+        expect(w.sends.map((x) => x.content)).toEqual(['Aún no la registré.']);
+      });
+
+      it('con onExhausted HANDOFF también hace el traspaso real', async () => {
+        const w = world(conHistorial(), (_m, call) =>
+          call === 1 ? REPETIDA : AFIRMA,
+        );
+        w.setClaimCheck(claimsOnlyWhenAffirms('HANDOFF'));
+        await turno(w, 'otra vez');
+        expect(w.handoffPerform).toHaveBeenCalledTimes(1);
+        expect(w.sends.map((x) => x.content)).not.toContain(AFIRMA);
+      });
+    });
+
+    it('el texto del reintento por éxito falso también pasa por el seguro', async () => {
+      let call = 0;
+      const w = world(new Store(), () => {
+        call += 1;
+        return call === 1
+          ? {
+              content: 'Listo, tu cita quedó agendada.',
+              toolCallsExecuted: [
+                { name: 'crear_reserva_whatsapp', arguments: {}, ok: false },
+              ],
+            }
+          : {
+              content: 'Ese horario no está libre, pero ya la dejé lista.',
+              toolCallsExecuted: [],
+            };
+      });
+      w.setTools(['crear_reserva_whatsapp']);
+      w.setToolResults({
+        crear_reserva_whatsapp: {
+          status: 'BUSINESS_ERROR',
+          httpStatus: 409,
+          body: {
+            statusCode: 409,
+            code: 'PLACEMENT_NO_SLOT_THAT_DAY',
+            message: 'No hay horario disponible ese día.',
+            nextStep: 'OFFER_OTHER_SLOT',
+          },
+        },
+      });
+      w.setToolScript(async (exec, n) => {
+        if (n === 1)
+          await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+      });
+      w.setClaimCheck((input) =>
+        Promise.resolve(
+          (input as { text: string }).text.includes('dejé lista')
+            ? violation('REPLACE', 'Aún no la registré.')
+            : { ok: true, shadow: [] },
+        ),
+      );
+      w.inbound(A, 'sí, confírmala');
+      await settle(DELAY_MS + 2_000);
+      expect(w.sends.map((x) => x.content)).toEqual(['Aún no la registré.']);
+    });
+
+    it('el seguro recibe el bot, la conversación, el texto y lo grabado del turno', async () => {
+      const w = world(new Store(), () => ({
+        content: 'Hola, ¿en qué te ayudo?',
+        toolCallsExecuted: [],
+      }));
+      await turno(w, 'hola');
+      const input = w.claimChecks.at(-1) as Record<string, unknown>;
+      expect(Object.keys(input).sort()).toEqual([
+        'botConfigId',
+        'conversationId',
+        'recorded',
+        'text',
+      ]);
     });
   });
 
