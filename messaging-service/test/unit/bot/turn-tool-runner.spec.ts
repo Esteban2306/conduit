@@ -255,6 +255,29 @@ describe('TurnToolRunner: confirmación de efectos', () => {
     expect(runner.confirmations).toHaveLength(1);
   });
 
+  it('sin invocationId: mismos parámetros son el mismo efecto aunque el texto cambie; otros parámetros, otro efecto', async () => {
+    const { runner, toolExecutor } = build({
+      tools: [effectTool('ACTIVE')],
+    });
+    const reply = (text: string) =>
+      ({
+        status: 'SUCCESS',
+        httpStatus: 200,
+        responseBody: { confirmation: text },
+        errorDetail: null,
+        invocationId: null,
+      }) as never;
+    toolExecutor.execute.mockResolvedValueOnce(reply('Cita a las 4:00:01.'));
+    await runner.execute({ name: 'reservar', arguments: { hora: '16:00' } });
+    toolExecutor.execute.mockResolvedValueOnce(reply('Cita a las 4:00:02.'));
+    await runner.execute({ name: 'reservar', arguments: { hora: '16:00' } });
+    expect(runner.confirmations).toHaveLength(1);
+
+    toolExecutor.execute.mockResolvedValueOnce(reply('Cita a las 5:00.'));
+    await runner.execute({ name: 'reservar', arguments: { hora: '17:00' } });
+    expect(runner.confirmations).toHaveLength(2);
+  });
+
   it('dos reservas distintas en un turno dan dos confirmaciones, con tope de 3', async () => {
     const { runner, toolExecutor } = build({
       tools: [effectTool('ACTIVE')],

@@ -605,6 +605,9 @@ export class IntentHandler {
       }
     }
 
+    // Esta ruta no usa `effectMode`: la respuesta sale de la plantilla del
+    // negocio sobre el cuerpo (sin modelo de por medio), así que el servidor
+    // ya es quien redacta lo que ve la clienta.
     const outcome = await this.toolExecutor.execute({
       toolDefinitionId: resolved.definitionId,
       conversationId: turn.conversationId,

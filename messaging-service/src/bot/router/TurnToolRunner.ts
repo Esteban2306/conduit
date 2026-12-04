@@ -16,6 +16,7 @@ import {
   asksToAwaitTeam,
 } from './team-reply';
 import { TurnBudget } from 'src/bot/ai/turn-budget';
+import { canonicalJson } from 'src/bot/tools/json-path.util';
 import { limitToolData } from 'src/bot/tools/tool-result-limit';
 import {
   EFFECT_MODEL_NOTE,
@@ -40,6 +41,8 @@ import {
 export interface EffectConfirmation {
   tool: string;
   invocationId: string | null;
+  /** Parámetros canónicos: misma herramienta y mismos parámetros son el mismo efecto. */
+  argsKey: string;
   text: string;
   mode: 'SHADOW' | 'ACTIVE';
 }
@@ -232,7 +235,12 @@ export class TurnToolRunner {
         aiData,
       );
     }
-    const modelBody = this.captureConfirmation(req.name, resolved, outcome);
+    const modelBody = this.captureConfirmation(
+      req.name,
+      req.arguments,
+      resolved,
+      outcome,
+    );
     const limited = limitToolData(modelBody);
     this.toolTraces.push({
       name: req.name,
@@ -317,6 +325,7 @@ export class TurnToolRunner {
    */
   private captureConfirmation(
     tool: string,
+    args: Record<string, unknown>,
     resolved: ResolvedTool,
     outcome: {
       status: string;
@@ -343,10 +352,11 @@ export class TurnToolRunner {
       );
       return outcome.responseBody;
     }
+    const argsKey = canonicalJson(args);
     const duplicate = this.confirmations.some((c) =>
       outcome.invocationId
         ? c.invocationId === outcome.invocationId
-        : c.tool === tool && c.text === extracted.text,
+        : c.tool === tool && c.argsKey === argsKey,
     );
     if (!duplicate && this.confirmations.length >= MAX_CONFIRMATIONS_PER_TURN) {
       // Pasado el tope no se oculta nada: el modelo sigue confirmando ese efecto.
@@ -357,6 +367,7 @@ export class TurnToolRunner {
       this.confirmations.push({
         tool,
         invocationId: outcome.invocationId,
+        argsKey,
         text: extracted.text,
         mode: effectMode,
       });

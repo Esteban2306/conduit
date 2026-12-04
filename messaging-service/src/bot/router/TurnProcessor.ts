@@ -1132,7 +1132,15 @@ export class TurnProcessor {
     const { turn } = r;
     const { scheduleRetry } = r;
 
-    if (this.channel.isChatActive(sessionKey, OWNER_ACTIVE_DISCARD_MS)) {
+    const effects = r.runner.confirmations.filter((c) => c.mode === 'ACTIVE');
+    const ownerBusy = this.channel.isChatActive(
+      sessionKey,
+      OWNER_ACTIVE_DISCARD_MS,
+    );
+    // Un efecto ya ocurrido no se descarta ni se reintenta (el reintento podría
+    // repetirlo y la confirmación del negocio se perdería): sale solo esa
+    // confirmación, sin el texto del modelo.
+    if (ownerBusy && effects.length === 0) {
       this.logger.log(
         `Dueño activo mientras la IA procesaba. Respuesta descartada; se reintenta después.`,
       );
@@ -1140,17 +1148,20 @@ export class TurnProcessor {
       return;
     }
 
-    const guarded = await this.guardReply({
-      turn,
-      content: r.aiResult.content,
-      recorded: r.runner.recorded,
-      modelHandoff: r.runner.modelHandoff,
-      context: r.aiData.context,
-      turnId: r.turnId,
-      loadTools: () => Promise.resolve(r.allTools),
-      retry: (instruction) => r.generate({ appendInstruction: instruction }),
-      allowClaimRetry: !r.consistencyRetried && !r.runner.budget.expired(),
-    });
+    const guarded: GuardedReply = ownerBusy
+      ? { content: '', replaced: false }
+      : await this.guardReply({
+          turn,
+          content: r.aiResult.content,
+          recorded: r.runner.recorded,
+          modelHandoff: r.runner.modelHandoff,
+          context: r.aiData.context,
+          turnId: r.turnId,
+          loadTools: () => Promise.resolve(r.allTools),
+          retry: (instruction) =>
+            r.generate({ appendInstruction: instruction }),
+          allowClaimRetry: !r.consistencyRetried && !r.runner.budget.expired(),
+        });
     if (
       JSON.stringify(r.runner.streaks) !==
       JSON.stringify(r.aiData.context[FAILURE_STREAKS_KEY] ?? {})
@@ -1164,7 +1175,6 @@ export class TurnProcessor {
       .filter((h) => h.role === 'assistant')
       .at(-1);
 
-    const effects = r.runner.confirmations.filter((c) => c.mode === 'ACTIVE');
     const modelContent = isNoReply(guarded.content) ? '' : guarded.content;
     if (isNoReply(guarded.content) && effects.length === 0) {
       this.replyMetrics.increment('silenced');
@@ -1384,7 +1394,7 @@ export class TurnProcessor {
       !r.teamResume &&
       !r.greetedEarlier &&
       !r.runner.modelHandoff &&
-      !guarded.replaced
+      (!guarded.replaced || effects.length > 0)
     ) {
       reply = withIntroduction(
         reply,
@@ -1404,7 +1414,7 @@ export class TurnProcessor {
             { key: 'first_contact', text: r.runner.firstContactNotice },
           ]
         : r.notices;
-    if (!guarded.replaced && deliverable.length > 0) {
+    if ((!guarded.replaced || effects.length > 0) && deliverable.length > 0) {
       reply = withNotices(
         reply,
         deliverable.map((notice) => notice.text),

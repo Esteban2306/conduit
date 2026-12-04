@@ -6009,6 +6009,64 @@ describe('Confirmación de efectos redactada por el servidor', () => {
     expect(w.sends[1].content).toContain(CONFIRMATION);
   });
 
+  it('dueño activo con un efecto ya hecho: no se descarta, sale solo la confirmación', async () => {
+    const w = booked(() => ({
+      content: 'Para terminar, envíame el comprobante.',
+      toolCallsExecuted: wrote,
+    }));
+    jest.spyOn(w.tracker, 'isChatActive').mockReturnValue(true);
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+  });
+
+  it('dueño activo sin efectos: se descarta como siempre', async () => {
+    const w = booked(
+      () => ({ content: 'Hola', toolCallsExecuted: wrote }),
+      null,
+    );
+    jest.spyOn(w.tracker, 'isChatActive').mockReturnValue(true);
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends).toHaveLength(0);
+  });
+
+  it('con un efecto, los avisos pendientes se entregan aunque el texto se haya reemplazado', async () => {
+    const NOTICE = 'Recuerda que escribimos de lunes a sábado 🌿';
+    const w = booked(() => ({
+      content: 'Listo, tu cuenta quedó configurada.',
+      toolCallsExecuted: wrote,
+    }));
+    w.setClaimCheck(() =>
+      Promise.resolve({
+        ok: false,
+        shadow: [],
+        violation: {
+          ruleKey: 'otra.regla',
+          mode: 'ACTIVE',
+          sentence: 'x',
+          expected: ['otra_tool'],
+          remedy: { onExhausted: 'REPLACE', fallbackText: 'FALLBACK' },
+        },
+      }),
+    );
+    w.intentHandle.mockImplementationOnce(() =>
+      Promise.resolve({
+        handled: false,
+        notices: [{ key: 'horario', text: NOTICE }],
+      } as never),
+    );
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    const all = w.sends.map((s) => s.content).join('\n\n');
+    expect(all).toContain(CONFIRMATION);
+    expect(all).toContain(NOTICE);
+    expect(all).not.toContain('FALLBACK');
+  });
+
   it('SHADOW: no cambia lo que se envía', async () => {
     const w = booked(
       () => ({

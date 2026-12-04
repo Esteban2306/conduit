@@ -501,3 +501,59 @@ describe('onTechnicalFailure: configuración', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('herramientas de efecto: coherencia', () => {
+  const effect = {
+    name: 'crear_reserva',
+    description: 'Crea la reserva',
+    parametersSchema: { type: 'object', properties: {} },
+    endpointUrl: 'https://backend.test/reservas',
+    httpMethod: 'POST',
+    effectMode: 'ACTIVE' as const,
+    confirmationPath: 'customerConfirmation',
+  };
+
+  it('acepta una herramienta de efecto válida', async () => {
+    const w = build();
+    await expect(
+      w.service.create('bot', 'tenant', effect as never),
+    ).resolves.toBeDefined();
+  });
+
+  it('con imagen adjunta no puede ser de efecto', async () => {
+    const w = build();
+    await expect(
+      w.service.create('bot', 'tenant', {
+        ...effect,
+        requiresImageAttachment: true,
+      } as never),
+    ).rejects.toThrow(/imagen adjunta/);
+  });
+
+  it('con verificación no puede ser de efecto', async () => {
+    const w = build();
+    await expect(
+      w.service.create('bot', 'tenant', {
+        ...effect,
+        verificationCapability: 'image-analysis',
+        acceptedVerdicts: ['VALID'],
+      } as never),
+    ).rejects.toThrow();
+  });
+
+  it('exige confirmationPath y rechaza solo lectura', async () => {
+    const w = build();
+    await expect(
+      w.service.create('bot', 'tenant', {
+        ...effect,
+        confirmationPath: undefined,
+      } as never),
+    ).rejects.toThrow(/confirmationPath/);
+    await expect(
+      w.service.create('bot', 'tenant', {
+        ...effect,
+        httpMethod: 'GET',
+      } as never),
+    ).rejects.toThrow(/solo lectura/);
+  });
+});

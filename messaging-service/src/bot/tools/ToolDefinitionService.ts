@@ -81,6 +81,8 @@ export class ToolDefinitionService {
       effectMode: dto.effectMode ?? 'OFF',
       confirmationPath: dto.confirmationPath ?? null,
       httpMethod: dto.httpMethod ?? 'POST',
+      requiresImageAttachment: dto.requiresImageAttachment ?? false,
+      verificationCapability: dto.verificationCapability ?? null,
     });
 
     return this.prisma.toolDefinition.create({
@@ -166,6 +168,9 @@ export class ToolDefinitionService {
           ? dto.confirmationPath
           : existing.confirmationPath,
       httpMethod: dto.httpMethod ?? existing.httpMethod,
+      requiresImageAttachment:
+        dto.requiresImageAttachment ?? existing.requiresImageAttachment,
+      verificationCapability: capability,
     });
 
     const {
@@ -298,6 +303,8 @@ export class ToolDefinitionService {
     effectMode: string;
     confirmationPath: string | null;
     httpMethod: string;
+    requiresImageAttachment?: boolean;
+    verificationCapability?: string | null;
   }): void {
     if (!state.effectMode || state.effectMode === 'OFF') return;
     if (!state.confirmationPath) {
@@ -308,6 +315,11 @@ export class ToolDefinitionService {
     if (['GET', 'HEAD'].includes(state.httpMethod.toUpperCase())) {
       throw new BadRequestException(
         'Una herramienta de solo lectura no puede ser de efecto.',
+      );
+    }
+    if (state.requiresImageAttachment || state.verificationCapability) {
+      throw new BadRequestException(
+        'Una herramienta con imagen adjunta o verificación no puede ser de efecto.',
       );
     }
     try {
