@@ -29,6 +29,7 @@ export type ReplyCounter =
   | 'effectConfirmed'
   | 'effectConfirmationShadow'
   | 'effectConfirmationMissing'
+  | 'toolLoopExhausted'
   | 'audioTranscribed'
   | 'audioTooLong'
   | 'audioUntranscribed';
@@ -65,6 +66,7 @@ export class ReplyMetricsService {
     effectConfirmed: 0,
     effectConfirmationShadow: 0,
     effectConfirmationMissing: 0,
+    toolLoopExhausted: 0,
     audioTranscribed: 0,
     audioTooLong: 0,
     audioUntranscribed: 0,

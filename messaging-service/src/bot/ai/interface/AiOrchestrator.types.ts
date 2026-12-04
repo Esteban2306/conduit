@@ -46,6 +46,10 @@ export interface OrchestratorResult {
   providerUsed: string;
   latencyMs: number;
   llmCalls?: number;
+  /** Ver GenerateTextResult.toolLoopExhausted. */
+  toolLoopExhausted?: boolean;
+  /** El contenido es el texto neutro de respaldo del cierre del bucle (no lo escribió el modelo). */
+  toolLoopFallback?: boolean;
   modelConfigId: string;
   toolCallsExecuted?: Array<{
     name: string;

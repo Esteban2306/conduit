@@ -1379,8 +1379,17 @@ export class TurnProcessor {
     // La confirmación de un hecho real la entrega el servidor siempre, aunque
     // la respuesta del modelo se haya reemplazado: «todavía no alcancé a dejarlo
     // hecho» contradiría el hecho, así que ese texto se descarta.
+    const loopFallback = r.aiResult.toolLoopFallback === true;
+    if (r.aiResult.toolLoopExhausted) {
+      this.replyMetrics.increment('toolLoopExhausted');
+    }
     if (effects.length > 0) {
-      reply = composeWithEffects(claimFallback ? '' : reply, effects);
+      // Igual que con el texto de seguro: el respaldo neutro del bucle
+      // («no alcancé a completar») contradiría un efecto ya hecho.
+      reply = composeWithEffects(
+        claimFallback || loopFallback ? '' : reply,
+        effects,
+      );
       this.replyMetrics.increment('effectConfirmed');
     }
     if (r.runner.confirmations.some((c) => c.mode === 'SHADOW')) {
@@ -1469,6 +1478,7 @@ export class TurnProcessor {
           ...(effects.length > 0
             ? [`confirmacion-servidor:${effects.length}`]
             : []),
+          ...(r.aiResult.toolLoopExhausted ? ['bucle-agotado'] : []),
           ...(r.runner.modelHandoff ? ['traspaso'] : []),
           ...(r.aiResult.stopReason === 'max_tokens' ? ['cortada'] : []),
           ...(r.runner.toolTraces.some((t) => t.truncated)

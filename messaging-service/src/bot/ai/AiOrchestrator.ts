@@ -289,6 +289,8 @@ export class AiOrchestrator {
             providerUsed: result.provider,
             latencyMs: result.latencyMs,
             llmCalls: result.llmCalls,
+            toolLoopExhausted: result.toolLoopExhausted,
+            toolLoopFallback: result.toolLoopFallback,
             modelConfigId: config.id,
             toolCallsExecuted: result.toolCallsExecuted,
           };

@@ -9,6 +9,12 @@ import {
   TokenUsage,
 } from 'src/bot/ai/interface/AiProvider';
 import { AI_CALL_TIMEOUT_MS } from 'src/bot/ai/turn-budget';
+import {
+  FINAL_ROUND_NOTE,
+  FALLBACK_FIELDS,
+  closeFinalRound,
+  isFinalToolRound,
+} from 'src/bot/ai/providers/tool-loop';
 
 const SHORT_CACHE: Anthropic.CacheControlEphemeral = { type: 'ephemeral' };
 
@@ -39,6 +45,20 @@ export function withTailCache(
     ...tail,
     cache_control: SHORT_CACHE,
   } as Anthropic.ContentBlockParam;
+  return [...messages.slice(0, -1), { ...last, content: blocks }];
+}
+
+/** Añade el aviso de última vuelta tras los resultados de herramientas (los tool_result van primero). */
+export function withFinalRoundNote(
+  messages: Anthropic.MessageParam[],
+): Anthropic.MessageParam[] {
+  if (messages.length === 0) return messages;
+  const last = messages[messages.length - 1];
+  const blocks: Anthropic.ContentBlockParam[] =
+    typeof last.content === 'string'
+      ? [{ type: 'text', text: last.content }]
+      : [...last.content];
+  blocks.push({ type: 'text', text: FINAL_ROUND_NOTE });
   return [...messages.slice(0, -1), { ...last, content: blocks }];
 }
 
@@ -144,12 +164,26 @@ export class AnthropicProvider implements AiProvider {
     );
 
     for (let iteration = 0; iteration <= maxIterations; iteration++) {
+      const finalRound = isFinalToolRound(iteration, maxIterations);
+      const requestMessages =
+        finalRound && toolCallsExecuted.length > 0
+          ? withFinalRoundNote(messages)
+          : messages;
       const response = await client.messages.create({
         model: input.model,
         max_tokens: input.maxTokens ?? 1024,
         system,
-        messages: input.systemBlocks ? withTailCache(messages) : messages,
-        ...(tools && tools.length > 0 ? { tools } : {}),
+        messages: input.systemBlocks
+          ? withTailCache(requestMessages)
+          : requestMessages,
+        ...(tools && tools.length > 0
+          ? {
+              tools,
+              // Última vuelta: las herramientas siguen definidas, pero el
+              // modelo debe responder con texto (ver tool-loop.ts).
+              ...(finalRound ? { tool_choice: { type: 'none' as const } } : {}),
+            }
+          : {}),
         ...reasoningParams(input.reasoningMode, input.model),
       });
 
@@ -166,13 +200,18 @@ export class AnthropicProvider implements AiProvider {
 
       const cutOffMidTool = response.stop_reason === 'max_tokens';
       if (toolUseBlocks.length === 0 || !input.toolExecutor || cutOffMidTool) {
-        const content = response.content
+        const text = response.content
           .filter((b): b is Anthropic.TextBlock => b.type === 'text')
           .map((b) => b.text)
           .join('');
+        const closed = closeFinalRound(
+          finalRound,
+          text,
+          toolCallsExecuted.length,
+        );
 
         return {
-          content,
+          ...closed,
           tokensUsed: billableTokens(usage),
           usage,
           stopReason: response.stop_reason,
@@ -184,19 +223,21 @@ export class AnthropicProvider implements AiProvider {
         };
       }
 
-      if (iteration === maxIterations) {
+      if (finalRound) {
+        // El modelo pidió herramientas pese a tool_choice none: no se
+        // ejecutan y la clienta recibe un texto neutro, nunca una promesa.
         this.logger.warn(
           `Se alcanzó el máximo de ${maxIterations} iteraciones de tool calling — se corta el ciclo.`,
         );
         return {
-          content:
-            'No pude completar la solicitud en este momento. Un miembro del equipo te contactará pronto.',
+          ...FALLBACK_FIELDS,
           tokensUsed: billableTokens(usage),
           usage,
           stopReason: response.stop_reason,
           model: response.model,
           provider: this.providerName,
           latencyMs: Date.now() - start,
+          llmCalls: iteration + 1,
           toolCallsExecuted,
         };
       }

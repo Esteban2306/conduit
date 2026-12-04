@@ -14,6 +14,7 @@ jest.mock('@whiskeysockets/baileys', () => ({
   proto: {},
 }));
 
+import { TOOL_LOOP_FALLBACK_TEXT } from 'src/bot/ai/providers/tool-loop';
 import { EventEmitter } from 'events';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
@@ -6097,5 +6098,87 @@ describe('Confirmación de efectos redactada por el servidor', () => {
     expect(w.sends.map((s) => s.content)).toEqual([
       'Listo, quedó agendada. Envía el abono.',
     ]);
+  });
+});
+
+describe('Agotamiento del bucle de herramientas', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const read = [{ name: 'reservas_proximas', arguments: {}, ok: true }];
+
+  it('el texto neutro de respaldo se entrega tal cual y NO fuerza un traspaso', async () => {
+    const w = world(new Store(), () => ({
+      content: TOOL_LOOP_FALLBACK_TEXT,
+      toolCallsExecuted: read,
+      toolLoopExhausted: true,
+      toolLoopFallback: true,
+    }));
+    w.inbound(A, 'quiero mover mi cita');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([TOOL_LOOP_FALLBACK_TEXT]);
+    expect(w.handoffPerform).not.toHaveBeenCalled();
+  });
+
+  it('una respuesta real del modelo tras agotar el tope se entrega sin traspaso', async () => {
+    const w = world(new Store(), () => ({
+      content: 'Tu cita es el lunes 7. ¿Te la muevo al miércoles a las 9?',
+      toolCallsExecuted: read,
+      toolLoopExhausted: true,
+    }));
+    w.inbound(A, 'quiero mover mi cita');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends).toHaveLength(1);
+    expect(w.sends[0].content).toContain('¿Te la muevo');
+    expect(w.handoffPerform).not.toHaveBeenCalled();
+  });
+
+  it('si el propio modelo promete que una persona escribirá, el traspaso real sigue activándose', async () => {
+    const w = world(new Store(), () => ({
+      content: 'Una persona del equipo te escribirá pronto.',
+      toolCallsExecuted: read,
+      toolLoopExhausted: true,
+    }));
+    w.inbound(A, 'quiero mover mi cita');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.handoffPerform).toHaveBeenCalledTimes(1);
+  });
+
+  it('con un efecto ya hecho, el respaldo neutro no contradice la confirmación del servidor', async () => {
+    const CONFIRMATION = 'Tu cita se movió para el miércoles a las 9:00.';
+    const w = world(new Store(), () => ({
+      content: TOOL_LOOP_FALLBACK_TEXT,
+      toolCallsExecuted: [
+        { name: 'reagendar_reserva_whatsapp', arguments: {}, ok: true },
+      ],
+      toolLoopExhausted: true,
+      toolLoopFallback: true,
+    }));
+    w.setTools(['reagendar_reserva_whatsapp'], [], [], [], [], {
+      reagendar_reserva_whatsapp: 'ACTIVE',
+    });
+    w.setToolResults({
+      reagendar_reserva_whatsapp: {
+        status: 'SUCCESS',
+        httpStatus: 200,
+        body: { id: 'r1', confirmation: CONFIRMATION },
+      },
+    });
+    w.setToolScript((exec) =>
+      exec({ name: 'reagendar_reserva_whatsapp', arguments: {} }).then(
+        () => undefined,
+      ),
+    );
+    w.inbound(A, 'sí, muévela');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
   });
 });

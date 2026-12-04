@@ -81,6 +81,10 @@ export interface GenerateTextResult {
   provider: string;
   latencyMs: number;
   llmCalls?: number;
+  /** Se llegó al tope de vueltas con herramientas (no implica respuesta recortada); la última vuelta se pidió sin ellas. */
+  toolLoopExhausted?: boolean;
+  /** El contenido es el texto neutro de respaldo del cierre del bucle (no lo escribió el modelo). */
+  toolLoopFallback?: boolean;
   toolCallsExecuted?: Array<{
     name: string;
     arguments: Record<string, unknown>;

@@ -6,6 +6,12 @@ import {
   GenerateTextResult,
   AnalyzeImageInput,
 } from 'src/bot/ai/interface/AiProvider';
+import {
+  FINAL_ROUND_NOTE,
+  FALLBACK_FIELDS,
+  closeFinalRound,
+  isFinalToolRound,
+} from 'src/bot/ai/providers/tool-loop';
 
 @Injectable()
 export class MistralProvider implements AiProvider {
@@ -46,11 +52,21 @@ export class MistralProvider implements AiProvider {
       input.maxToolIterations ?? this.DEFAULT_MAX_TOOL_ITERATIONS;
 
     for (let iteration = 0; iteration <= maxIterations; iteration++) {
+      const finalRound = isFinalToolRound(iteration, maxIterations);
       const response = await client.chat.completions.create({
         model: input.model,
-        messages,
+        messages:
+          finalRound && toolCallsExecuted.length > 0
+            ? [...messages, { role: 'user', content: FINAL_ROUND_NOTE }]
+            : messages,
         max_tokens: input.maxTokens ?? 1024,
-        ...(tools && tools.length > 0 ? { tools } : {}),
+        ...(tools && tools.length > 0
+          ? {
+              tools,
+              // Última vuelta: herramientas definidas pero sin permiso de usarlas.
+              ...(finalRound ? { tool_choice: 'none' as const } : {}),
+            }
+          : {}),
       });
 
       totalTokens += response.usage?.total_tokens ?? 0;
@@ -60,7 +76,11 @@ export class MistralProvider implements AiProvider {
 
       if (toolCalls.length === 0 || !input.toolExecutor) {
         return {
-          content: choice?.message?.content ?? '',
+          ...closeFinalRound(
+            finalRound,
+            choice?.message?.content ?? '',
+            toolCallsExecuted.length,
+          ),
           tokensUsed: totalTokens,
           model: response.model,
           provider: this.providerName,
@@ -69,13 +89,12 @@ export class MistralProvider implements AiProvider {
         };
       }
 
-      if (iteration === maxIterations) {
+      if (finalRound) {
         this.logger.warn(
           `Se alcanzó el máximo de ${maxIterations} iteraciones de tool calling — se corta el ciclo.`,
         );
         return {
-          content:
-            'No pude completar la solicitud en este momento. Un miembro del equipo te contactará pronto.',
+          ...FALLBACK_FIELDS,
           tokensUsed: totalTokens,
           model: response.model,
           provider: this.providerName,
