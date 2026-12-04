@@ -17,6 +17,12 @@ import {
 } from './team-reply';
 import { TurnBudget } from 'src/bot/ai/turn-budget';
 import { limitToolData } from 'src/bot/tools/tool-result-limit';
+import {
+  EFFECT_MODEL_NOTE,
+  MAX_CONFIRMATIONS_PER_TURN,
+  extractConfirmation,
+  modelViewWithout,
+} from 'src/bot/tools/effect-confirmation';
 import { ToolTrace } from './turn-trace';
 import { firstContactNoticeOf } from './chat-situation';
 import { isLidAddress } from 'src/shared/whatsapp/jid.util';
@@ -29,6 +35,14 @@ import {
   nextStreaks,
   reportsTeamNotified,
 } from 'src/bot/tools/tool-outcome';
+
+/** Confirmación que el negocio redactó para un efecto exitoso (la entrega el servidor). */
+export interface EffectConfirmation {
+  tool: string;
+  invocationId: string | null;
+  text: string;
+  mode: 'SHADOW' | 'ACTIVE';
+}
 
 /** Lo que el runner necesita saber del turno; todo se decide antes de la llamada a la IA. */
 export interface TurnToolRunnerInput {
@@ -62,6 +76,10 @@ export class TurnToolRunner {
   modelHandoff = false;
   imageConsumed = false;
   firstContactNotice: string | null = null;
+  /** Confirmaciones de efectos exitosos de este turno, sin duplicados, en orden de ejecución. */
+  readonly confirmations: EffectConfirmation[] = [];
+  /** Efectos exitosos en ACTIVE/SHADOW cuya confirmación no se pudo extraer. */
+  effectConfirmationMissing = 0;
 
   constructor(
     private readonly toolExecutorService: ToolExecutorService,
@@ -214,7 +232,8 @@ export class TurnToolRunner {
         aiData,
       );
     }
-    const limited = limitToolData(outcome.responseBody);
+    const modelBody = this.captureConfirmation(req.name, resolved, outcome);
+    const limited = limitToolData(modelBody);
     this.toolTraces.push({
       name: req.name,
       ok: outcome.status === 'SUCCESS',
@@ -290,6 +309,61 @@ export class TurnToolRunner {
       },
     };
   };
+
+  /**
+   * Toma la confirmación que el negocio redactó (antes de recortar el
+   * resultado). En ACTIVE el modelo ve el cuerpo sin ese campo y con una nota;
+   * en SHADOW no cambia nada. Si no se puede extraer, no se inventa nada.
+   */
+  private captureConfirmation(
+    tool: string,
+    resolved: ResolvedTool,
+    outcome: {
+      status: string;
+      responseBody: unknown;
+      invocationId: string | null;
+    },
+  ): unknown {
+    const { effectMode, confirmationPath } = resolved;
+    if (
+      effectMode === 'OFF' ||
+      !confirmationPath ||
+      outcome.status !== 'SUCCESS'
+    ) {
+      return outcome.responseBody;
+    }
+    const extracted = extractConfirmation(
+      outcome.responseBody,
+      confirmationPath,
+    );
+    if (!extracted.ok) {
+      this.effectConfirmationMissing += 1;
+      this.logger.error(
+        `Herramienta de efecto "${tool}" sin confirmación utilizable (${extracted.reason}).`,
+      );
+      return outcome.responseBody;
+    }
+    const duplicate = this.confirmations.some((c) =>
+      outcome.invocationId
+        ? c.invocationId === outcome.invocationId
+        : c.tool === tool && c.text === extracted.text,
+    );
+    if (!duplicate && this.confirmations.length < MAX_CONFIRMATIONS_PER_TURN) {
+      this.confirmations.push({
+        tool,
+        invocationId: outcome.invocationId,
+        text: extracted.text,
+        mode: effectMode,
+      });
+    }
+    return effectMode === 'ACTIVE'
+      ? modelViewWithout(
+          outcome.responseBody,
+          confirmationPath,
+          EFFECT_MODEL_NOTE,
+        )
+      : outcome.responseBody;
+  }
 
   private async markFactConsumed(
     conversationId: string,

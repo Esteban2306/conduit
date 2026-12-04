@@ -90,6 +90,22 @@ export class CreateToolDefinitionDto {
   pinResultInMemory?: boolean;
 
   /**
+   * Herramienta de efecto: si sale bien, la confirmación para la clienta la
+   * redacta el negocio en `confirmationPath` y el servidor la entrega tal
+   * cual (ACTIVE) o solo la registra (SHADOW). Exige `confirmationPath`.
+   */
+  @IsOptional()
+  @IsIn(['OFF', 'SHADOW', 'ACTIVE'])
+  effectMode?: 'OFF' | 'SHADOW' | 'ACTIVE';
+
+  /** Ruta con punto, dentro del cuerpo de respuesta, del texto de confirmación. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  @Matches(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/)
+  confirmationPath?: string;
+
+  /**
    * Capacidad de verificación que debe aprobar el comprobante adjunto antes
    * de ejecutar la herramienta. Sin un veredicto aceptado, vigente y sin
    * usar para esa misma imagen, la herramienta se rechaza.

@@ -11,7 +11,7 @@ import { CreateToolDefinitionDto } from './dto/create-tool-definition.dto';
 import { UpdateToolDefinitionDto } from './dto/update-tool-definition.dto';
 import { Prisma, VerificationVerdict } from '@prisma/client';
 import { ACCEPTABLE_TOOL_VERDICTS } from 'src/bot/specialists/constants';
-import { stripSchemaPath } from './json-path.util';
+import { getByPath, stripSchemaPath } from './json-path.util';
 import { declaredOutputSchemaSchema } from 'src/bot/specialists/contracts';
 import {
   PARAM_PATH_PATTERN,
@@ -29,6 +29,8 @@ export interface ResolvedTool {
   injectPhoneParamName: string | null;
   pausesBotMinutes: number | null;
   pinResultInMemory: boolean;
+  effectMode: 'OFF' | 'SHADOW' | 'ACTIVE';
+  confirmationPath: string | null;
   readOnly: boolean;
   verificationCapability: string | null;
 }
@@ -75,6 +77,12 @@ export class ToolDefinitionService {
       hasSecret: Boolean(dto.authSecret),
     });
 
+    this.validateEffect({
+      effectMode: dto.effectMode ?? 'OFF',
+      confirmationPath: dto.confirmationPath ?? null,
+      httpMethod: dto.httpMethod ?? 'POST',
+    });
+
     return this.prisma.toolDefinition.create({
       data: {
         botConfigId,
@@ -94,6 +102,8 @@ export class ToolDefinitionService {
         injectPhoneParamName: dto.injectPhoneParamName,
         pausesBotMinutes: dto.pausesBotMinutes,
         pinResultInMemory: dto.pinResultInMemory ?? false,
+        effectMode: dto.effectMode ?? 'OFF',
+        confirmationPath: dto.confirmationPath,
         verificationCapability: dto.verificationCapability,
         acceptedVerdicts: (dto.acceptedVerdicts ?? []) as VerificationVerdict[],
         verificationParamName: dto.verificationParamName,
@@ -147,6 +157,15 @@ export class ToolDefinitionService {
       hasSecret: dto.clearAuth
         ? false
         : Boolean(dto.authSecret) || Boolean(existing.authSecretEncrypted),
+    });
+
+    this.validateEffect({
+      effectMode: dto.effectMode ?? existing.effectMode,
+      confirmationPath:
+        dto.confirmationPath !== undefined
+          ? dto.confirmationPath
+          : existing.confirmationPath,
+      httpMethod: dto.httpMethod ?? existing.httpMethod,
     });
 
     const {
@@ -235,6 +254,8 @@ export class ToolDefinitionService {
         injectPhoneParamName: d.injectPhoneParamName,
         pausesBotMinutes: d.pausesBotMinutes,
         pinResultInMemory: d.pinResultInMemory,
+        effectMode: d.effectMode,
+        confirmationPath: d.confirmationPath,
         verificationCapability: d.verificationCapability,
         readOnly: ['GET', 'HEAD'].includes(
           (d.httpMethod ?? 'POST').toUpperCase(),
@@ -269,6 +290,30 @@ export class ToolDefinitionService {
       throw new BadRequestException(
         'authHeaderName es obligatorio cuando se configura authSecret.',
       );
+    }
+  }
+
+  /** Coherencia de la herramienta de efecto sobre el estado final (dto + existente). */
+  private validateEffect(state: {
+    effectMode: string;
+    confirmationPath: string | null;
+    httpMethod: string;
+  }): void {
+    if (!state.effectMode || state.effectMode === 'OFF') return;
+    if (!state.confirmationPath) {
+      throw new BadRequestException(
+        'effectMode distinto de OFF exige confirmationPath.',
+      );
+    }
+    if (['GET', 'HEAD'].includes(state.httpMethod.toUpperCase())) {
+      throw new BadRequestException(
+        'Una herramienta de solo lectura no puede ser de efecto.',
+      );
+    }
+    try {
+      getByPath({}, state.confirmationPath);
+    } catch {
+      throw new BadRequestException('confirmationPath no permitido.');
     }
   }
 
@@ -406,6 +451,8 @@ export class ToolDefinitionService {
       injectPhoneParamName: true,
       pausesBotMinutes: true,
       pinResultInMemory: true,
+      effectMode: true,
+      confirmationPath: true,
       verificationCapability: true,
       acceptedVerdicts: true,
       verificationParamName: true,

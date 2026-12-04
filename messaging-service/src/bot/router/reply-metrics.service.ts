@@ -26,6 +26,9 @@ export type ReplyCounter =
   | 'claimRetried'
   | 'claimReplaced'
   | 'claimShadow'
+  | 'effectConfirmed'
+  | 'effectConfirmationShadow'
+  | 'effectConfirmationMissing'
   | 'audioTranscribed'
   | 'audioTooLong'
   | 'audioUntranscribed';
@@ -59,6 +62,9 @@ export class ReplyMetricsService {
     claimRetried: 0,
     claimReplaced: 0,
     claimShadow: 0,
+    effectConfirmed: 0,
+    effectConfirmationShadow: 0,
+    effectConfirmationMissing: 0,
     audioTranscribed: 0,
     audioTooLong: 0,
     audioUntranscribed: 0,

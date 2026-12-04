@@ -18,6 +18,8 @@ function tool(over: Partial<ResolvedTool> = {}): ResolvedTool {
     injectPhoneParamName: null,
     pausesBotMinutes: null,
     pinResultInMemory: false,
+    effectMode: 'OFF',
+    confirmationPath: null,
     readOnly: false,
     verificationCapability: null,
     ...over,
@@ -168,5 +170,109 @@ describe('TurnToolRunner', () => {
 
     expect(result.content).toMatchObject({ status: 'TURN_TIMEOUT' });
     expect(toolExecutor.execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('TurnToolRunner: confirmación de efectos', () => {
+  const effectTool = (mode: 'SHADOW' | 'ACTIVE') =>
+    tool({ effectMode: mode, confirmationPath: 'confirmation' });
+  const body = { id: 'r1', confirmation: 'Tu cita quedó registrada.' };
+
+  it('ACTIVE: guarda la confirmación y el modelo no la ve, solo una nota', async () => {
+    const { runner } = build({
+      tools: [effectTool('ACTIVE')],
+      responseBody: body,
+    });
+    const result = await runner.execute({ name: 'reservar', arguments: {} });
+
+    expect(runner.confirmations).toEqual([
+      expect.objectContaining({
+        tool: 'reservar',
+        text: 'Tu cita quedó registrada.',
+        mode: 'ACTIVE',
+      }),
+    ]);
+    const seen = JSON.stringify(result.content);
+    expect(seen).not.toContain('Tu cita quedó registrada.');
+    expect(seen).toContain('sistemaConfirmaALaClienta');
+  });
+
+  it('SHADOW: registra la confirmación pero no cambia lo que ve el modelo', async () => {
+    const { runner } = build({
+      tools: [effectTool('SHADOW')],
+      responseBody: body,
+    });
+    const result = await runner.execute({ name: 'reservar', arguments: {} });
+
+    expect(runner.confirmations[0].mode).toBe('SHADOW');
+    expect(JSON.stringify(result.content)).toContain(
+      'Tu cita quedó registrada.',
+    );
+  });
+
+  it('OFF: no hace nada', async () => {
+    const { runner } = build({ responseBody: body });
+    await runner.execute({ name: 'reservar', arguments: {} });
+    expect(runner.confirmations).toHaveLength(0);
+  });
+
+  it('un fallo no produce confirmación', async () => {
+    const { runner } = build({
+      tools: [effectTool('ACTIVE')],
+      status: 'FAILED',
+      responseBody: body,
+    });
+    await runner.execute({ name: 'reservar', arguments: {} });
+    expect(runner.confirmations).toHaveLength(0);
+  });
+
+  it('sin texto utilizable no inventa nada y lo cuenta', async () => {
+    const { runner } = build({
+      tools: [effectTool('ACTIVE')],
+      responseBody: { id: 'r1' },
+    });
+    const result = await runner.execute({ name: 'reservar', arguments: {} });
+    expect(runner.confirmations).toHaveLength(0);
+    expect(runner.effectConfirmationMissing).toBe(1);
+    expect(JSON.stringify(result.content)).toContain('r1');
+  });
+
+  it('la misma invocación dos veces cuenta una sola confirmación', async () => {
+    const { runner, toolExecutor } = build({
+      tools: [effectTool('ACTIVE')],
+      responseBody: body,
+    });
+    const ok = {
+      status: 'SUCCESS',
+      httpStatus: 200,
+      responseBody: body,
+      errorDetail: null,
+      invocationId: 'inv-1',
+    };
+    toolExecutor.execute.mockResolvedValue(ok as never);
+    await runner.execute({ name: 'reservar', arguments: { a: 1 } });
+    await runner.execute({ name: 'reservar', arguments: { a: 1 } });
+    expect(runner.confirmations).toHaveLength(1);
+  });
+
+  it('dos reservas distintas en un turno dan dos confirmaciones, con tope de 3', async () => {
+    const { runner, toolExecutor } = build({
+      tools: [effectTool('ACTIVE')],
+    });
+    for (let i = 1; i <= 5; i++) {
+      toolExecutor.execute.mockResolvedValueOnce({
+        status: 'SUCCESS',
+        httpStatus: 200,
+        responseBody: { confirmation: `Reserva ${i}.` },
+        errorDetail: null,
+        invocationId: `inv-${i}`,
+      } as never);
+      await runner.execute({ name: 'reservar', arguments: { i } });
+    }
+    expect(runner.confirmations.map((c) => c.text)).toEqual([
+      'Reserva 1.',
+      'Reserva 2.',
+      'Reserva 3.',
+    ]);
   });
 });

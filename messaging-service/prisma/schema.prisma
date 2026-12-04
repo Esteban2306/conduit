@@ -784,6 +784,13 @@ model ToolDefinition {
   pausesBotMinutes        Int?
   pinResultInMemory       Boolean @default(false)
 
+  /// Herramienta "de efecto": si sale bien, la confirmación para la clienta
+  /// la redacta el negocio en el cuerpo de respuesta (`confirmationPath`) y el
+  /// servidor la entrega tal cual; el modelo no la escribe. OFF no hace nada;
+  /// SHADOW solo registra; ACTIVE entrega y oculta el campo al modelo.
+  effectMode              IntentMode @default(OFF)
+  confirmationPath        String?
+
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

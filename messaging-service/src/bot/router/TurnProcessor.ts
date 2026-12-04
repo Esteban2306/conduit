@@ -79,6 +79,7 @@ import {
   TECHNICAL_LEAK_INSTRUCTION,
   STALLED_REPLY_INSTRUCTION,
 } from './stalled-reply';
+import { composeWithEffects } from './effect-compose';
 import { withNotices } from './notice-coverage';
 import { MessageRole } from 'src/bot/conversation/types/MessageRole';
 import { AiOutageDigestService } from 'src/bot/tools/AiOutageDigest.service';
@@ -121,6 +122,13 @@ import { RETAINED_IMAGES, RetainedImages } from './retained-images';
  * la respuesta y la envía. Extraído de BotRouter sin cambios de lógica; el
  * router conserva la entrada de mensajes, el debounce y el lock del turno.
  */
+/** Resultado de las redes de seguridad; `replacedBy` distingue un texto de seguro que contradiría un efecto real. */
+interface GuardedReply {
+  content: string;
+  replaced: boolean;
+  replacedBy?: 'CLAIM_FALLBACK';
+}
+
 @Injectable()
 export class TurnProcessor {
   private readonly logger = new Logger('BotRouter');
@@ -872,7 +880,9 @@ export class TurnProcessor {
       r.aiResult = second;
     }
 
-    if (isBlank(r.aiResult.content)) {
+    // Con un efecto confirmado por el negocio no hay nada que regenerar: el
+    // servidor entrega la confirmación y regenerar solo repetiría herramientas.
+    if (isBlank(r.aiResult.content) && !this.hasActiveEffects(r)) {
       this.replyMetrics.increment('empty');
       this.logger.warn(
         `Respuesta vacía de la IA para ${maskPhone(phoneNumber)} (stop=${r.aiResult.stopReason ?? 'n/d'}); se reintenta sin razonamiento.`,
@@ -1112,6 +1122,10 @@ export class TurnProcessor {
     return true;
   }
 
+  private hasActiveEffects(r: TurnRun): boolean {
+    return r.runner.confirmations.some((c) => c.mode === 'ACTIVE');
+  }
+
   private async deliverReply(r: TurnRun): Promise<void> {
     const { slim } = r;
     const { sessionKey, phoneNumber, botConfig, conversationId } = r.turn;
@@ -1150,7 +1164,9 @@ export class TurnProcessor {
       .filter((h) => h.role === 'assistant')
       .at(-1);
 
-    if (isNoReply(guarded.content)) {
+    const effects = r.runner.confirmations.filter((c) => c.mode === 'ACTIVE');
+    const modelContent = isNoReply(guarded.content) ? '' : guarded.content;
+    if (isNoReply(guarded.content) && effects.length === 0) {
       this.replyMetrics.increment('silenced');
       this.logger.log(
         `La IA marcó [NO_RESPONDER] tras un reintento para ${maskChat(phoneNumber)}: no se responde y queda para el equipo.`,
@@ -1161,12 +1177,13 @@ export class TurnProcessor {
 
     let reply =
       r.alreadyGreeted && !guarded.replaced
-        ? withoutRepeatedGreeting(guarded.content)
-        : guarded.content;
+        ? withoutRepeatedGreeting(modelContent)
+        : modelContent;
     let tokensUsed = r.aiResult.tokensUsed;
 
     if (
       !guarded.replaced &&
+      !isBlank(reply) &&
       lastOutbound &&
       isTooSimilar(reply, lastOutbound.content)
     ) {
@@ -1309,11 +1326,13 @@ export class TurnProcessor {
         }
       }
       reply = rewritten ?? scrubInternals(reply, toolNames);
-      if (isBlank(reply)) reply = UNCONFIRMED_ACTION_TEXT;
+      if (isBlank(reply) && effects.length === 0)
+        reply = UNCONFIRMED_ACTION_TEXT;
     }
 
     // Última puerta: los reintentos de arriba regeneran texto sin pasar por
     // guardReply; si ese texto nuevo afirma algo sin respaldo, se reemplaza.
+    let claimFallback = guarded.replacedBy === 'CLAIM_FALLBACK';
     if (!guarded.replaced && reply !== guarded.content) {
       const gate = await this.claimGuard.check({
         botConfigId: (botConfig as { id: string }).id,
@@ -1338,11 +1357,25 @@ export class TurnProcessor {
           reply = handedOff.text;
         } else {
           reply = gate.violation.remedy.fallbackText ?? CLAIM_FALLBACK_TEXT;
+          claimFallback = true;
         }
       }
     }
 
     reply = stripTeamMarker(reply);
+    // La confirmación de un hecho real la entrega el servidor siempre, aunque
+    // la respuesta del modelo se haya reemplazado: «todavía no alcancé a dejarlo
+    // hecho» contradiría el hecho, así que ese texto se descarta.
+    if (effects.length > 0) {
+      reply = composeWithEffects(claimFallback ? '' : reply, effects);
+      this.replyMetrics.increment('effectConfirmed');
+    }
+    if (r.runner.confirmations.some((c) => c.mode === 'SHADOW')) {
+      this.replyMetrics.increment('effectConfirmationShadow');
+    }
+    for (let i = 0; i < r.runner.effectConfirmationMissing; i++) {
+      this.replyMetrics.increment('effectConfirmationMissing');
+    }
     if (
       r.firstContact &&
       !r.teamResume &&
@@ -1420,6 +1453,9 @@ export class TurnProcessor {
         flags: [
           ...(sent ? [] : ['descartada-desactualizada']),
           ...(guarded.replaced ? ['respuesta-reemplazada'] : []),
+          ...(effects.length > 0
+            ? [`confirmacion-servidor:${effects.length}`]
+            : []),
           ...(r.runner.modelHandoff ? ['traspaso'] : []),
           ...(r.aiResult.stopReason === 'max_tokens' ? ['cortada'] : []),
           ...(r.runner.toolTraces.some((t) => t.truncated)
@@ -1718,7 +1754,7 @@ export class TurnProcessor {
     ) => ReturnType<AiOrchestrator['generateResponse']>;
     /** Falso en la segunda vuelta o si el turno ya gastó su reintento: el seguro solo reemplaza. */
     allowClaimRetry?: boolean;
-  }): Promise<{ content: string; replaced: boolean }> {
+  }): Promise<GuardedReply> {
     const { turn, recorded, modelHandoff } = input;
     const pending = unresolvedFailures(recorded);
 
@@ -1811,11 +1847,8 @@ export class TurnProcessor {
    */
   private async claimStep(
     input: Parameters<TurnProcessor['guardReply']>[0],
-    handoff: (
-      reason: string,
-      keepReply?: boolean,
-    ) => Promise<{ content: string; replaced: boolean }>,
-  ): Promise<{ content: string; replaced: boolean }> {
+    handoff: (reason: string, keepReply?: boolean) => Promise<GuardedReply>,
+  ): Promise<GuardedReply> {
     const { turn, recorded } = input;
     const claim = await this.claimGuard.check({
       botConfigId: turn.botConfig.id,
@@ -1861,6 +1894,7 @@ export class TurnProcessor {
       return {
         content: violation.remedy.fallbackText ?? CLAIM_FALLBACK_TEXT,
         replaced: true,
+        replacedBy: 'CLAIM_FALLBACK',
       };
     }
 

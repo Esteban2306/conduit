@@ -41,10 +41,8 @@ export function coversNotice(reply: string, notice: string): boolean {
   );
 }
 
-export function withNotices(reply: string, notices: string[]): string {
-  const missing = notices.filter((notice) => !coversNotice(reply, notice));
-  if (missing.length === 0) return reply;
-  const block = missing.join('\n\n');
+/** Pone `block` antes del texto, después de la burbuja de saludo si la hay. */
+export function placeBlock(reply: string, block: string): string {
   const parts = reply.trim().split(/\n{2,}/);
   const first = parts[0]?.trim() ?? '';
   if (
@@ -55,4 +53,10 @@ export function withNotices(reply: string, notices: string[]): string {
     return [first, block, ...parts.slice(1)].join('\n\n');
   }
   return reply.trim() === '' ? block : `${block}\n\n${reply.trim()}`;
+}
+
+export function withNotices(reply: string, notices: string[]): string {
+  const missing = notices.filter((notice) => !coversNotice(reply, notice));
+  if (missing.length === 0) return reply;
+  return placeBlock(reply, missing.join('\n\n'));
 }

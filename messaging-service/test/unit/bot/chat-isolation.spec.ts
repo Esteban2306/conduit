@@ -739,7 +739,7 @@ function world(
     intentHandlerDep,
     handoffDep,
     prefetch,
-    retained as never,
+    retained,
     claimGuardDep,
   );
   const router = new BotRouter(
@@ -752,7 +752,7 @@ function world(
     systemPauseDep,
     prefetch,
     processor,
-    retained as never,
+    retained,
     audioTranscriptionDep,
     mutedContactsDep,
   );
@@ -924,6 +924,7 @@ function world(
       gated: string[] = [],
       attaching: string[] = [],
       pinned: string[] = [],
+      effects: Record<string, 'SHADOW' | 'ACTIVE'> = {},
     ) => {
       activeTools = names.map((name) => ({
         spec: { name },
@@ -935,6 +936,8 @@ function world(
         injectPhoneParamName: null,
         pausesBotMinutes: pausing.includes(name) ? 240 : null,
         pinResultInMemory: pinned.includes(name),
+        effectMode: effects[name] ?? 'OFF',
+        confirmationPath: effects[name] ? 'confirmation' : null,
         verificationCapability: gated.includes(name) ? 'image-analysis' : null,
       }));
     },
@@ -5233,7 +5236,7 @@ describe('Etapas de answerPending: caracterización de las ramas de error', () =
       w.intentHandle.mockImplementationOnce(async () => {
         w.inbound(A, 'y también quiero saber el precio');
         await new Promise<void>((res) => setTimeout(res, 500));
-        return { handled: false } as never;
+        return { handled: false };
       });
       w.inbound(A, 'hola');
       await settle(DELAY_MS + 30_000);
@@ -5500,7 +5503,7 @@ describe('Etapas de answerPending: caracterización de las ramas de error', () =
       let loaded: unknown;
       w.intentHandle.mockImplementationOnce(async (t?: unknown) => {
         loaded = await (t as { loadTools: () => Promise<unknown> }).loadTools();
-        return { handled: false } as never;
+        return { handled: false };
       });
       await turno(w, 'hola');
 
@@ -5883,5 +5886,136 @@ describe('Etapas de answerPending: caracterización de las ramas de error', () =
         'Te cuento algo diferente: tenemos cupo hoy.',
       ]);
     });
+  });
+});
+
+describe('Confirmación de efectos redactada por el servidor', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const CONFIRMATION = 'Tu cita quedó registrada para el jueves a las 4 p. m.';
+  const CREATED = {
+    status: 'SUCCESS',
+    httpStatus: 200,
+    body: { id: 'res-1', confirmation: CONFIRMATION },
+  };
+  const wrote = [{ name: 'crear_reserva_whatsapp', arguments: {}, ok: true }];
+
+  function booked(
+    ai: Parameters<typeof world>[1],
+    mode: 'SHADOW' | 'ACTIVE' | null = 'ACTIVE',
+  ) {
+    const w = world(new Store(), ai);
+    w.setTools(
+      ['crear_reserva_whatsapp'],
+      [],
+      [],
+      [],
+      [],
+      mode ? { crear_reserva_whatsapp: mode } : {},
+    );
+    w.setToolResults({ crear_reserva_whatsapp: CREATED });
+    w.setToolScript((exec) =>
+      exec({ name: 'crear_reserva_whatsapp', arguments: {} }).then(
+        () => undefined,
+      ),
+    );
+    return w;
+  }
+
+  it('el servidor entrega la confirmación primero y luego el siguiente paso del modelo', async () => {
+    const w = booked(() => ({
+      content: 'Para terminar, envíame el comprobante del abono.',
+      toolCallsExecuted: wrote,
+    }));
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([
+      `${CONFIRMATION}\n\nPara terminar, envíame el comprobante del abono.`,
+    ]);
+  });
+
+  it('respuesta vacía del modelo: se envía solo la confirmación y no se regenera', async () => {
+    const w = booked(() => ({ content: '', toolCallsExecuted: wrote }));
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+    expect(w.aiCalls).toHaveLength(1);
+  });
+
+  it('[NO_RESPONDER] tras un efecto: igual se entrega la confirmación', async () => {
+    const w = booked(() => ({
+      content: '[NO_RESPONDER]',
+      toolCallsExecuted: wrote,
+    }));
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+  });
+
+  it('un texto de seguro no contradice el hecho: solo sale la confirmación', async () => {
+    const w = booked(() => ({
+      content: 'Listo, tu cuenta quedó configurada.',
+      toolCallsExecuted: wrote,
+    }));
+    w.setClaimCheck(() =>
+      Promise.resolve({
+        ok: false,
+        shadow: [],
+        violation: {
+          ruleKey: 'otra.regla',
+          mode: 'ACTIVE',
+          sentence: 'Listo, tu cuenta quedó configurada.',
+          expected: ['otra_tool'],
+          remedy: {
+            onExhausted: 'REPLACE',
+            fallbackText: 'TEXTO_DE_SEGURO_QUE_CONTRADICE',
+          },
+        },
+      }),
+    );
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+  });
+
+  it('SHADOW: no cambia lo que se envía', async () => {
+    const w = booked(
+      () => ({
+        content: 'Listo, quedó agendada. Envía el abono.',
+        toolCallsExecuted: wrote,
+      }),
+      'SHADOW',
+    );
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([
+      'Listo, quedó agendada. Envía el abono.',
+    ]);
+  });
+
+  it('sin herramientas de efecto la salida es la de siempre', async () => {
+    const w = booked(
+      () => ({
+        content: 'Listo, quedó agendada. Envía el abono.',
+        toolCallsExecuted: wrote,
+      }),
+      null,
+    );
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.map((s) => s.content)).toEqual([
+      'Listo, quedó agendada. Envía el abono.',
+    ]);
   });
 });
