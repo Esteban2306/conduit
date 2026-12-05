@@ -1,4 +1,4 @@
-import { AiProviderType } from '../ai/interface/AiProviderType';
+import { AiProviderType } from 'src/bot/ai/interface/AiProviderType';
 
 export const DEFAULT_MODELS: Record<AiProviderType, string> = {
   GEMINI: 'gemini-3.5-flash',

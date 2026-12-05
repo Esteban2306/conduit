@@ -14,6 +14,18 @@ function segments(path: string): string[] {
   return parts;
 }
 
+/** Lee `path` del objeto; `undefined` si falta algún tramo. Rechaza rutas peligrosas. */
+export function getByPath(source: unknown, path: string): unknown {
+  let node: unknown = source;
+  for (const key of segments(path)) {
+    if (!node || typeof node !== 'object' || Array.isArray(node))
+      return undefined;
+    if (!Object.prototype.hasOwnProperty.call(node, key)) return undefined;
+    node = (node as Record<string, unknown>)[key];
+  }
+  return node;
+}
+
 /** Asigna `value` en `path`, creando objetos intermedios si faltan. */
 export function setByPath(
   target: Record<string, unknown>,

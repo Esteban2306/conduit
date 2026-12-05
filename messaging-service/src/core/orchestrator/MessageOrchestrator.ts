@@ -16,21 +16,21 @@ import {
   QUEUE_NAMES,
 } from 'src/queue/queues';
 import { PrismaService } from 'src/shared/prisma.service';
-import { TemplateService } from '../templates/TemplateService';
+import { TemplateService } from 'src/core/templates/TemplateService';
 import {
   DataAdapterValidationError,
   DataAdapterValidator,
-} from '../adapters/DataAdapterValidator';
-import { MessagePayload } from '../adapters/IDataAdapter';
+} from 'src/core/adapters/DataAdapterValidator';
+import { MessagePayload } from 'src/core/adapters/IDataAdapter';
 import { ListMessageDto } from './dto/list-messages.dto';
 import { JobSigner } from 'src/queue/security/JobSigner';
 import { BulkDispatchDto } from './dto/bulk-dispatch.dto';
 import { FileDispatchDto } from './dto/file-dispatch.dto';
-import { FileParserService } from '../adapters/FileParserService';
+import { FileParserService } from 'src/core/adapters/FileParserService';
 import { BatchResult } from './type/batch-result.type';
-import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
+import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 
@@ -145,7 +145,7 @@ export class MessageOrchestrator {
     file: Express.Multer.File,
     dto: FileDispatchDto,
   ) {
-    const parsed = this.fileParser.parse(
+    const parsed = await this.fileParser.parse(
       file.buffer,
       file.mimetype,
       file.originalname,

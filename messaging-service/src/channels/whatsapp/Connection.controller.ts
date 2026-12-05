@@ -20,7 +20,7 @@ import { WhatsAppConnectionOrchestrator } from './WhatsAppConnectionOrchestrator
 import { UpdateWarmupLevelDto } from './dto/update-warmup-level.dto';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 import { UpdateCampaignPolicyDto } from './dto/update-campaign-policy.dto';
-import { WhatsAppContactService } from './contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 
 @UseGuards(ApiAuthGuard)
 @ApiTags('WhatsApp Connections')

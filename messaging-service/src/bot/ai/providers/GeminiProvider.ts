@@ -10,7 +10,12 @@ import {
   GenerateTextInput,
   GenerateTextResult,
   AnalyzeImageInput,
-} from '../interface/AiProvider';
+} from 'src/bot/ai/interface/AiProvider';
+import {
+  FALLBACK_FIELDS,
+  closeFinalRound,
+  isFinalToolRound,
+} from 'src/bot/ai/providers/tool-loop';
 
 @Injectable()
 export class GeminiProvider implements AiProvider {
@@ -67,6 +72,7 @@ export class GeminiProvider implements AiProvider {
     let nextMessage: string | Part[] = input.prompt;
 
     for (let iteration = 0; iteration <= maxIterations; iteration++) {
+      const finalRound = isFinalToolRound(iteration, maxIterations);
       const result = await chat.sendMessage(nextMessage);
       const response = result.response;
 
@@ -76,7 +82,11 @@ export class GeminiProvider implements AiProvider {
 
       if (!functionCalls?.length || !input.toolExecutor) {
         return {
-          content: response.text(),
+          ...closeFinalRound(
+            finalRound,
+            response.text(),
+            toolCallsExecuted.length,
+          ),
           tokensUsed: totalTokens,
           model: input.model,
           provider: this.providerName,
@@ -85,13 +95,12 @@ export class GeminiProvider implements AiProvider {
         };
       }
 
-      if (iteration === maxIterations) {
+      if (finalRound) {
         this.logger.warn(
           `Se alcanzó el máximo de ${maxIterations} iteraciones de tool calling — se corta el ciclo.`,
         );
         return {
-          content:
-            'No pude completar la solicitud en este momento. Un miembro del equipo te contactará pronto.',
+          ...FALLBACK_FIELDS,
           tokensUsed: totalTokens,
           model: input.model,
           provider: this.providerName,

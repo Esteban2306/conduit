@@ -104,6 +104,9 @@ describe('ToolExecutorService', () => {
     expect(init.headers['X-Conduit-Contact-Phone']).toBe('+573001112233');
     expect(init.headers['X-Conduit-Conversation-Id']).toBe('conv-1');
     expect(init.headers['X-API-Key']).toBe('secret-key');
+    // Conecta con la IP ya validada y no sigue redirecciones.
+    expect(init.dispatcher).toBeDefined();
+    expect(init.redirect).toBe('error');
   });
 
   it('un chat solo con LID viaja como LID, sin teléfono', async () => {

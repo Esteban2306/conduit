@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
+import { sleep } from 'src/shared/utils/sleep';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import { ConfigService } from '@nestjs/config';
 import makeWASocket, {
+  WAMessageKey,
   WASocket,
   WAMessage,
   DisconnectReason,
@@ -13,11 +16,11 @@ import { randomUUID } from 'crypto';
 import { Boom } from '@hapi/boom';
 import { PrismaService } from 'src/shared/prisma.service';
 import { BotRouter } from 'src/bot/router/BotRouter';
-import { WhatsAppConnectionService } from '../WhatsAppConnection.service';
+import { WhatsAppConnectionService } from 'src/channels/whatsapp/WhatsAppConnection.service';
 import { BaileysRateLimiter, WarmupLevel } from './BaileysRateLimiter';
 import { SessionDecryptError, usePrismaAuthState } from './BaileysAuthState';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
-import { messageReceiptTracker } from './MessageReceiptTracker';
+import { MessageReceiptTracker } from './MessageReceiptTracker';
 import { BaileysRateLimiterRegistry } from './BaileysRateLimiterRegistry';
 import { BotSentMessageRegistry } from 'src/channels/whatsapp/baileys/BotSentMessageRegistry';
 import {
@@ -28,18 +31,19 @@ import {
   FLAP_THRESHOLD,
   FORBIDDEN_CONFIRM_WINDOW_MS,
 } from './disconnect-classifier';
-import { OpsAlertService } from '../alerts/OpsAlert.service';
-import { WhatsAppContactService } from '../contacts/WhatsAppContactService';
+import { OpsAlertService } from 'src/channels/whatsapp/alerts/OpsAlert.service';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
 import { TtlCacheStore } from './TtlCacheStore';
+import { READ_TIMEOUT_MS, withTimeout } from './with-timeout';
 import {
   isIgnorableJid,
   isLidJid,
   isPhoneJid,
   jidUser,
   phoneToJid,
-} from '../utils/jid.util';
-import { chatKey } from '../utils/chat-key';
+} from 'src/shared/whatsapp/jid.util';
+import { chatKey } from 'src/shared/whatsapp/chat-key';
 
 export interface NumberConflict {
   tenantId: string;
@@ -119,7 +123,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
     private readonly prisma: PrismaService,
     private readonly connections: WhatsAppConnectionService,
     private readonly limiter: BaileysRateLimiterRegistry,
-    private readonly receiptTracker: messageReceiptTracker,
+    private readonly receiptTracker: MessageReceiptTracker,
     private readonly botSentRegistry: BotSentMessageRegistry,
     private readonly contacts: WhatsAppContactService,
     private readonly sentMessages: SentMessageStore,
@@ -221,6 +225,23 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
   get(connectionId: string): WASocket | undefined {
     return this.sockets.get(connectionId);
+  }
+
+  async readMessages(
+    connectionId: string,
+    keys: WAMessageKey[],
+  ): Promise<void> {
+    const read = async () => {
+      const sock = this.get(connectionId);
+      if (!sock) return;
+      await withTimeout(
+        sock.readMessages(keys),
+        READ_TIMEOUT_MS,
+        'readMessages',
+      );
+    };
+    const limiter = this.limiter.get(connectionId);
+    await (limiter ? limiter.runExclusive(read) : read());
   }
 
   isConnected(connectionId: string): boolean {
@@ -660,7 +681,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
             this.logger.warn(
               `Conexión ${connectionId}: WhatsApp respondió 403. Un solo 403 puede ser pasajero: se confirma con un segundo intento antes de darla por bloqueada.`,
             );
-            await this.sleep(
+            await sleep(
               Math.round(
                 this.FORBIDDEN_RECHECK_MS * (0.8 + Math.random() * 0.4),
               ),
@@ -765,7 +786,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
             `Reintento #${attempts} para ${connectionId} en ${Math.round(backoff / 1000)}s`,
           );
 
-          await this.sleep(backoff);
+          await sleep(backoff);
           if (state.stopped) return;
 
           await this.connections
@@ -814,7 +835,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
       if (!phoneJid) {
         this.logger.debug(
-          `Remitente ${remoteJid} sin teléfono resoluble (LID); se atiende por LID.`,
+          `Remitente ${maskPhone(remoteJid)} sin teléfono resoluble (LID); se atiende por LID.`,
         );
         return;
       }
@@ -1128,9 +1149,5 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
   private errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

@@ -1,0 +1,14 @@
+ignoredBuiltDependencies:
+  - '@prisma/engines'
+  - prisma
+overrides:
+  multer: '>=2.5.0'
+  qs: '>=6.17.1'
+  body-parser: '>=2.4.0'
+  proxy-addr: '>=2.0.8'
+  follow-redirects: '>=1.16.3'
+  js-yaml: '>=4.3.2 <5'
+  ws: '>=8.23.1 <9'
+  music-metadata: '>=11.16.1 <12'
+  deepmerge-ts: '>=8.0.0'
+  effect: '>=3.22.1 <4'

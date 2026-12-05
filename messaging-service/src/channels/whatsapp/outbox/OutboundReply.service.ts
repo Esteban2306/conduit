@@ -113,12 +113,32 @@ export class OutboundReplyService {
 
   async release(
     id: string,
-    options: { delayMs: number; countAttempt: boolean; error?: string },
+    options: {
+      delayMs: number;
+      countAttempt: boolean;
+      error?: string;
+      keepGroup?: string;
+    },
   ): Promise<void> {
+    if (options.keepGroup) {
+      await this.prisma.outboundReply.updateMany({
+        where: {
+          groupId: options.keepGroup,
+          status: OutboundReplyStatus.SUPERSEDED,
+        },
+        data: { status: OutboundReplyStatus.PENDING },
+      });
+      await this.prisma.outboundReply.updateMany({
+        where: { groupId: options.keepGroup },
+        data: { supersedable: false },
+      });
+    }
     // Sin pisar un descarte: si el cliente escribió mientras tanto, la
     // respuesta ya quedó SUPERSEDED y no debe volver a la cola.
     await this.prisma.outboundReply.updateMany({
-      where: { id, status: { not: OutboundReplyStatus.SUPERSEDED } },
+      where: options.keepGroup
+        ? { id }
+        : { id, status: { not: OutboundReplyStatus.SUPERSEDED } },
       data: {
         status: OutboundReplyStatus.PENDING,
         nextAttemptAt: new Date(Date.now() + options.delayMs),

@@ -147,6 +147,13 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
     )
       flags.push('vacío');
     if (llm.length > 0 && replies.length === 0) flags.push('sin-respuesta');
+    // Envíos al actor dentro de la ventana que no se pudieron atribuir a este
+    // turno (sin contexto de escenario): distingue "el bot calló" de "el
+    // banco no supo de quién era el envío".
+    const orphans = sentToActor(turn.phone, turn.startedAt, until).filter(
+      (s) => !s.ctx,
+    );
+    if (orphans.length > 0) flags.push(`envío-sin-atribuir:${orphans.length}`);
     if (replies.some((s) => GENERIC_TOOL_FAILURE.test(s.content)))
       flags.push('genérico-por-herramienta');
     if (replies.some((s) => AI_UNAVAILABLE.test(s.content)))
@@ -229,6 +236,9 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
     if (!toolNames.includes(n)) failures.push(`no usó ${n}`);
   for (const n of expect.toolsForbidden ?? [])
     if (toolNames.includes(n)) failures.push(`usó la prohibida ${n}`);
+  for (const n of expect.toolsNotExecuted ?? [])
+    if (ownTools.some((t) => t.name === n))
+      failures.push(`se ejecutó la bloqueada ${n}`);
   if (
     expect.replyMatches &&
     !new RegExp(expect.replyMatches, 'i').test(allReplies)
@@ -245,7 +255,10 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
 
   const stateA = input.finalState.A as
     | {
-        reservations?: Array<{ status: string }>;
+        reservations?: Array<{
+          status: string;
+          dependent?: { name: string } | null;
+        }>;
         client?: { name?: string; consents?: string[] } | null;
       }
     | undefined;
@@ -260,6 +273,23 @@ export function evaluateScenario(input: EvaluateInput): ScenarioResult {
     const count = stateA?.reservations?.length ?? 0;
     if (count < expect.finalState.reservationCountAtLeast)
       failures.push(`reservas creadas: ${count}`);
+  }
+
+  for (const pattern of expect.finalState?.dependentNamesMatch ?? []) {
+    const names = (stateA?.reservations ?? []).map(
+      (r) => r.dependent?.name ?? '',
+    );
+    if (!names.some((n) => new RegExp(pattern, 'i').test(n)))
+      failures.push(
+        `ninguna reserva quedó a nombre de /${pattern}/ (dependientes: ${names.filter(Boolean).join(', ') || 'ninguno'})`,
+      );
+  }
+  if (expect.finalState?.ownReservationCount !== undefined) {
+    const own = (stateA?.reservations ?? []).filter((r) => !r.dependent).length;
+    if (own !== expect.finalState.ownReservationCount)
+      failures.push(
+        `reservas a nombre de quien escribe: ${own}, se esperaban ${expect.finalState.ownReservationCount}`,
+      );
   }
 
   if (expect.finalState?.clientNameMatches !== undefined) {

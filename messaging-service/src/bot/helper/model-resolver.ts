@@ -1,5 +1,5 @@
-import { DEFAULT_MODELS } from '../constants/default-models';
-import { AiProviderType } from '../ai/interface/AiProviderType';
+import { DEFAULT_MODELS } from 'src/bot/constants/default-models';
+import { AiProviderType } from 'src/bot/ai/interface/AiProviderType';
 
 export function resolveModel(
   provider: AiProviderType,

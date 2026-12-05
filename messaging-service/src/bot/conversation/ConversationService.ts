@@ -1,4 +1,6 @@
 import { warningsOf } from './image-warning';
+import { neutralizeReservedMarkers } from './reserved-markers';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   BadRequestException,
   Injectable,
@@ -18,7 +20,10 @@ import { UpdateContextDto } from './dto/UpdateContext.dto';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { PINNED_MEMORY_KEY, pinEntry } from './pinned-memory';
-import { TEAM_ANSWER_KEY, TEAM_ANSWER_RESUME_MS } from '../router/team-reply';
+import {
+  TEAM_ANSWER_KEY,
+  TEAM_ANSWER_RESUME_MS,
+} from 'src/bot/router/team-reply';
 
 const CLOSED_STATUSES: ConversationStatus[] = [
   ConversationStatus.COMPLETED,
@@ -148,7 +153,7 @@ export class ConversationService {
     }
 
     this.logger.log(
-      `Nueva conversación: ${dto.phoneNumber} → bot ${dto.botConfigId}`,
+      `Nueva conversación: ${maskPhone(dto.phoneNumber)} → bot ${dto.botConfigId}`,
     );
 
     const conversation = await this.prisma.conversation.create({
@@ -183,7 +188,7 @@ export class ConversationService {
     botConfigId: string,
     phoneNumber: string,
     since: Date,
-  ): Promise<{ id: string; createdAt: Date; answersPhoto: boolean } | null> {
+  ): Promise<{ id: string; createdAt: Date } | null> {
     const conversation = await this.prisma.conversation.findFirst({
       where: { botConfigId, phoneNumber },
       orderBy: { createdAt: 'desc' },
@@ -205,14 +210,13 @@ export class ConversationService {
       orderBy: { createdAt: 'desc' },
       select: { id: true, createdAt: true },
     });
-    return message
-      ? { ...message, answersPhoto: context[TEAM_ANSWER_KEY] === message.id }
-      : null;
+    return message;
   }
 
   async teamAnswerToResume(
     conversationId: string,
     context: ConversationContext,
+    waitMinutes: number,
     now = Date.now(),
   ): Promise<{ id: string; content: string; createdAt: Date } | null> {
     const id = context[TEAM_ANSWER_KEY];
@@ -223,7 +227,9 @@ export class ConversationService {
         conversationId,
         direction: MessageDirection.OUTBOUND,
         processedBy: 'human',
-        createdAt: { gte: new Date(now - TEAM_ANSWER_RESUME_MS) },
+        createdAt: {
+          gte: new Date(now - waitMinutes * 60_000 - TEAM_ANSWER_RESUME_MS),
+        },
       },
       select: { id: true, content: true, createdAt: true },
     });
@@ -574,7 +580,7 @@ export class ConversationService {
       )
       .map((m) => ({
         id: m.id,
-        content: m.content,
+        content: neutralizeReservedMarkers(m.content),
         hasImage: m.hasImage,
         waMessageId: m.waMessageId,
         createdAt: m.createdAt,
@@ -593,7 +599,9 @@ export class ConversationService {
         content: this.truncateChars(
           msg.processedBy === 'human'
             ? markTeamMessage(msg.content)
-            : msg.content,
+            : msg.direction === MessageDirection.INBOUND
+              ? neutralizeReservedMarkers(msg.content)
+              : msg.content,
           MAX_MESSAGE_CHARS,
         ),
       })),
@@ -1128,7 +1136,7 @@ export class ConversationService {
 
     if (!conv) return null;
 
-    this.logger.log(`Reabriendo conversación: ${phoneNumber}`);
+    this.logger.log(`Reabriendo conversación: ${maskPhone(phoneNumber)}`);
 
     return this.prisma.conversation.update({
       where: { id: conv.id },
@@ -1186,46 +1194,59 @@ export class ConversationService {
     return { active, waitingPayment, completed, abandoned };
   }
 
-  async acquireLock(conversationId: string): Promise<boolean> {
+  /**
+   * Toma el lock del turno. `owner` identifica a quien lo toma: solo ese dueño
+   * podrá renovarlo o liberarlo (evita que un turno vencido libere el lock de
+   * otro). Sin `owner` se comporta como antes.
+   */
+  async acquireLock(conversationId: string, owner?: string): Promise<boolean> {
     try {
       const result = await this.prisma.$executeRaw`
       UPDATE "Conversation"
       SET 
         processing = true,
         "lockedUntil" = NOW() + INTERVAL '120 seconds',
+        "lockOwner" = ${owner ?? null},
         "updatedAt" = NOW()
       WHERE 
         id = ${conversationId}
         AND (processing = false OR "lockedUntil" < NOW())
     `;
       return result > 0;
-    } catch {
+    } catch (error) {
+      // Sin este registro un fallo de la base (p. ej. migración sin aplicar)
+      // se vería como «bloqueada por otro proceso» y el bot callaría sin pista.
+      this.logger.error(
+        `No se pudo tomar el lock de la conversación ${conversationId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
     }
   }
 
-  async releaseLock(conversationId: string): Promise<void> {
-    await this.prisma.conversation.update({
-      where: { id: conversationId },
+  /** Extiende el plazo del lock si `owner` aún lo tiene. */
+  async renewLock(conversationId: string, owner: string): Promise<boolean> {
+    const result = await this.prisma.$executeRaw`
+      UPDATE "Conversation"
+      SET "lockedUntil" = NOW() + INTERVAL '120 seconds'
+      WHERE id = ${conversationId}
+        AND processing = true
+        AND "lockOwner" = ${owner}
+    `;
+    return result > 0;
+  }
+
+  /** Con `owner`, libera solo si el lock sigue siendo suyo. */
+  async releaseLock(conversationId: string, owner?: string): Promise<void> {
+    await this.prisma.conversation.updateMany({
+      where: owner
+        ? { id: conversationId, lockOwner: owner }
+        : { id: conversationId },
       data: {
         processing: false,
         lockedUntil: null,
+        lockOwner: null,
       },
     });
-  }
-
-  async isLocked(conversationId: string): Promise<boolean> {
-    const conv = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-      select: { processing: true, lockedUntil: true },
-    });
-    if (!conv) return false;
-    if (!conv.processing) return false;
-    if (conv.processing && conv.lockedUntil && conv.lockedUntil < new Date()) {
-      await this.releaseLock(conversationId);
-      return false;
-    }
-    return true;
   }
 
   // ejecutar cada minuto con cron por si la conversacion muere
@@ -1240,6 +1261,7 @@ export class ConversationService {
       data: {
         processing: false,
         lockedUntil: null,
+        lockOwner: null,
       },
     });
 

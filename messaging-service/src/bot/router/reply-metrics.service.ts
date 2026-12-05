@@ -22,6 +22,14 @@ export type ReplyCounter =
   | 'technicalLeak'
   | 'askedDayNotSlots'
   | 'uncheckedDenial'
+  | 'claimUnbacked'
+  | 'claimRetried'
+  | 'claimReplaced'
+  | 'claimShadow'
+  | 'effectConfirmed'
+  | 'effectConfirmationShadow'
+  | 'effectConfirmationMissing'
+  | 'toolLoopExhausted'
   | 'audioTranscribed'
   | 'audioTooLong'
   | 'audioUntranscribed';
@@ -51,6 +59,14 @@ export class ReplyMetricsService {
     technicalLeak: 0,
     askedDayNotSlots: 0,
     uncheckedDenial: 0,
+    claimUnbacked: 0,
+    claimRetried: 0,
+    claimReplaced: 0,
+    claimShadow: 0,
+    effectConfirmed: 0,
+    effectConfirmationShadow: 0,
+    effectConfirmationMissing: 0,
+    toolLoopExhausted: 0,
     audioTranscribed: 0,
     audioTooLong: 0,
     audioUntranscribed: 0,

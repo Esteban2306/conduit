@@ -7,7 +7,7 @@ import { registerMessageQueues } from 'src/queue/message-queues.registration';
 import { OpsAlertService } from './whatsapp/alerts/OpsAlert.service';
 import { WebhookModule } from 'src/webhooks/webhook.module';
 import { OrchestratorModule } from 'src/core/orchestrator/orchestrator.module';
-import { forwardRef, Logger, Module, OnModuleInit } from '@nestjs/common';
+import { Logger, Module, OnModuleInit } from '@nestjs/common';
 import { GmailResendPlugin } from './email/resend/GmailResendPlugin';
 import { SmtpPlugin } from './email/smtp/SmtpBrevoPlugin';
 import { BaileysPlugin } from './whatsapp/baileys/BaileysPlugin';
@@ -16,10 +16,11 @@ import { ChannelRouter } from './router/ChannelRouter';
 import { ChannelPluginFactory } from './factories/ChannelPluginFactory';
 import { BaileysSessionManager } from './whatsapp/baileys/BaileysSessionManager';
 import { BotRouter } from 'src/bot/router/BotRouter';
+import { ChannelBridge } from 'src/bot/router/channel-bridge';
 import { BotModule } from 'src/bot/bot.module';
 import { EventModule } from 'src/infra/events/event.module';
 import { BaileysMessageSender } from './whatsapp/baileys/BaileysMessageSender';
-import { messageReceiptTracker } from './whatsapp/baileys/MessageReceiptTracker';
+import { MessageReceiptTracker } from './whatsapp/baileys/MessageReceiptTracker';
 import { ConnectionController } from './whatsapp/Connection.controller';
 import { WhatsAppConnectionService } from './whatsapp/WhatsAppConnection.service';
 import { LineAdoptionService } from './whatsapp/LineAdoption.service';
@@ -28,12 +29,12 @@ import { restoreSessions } from './whatsapp/restore-sessions';
 import { WhatsAppConnectionOrchestrator } from './whatsapp/WhatsAppConnectionOrchestrator';
 import { BotSentMessageRegistry } from 'src/channels/whatsapp/baileys/BotSentMessageRegistry';
 import { AuthModule } from 'src/auth/auth.module';
-import { WhatsAppContactModule } from './whatsapp/contacts/whatsapp-contact.module';
+import { WhatsAppContactModule } from 'src/shared/whatsapp/contacts/whatsapp-contact.module';
 import { SentMessageStore } from './whatsapp/baileys/SentMessageStore';
 
 @Module({
   imports: [
-    forwardRef(() => BotModule),
+    BotModule,
     EventModule,
     AuthModule,
     WhatsAppContactModule,
@@ -56,7 +57,7 @@ import { SentMessageStore } from './whatsapp/baileys/SentMessageStore';
     NumberConflictHandler,
     BaileysSessionManager,
     WhatsAppConnectionService,
-    messageReceiptTracker,
+    MessageReceiptTracker,
     BotSentMessageRegistry,
     SentMessageStore,
     OutboundReplyService,
@@ -72,7 +73,7 @@ import { SentMessageStore } from './whatsapp/baileys/SentMessageStore';
     BaileysMessageSender,
     BaileysSessionManager,
     WhatsAppConnectionService,
-    messageReceiptTracker,
+    MessageReceiptTracker,
     BotSentMessageRegistry,
     OutboundReplyService,
   ],
@@ -83,11 +84,25 @@ export class ChannelsModule implements OnModuleInit {
   constructor(
     private readonly sessionManager: BaileysSessionManager,
     private readonly botRouter: BotRouter,
+    private readonly bridge: ChannelBridge,
+    private readonly receiptTracker: MessageReceiptTracker,
+    private readonly outbox: OutboundReplyService,
     private readonly connections: WhatsAppConnectionService,
     private readonly numberConflicts: NumberConflictHandler,
   ) {}
 
   async onModuleInit() {
+    // Debe ocurrir antes de restoreSessions: sin esto los mensajes entrantes
+    // de las sesiones restauradas no tendrían a quién entregarse.
+    this.bridge.register({
+      hasSession: (id) => !!this.sessionManager.get(id),
+      markRead: (id, keys) => this.sessionManager.readMessages(id, keys),
+      isChatActive: (key, withinMs) =>
+        this.receiptTracker.isChatActive(key, withinMs),
+      isTyping: (key) => this.receiptTracker.isTyping(key),
+      msSinceActive: (key) => this.receiptTracker.msSinceActive(key),
+      supersedeUnsent: (id) => this.outbox.supersedeUnsent(id),
+    });
     this.sessionManager.setBotRouter(this.botRouter);
     this.sessionManager.setNumberConflictHandler(this.numberConflicts.handle);
 

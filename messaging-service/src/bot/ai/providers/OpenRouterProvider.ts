@@ -4,7 +4,7 @@ import {
   AnalyzeImageInput,
   GenerateTextInput,
   GenerateTextResult,
-} from '../interface/AiProvider';
+} from 'src/bot/ai/interface/AiProvider';
 import { ImageOptimizer } from 'src/bot/helper/ImageOptimizer';
 
 @Injectable()

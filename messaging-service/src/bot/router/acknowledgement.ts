@@ -1,4 +1,4 @@
-import { normalizeText } from '../intent/normalize';
+import { normalizeText } from 'src/bot/intent/normalize';
 
 /**
  * Palabras que, solas o combinadas entre sí, solo acusan recibo o se

@@ -39,3 +39,17 @@ export function withoutRepeatedGreeting(reply: string): string {
   if (trimmed === '') return reply;
   return trimmed.charAt(0).toLocaleUpperCase('es') + trimmed.slice(1);
 }
+
+const GREETS =
+  /(?<!\p{L})(?:hola|holi|buen(?:os|as)\s+(?:d[ií]as|tardes|noches)|bienvenid[ao]|saludarte)(?!\p{L})/iu;
+const GREETING_REACH = 120;
+
+export function withIntroduction(
+  reply: string,
+  identity: { agent: string; business: string } | null,
+): string {
+  if (!identity) return reply;
+  const opening = reply.slice(0, GREETING_REACH);
+  if (GREETS.test(opening) || opening.includes(identity.agent)) return reply;
+  return `¡Hola! 🌿 Soy ${identity.agent} de ${identity.business}.\n\n${reply}`;
+}

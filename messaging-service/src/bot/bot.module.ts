@@ -15,8 +15,10 @@ import { ConversationService } from './conversation/ConversationService';
 import { ConversationSummarizer } from './conversation/ConversationSummarizer';
 import { ProactiveMessageRecorder } from './conversation/ProactiveMessageRecorder';
 import { BotRouter } from './router/BotRouter';
-import { ChannelsModule } from 'src/channels/channels.module';
-import { forwardRef } from '@nestjs/common';
+import { ChannelBridge } from './router/channel-bridge';
+import { ImageTurnService } from './router/ImageTurnService';
+import { TurnProcessor } from './router/TurnProcessor';
+import { RETAINED_IMAGES, RetainedImages } from './router/retained-images';
 import { ImageAnalysisService } from './ai/ImageAnalysisService';
 import { AudioTranscriptionService } from './ai/AudioTranscriptionService';
 import { LegacyImageUsageService } from './ai/LegacyImageUsage.service';
@@ -48,10 +50,14 @@ import { IntentHandler } from './intent/IntentHandler';
 import { IntentResolver } from './intent/IntentResolver';
 import { IntentMetricsService } from './intent/intent-metrics.service';
 import { IntentController } from './intent/Intent.controller';
+import { ClaimRuleController } from './claims/Claim.controller';
+import { ClaimRuleRepository } from './claims/ClaimRuleRepository.service';
+import { ClaimGuardService } from './claims/ClaimGuard.service';
+import { EvidenceSource } from './claims/EvidenceSource.service';
 import { AiOutageDigestService } from './tools/AiOutageDigest.service';
 import { BotEscalationService } from './tools/BotEscalation.service';
 import { SecurityModule } from 'src/shared/security/security.module';
-import { WhatsAppContactModule } from 'src/channels/whatsapp/contacts/whatsapp-contact.module';
+import { WhatsAppContactModule } from 'src/shared/whatsapp/contacts/whatsapp-contact.module';
 import { OrchestratorModule } from 'src/core/orchestrator/orchestrator.module';
 import { AiErrorClassifier } from './ai/AiErrorClassifier';
 import { ToolDefinitionController } from './tools/ToolDefinition.controller';
@@ -64,7 +70,6 @@ import { SystemPauseService } from './pause/SystemPause.service';
 @Module({
   imports: [
     BotConfigModule,
-    forwardRef(() => ChannelsModule),
     PromptModule,
     SecurityModule,
     OrchestratorModule,
@@ -77,6 +82,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
     ConversationAdminController,
     MutedContactsController,
     IntentController,
+    ClaimRuleController,
     SystemPauseController,
     SpecialistController,
     SpecialistModelController,
@@ -91,6 +97,13 @@ import { SystemPauseService } from './pause/SystemPause.service';
     ConversationSummarizer,
     ProactiveMessageRecorder,
     BotRouter,
+    ChannelBridge,
+    ImageTurnService,
+    TurnProcessor,
+    {
+      provide: RETAINED_IMAGES,
+      useFactory: () => new RetainedImages(),
+    },
     AiModelSelectorService,
     AiProviderFactory,
     AiOrchestrator,
@@ -121,6 +134,9 @@ import { SystemPauseService } from './pause/SystemPause.service';
     AiOutageDigestService,
     IntentResolver,
     IntentRepository,
+    ClaimRuleRepository,
+    EvidenceSource,
+    ClaimGuardService,
     HardRulesService,
     HandoffService,
     IntentAiClassifier,
@@ -132,6 +148,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
     BotConfigModule,
     ConversationService,
     BotRouter,
+    ChannelBridge,
     AiOrchestrator,
     AiModelSelectorService,
     SpecialistRuntime,

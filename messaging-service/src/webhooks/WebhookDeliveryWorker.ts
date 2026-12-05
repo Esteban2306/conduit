@@ -7,15 +7,26 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Job, UnrecoverableError, Worker } from 'bullmq';
 import axios from 'axios';
+import * as http from 'node:http';
+import * as https from 'node:https';
 import * as crypto from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
 import { QUEUE_NAMES } from 'src/queue/queues';
 import type { WebhookDeliveryJob } from './WebhookDispatcher';
+import {
+  assertSafeOutboundUrl,
+  OutboundUrlError,
+  safeLookup,
+} from 'src/shared/security/outbound-url';
 import { closeWorkerGracefully } from 'src/queue/BullMQ/close-worker';
+import { logWorkerConnectionErrors } from 'src/queue/BullMQ/worker-connection-log';
 
 /** 4xx que sí vale la pena reintentar: el receptor pide esperar. */
 const RETRYABLE_CLIENT_STATUSES = new Set([408, 425, 429]);
 const TUNNEL_ERROR_HEADER = 'ngrok-error-code';
+
+const SAFE_HTTP_AGENT = new http.Agent({ lookup: safeLookup });
+const SAFE_HTTPS_AGENT = new https.Agent({ lookup: safeLookup });
 
 @Injectable()
 export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
@@ -40,6 +51,7 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         concurrency: 5,
       },
     );
+    logWorkerConnectionErrors(this.worker, this.logger, 'webhooks');
 
     this.worker.on('failed', (job, error) => {
       if (!job) return;
@@ -92,8 +104,10 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
     let httpStatus: number | null = null;
     let responseBody: string | null = null;
     let tunnelOffline = false;
+    let blockedDestination = false;
 
     try {
+      await assertSafeOutboundUrl(delivery.webhook.url);
       const response = await axios.post(delivery.webhook.url, body, {
         headers: {
           'Content-Type': 'application/json',
@@ -107,11 +121,23 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         // Se envía el string exacto que se firmó, sin re-serializar.
         transformRequest: [(data: string) => data],
         validateStatus: () => true,
+        // Sin redirecciones: un 3xx hacia un host interno saltaría la validación.
+        maxRedirects: 0,
+        // Valida la IP en la conexión misma (anti DNS rebinding).
+        httpAgent: SAFE_HTTP_AGENT,
+        httpsAgent: SAFE_HTTPS_AGENT,
       });
       httpStatus = response.status;
       responseBody = this.truncate(response.data);
       tunnelOffline = Boolean(response.headers?.[TUNNEL_ERROR_HEADER]);
     } catch (error) {
+      // axios envuelve el error del `lookup` del agente: se mira también su code/cause.
+      const code = (error as { code?: string })?.code;
+      const causeCode = (error as { cause?: { code?: string } })?.cause?.code;
+      blockedDestination =
+        error instanceof OutboundUrlError ||
+        code === 'EBLOCKED' ||
+        causeCode === 'EBLOCKED';
       responseBody = error instanceof Error ? error.message : String(error);
     }
 
@@ -132,6 +158,12 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         `Webhook ${delivery.eventType} entregado a ${delivery.webhook.url} | ${httpStatus}`,
       );
       return;
+    }
+
+    if (blockedDestination) {
+      throw new UnrecoverableError(
+        `Destino bloqueado por la política de salida. ${responseBody ?? ''}`,
+      );
     }
 
     const reason = `HTTP ${httpStatus ?? 'sin respuesta'}: ${responseBody ?? ''}`;

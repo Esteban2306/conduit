@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { capabilitySchema } from '../contracts';
+import { capabilitySchema } from 'src/bot/specialists/contracts';
 import { MAX_RANGE_DAYS, MODE_VALUES } from './specialist-verification.schemas';
 
 const id = z.string().min(1).max(64);

@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsISO8601, IsOptional, IsString, IsUrl } from 'class-validator';
+import { IsIn, IsISO8601, IsOptional, IsString } from 'class-validator';
+import { IsSafeOutboundUrl } from 'src/shared/security/is-safe-outbound-url.decorator';
 
 export class MessageOptionsDto {
   @ApiPropertyOptional({
@@ -27,7 +28,7 @@ export class MessageOptionsDto {
   priority?: 'low' | 'normal' | 'high';
 
   @ApiPropertyOptional({ example: 'https://miapp.com/webhooks/mensajes' })
-  @IsUrl({}, { message: 'webhookUrl debe ser una URL válida' })
+  @IsSafeOutboundUrl({ message: 'webhookUrl debe ser una URL http(s) pública' })
   @IsOptional()
   webhookUrl?: string;
 

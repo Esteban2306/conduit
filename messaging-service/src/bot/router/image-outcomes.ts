@@ -1,4 +1,4 @@
-import { IMAGE_ANALYSIS_CAPABILITY } from '../specialists/constants';
+import { IMAGE_ANALYSIS_CAPABILITY } from 'src/bot/specialists/constants';
 
 interface CapabilityVerdict {
   capability: string;

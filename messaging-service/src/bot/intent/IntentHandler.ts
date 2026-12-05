@@ -1,17 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { proposesSeveralSlots } from './slot-proposal';
-import { isLidAddress } from 'src/channels/whatsapp/utils/jid.util';
-import { HandoffService } from '../handoff/Handoff.service';
-import { ConversationService } from '../conversation/ConversationService';
-import { BotEscalationService } from '../tools/BotEscalation.service';
-import { ResolvedTool } from '../tools/ToolDefinitionService';
-import { ToolExecutorService } from '../tools/ToolExecutor.service';
+import { isLidAddress } from 'src/shared/whatsapp/jid.util';
+import { HandoffService } from 'src/bot/handoff/Handoff.service';
+import { ConversationService } from 'src/bot/conversation/ConversationService';
+import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
+import { ResolvedTool } from 'src/bot/tools/ToolDefinitionService';
+import { ToolExecutorService } from 'src/bot/tools/ToolExecutor.service';
 import { HardRulesService } from './HardRules.service';
 import {
   AI_CLASSIFIER_MAX_WORDS,
   IntentAiClassifier,
 } from './IntentAiClassifier';
-import { BotIntentSet, IntentRepository } from './IntentRepository.service';
+import {
+  BotIntentSet,
+  IntentRepository,
+  UNNAMED_AGENT,
+  UNNAMED_BUSINESS,
+} from './IntentRepository.service';
 import { Classification, IntentResolver } from './IntentResolver';
 import { IntentMetricsService } from './intent-metrics.service';
 import {
@@ -337,6 +342,19 @@ export class IntentHandler {
     return { handled: true };
   }
 
+  async identity(
+    botConfigId: string,
+  ): Promise<{ agent: string; business: string } | null> {
+    try {
+      const { agent, business } = await this.repository.forBot(botConfigId);
+      return agent === UNNAMED_AGENT || business === UNNAMED_BUSINESS
+        ? null
+        : { agent, business };
+    } catch {
+      return null;
+    }
+  }
+
   private activeFlow(turn: IntentTurn, set: BotIntentSet): IntentRecord | null {
     const flow = turn.context[ACTIVE_FLOW_KEY] as
       | { intent?: string; until?: string }
@@ -587,6 +605,9 @@ export class IntentHandler {
       }
     }
 
+    // Esta ruta no usa `effectMode`: la respuesta sale de la plantilla del
+    // negocio sobre el cuerpo (sin modelo de por medio), así que el servidor
+    // ya es quien redacta lo que ve la clienta.
     const outcome = await this.toolExecutor.execute({
       toolDefinitionId: resolved.definitionId,
       conversationId: turn.conversationId,

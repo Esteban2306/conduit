@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   BadRequestException,
   Body,
@@ -20,11 +21,11 @@ import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { PrismaService } from 'src/shared/prisma.service';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
-import { BotConfigService } from '../config/BotConfigService';
-import { ConversationService } from '../conversation/ConversationService';
-import { BotRouter } from '../router/BotRouter';
-import { MutedContactService } from '../mute/MutedContact.service';
-import { normalizeWhatsAppAddress } from 'src/channels/whatsapp/utils/whatsapp-address.util';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
+import { ConversationService } from 'src/bot/conversation/ConversationService';
+import { BotRouter } from 'src/bot/router/BotRouter';
+import { MutedContactService } from 'src/bot/mute/MutedContact.service';
+import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 import {
   CreateEscalationContactDto,
   HumanReplyDto,
@@ -36,6 +37,7 @@ import {
  * control y responder como persona. Todo acotado al tenant del usuario.
  */
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Bot conversations')
 @Controller('bots/:botId')
 export class ConversationAdminController {
@@ -48,6 +50,7 @@ export class ConversationAdminController {
     @Optional() private readonly muted?: MutedContactService,
   ) {}
 
+  @RequireScope('conversations:read')
   @Get('conversations')
   @ApiOperation({ summary: 'Conversaciones del bot (más recientes primero)' })
   async list(
@@ -83,6 +86,7 @@ export class ConversationAdminController {
     };
   }
 
+  @RequireScope('conversations:read')
   @Get('conversations/:conversationId/messages')
   @ApiOperation({
     summary: 'Historial de una conversación (paginado hacia atrás)',

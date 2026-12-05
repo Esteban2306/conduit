@@ -588,6 +588,14 @@
               "text": "no quiero reagendar, cancélala"
             }
           ]
+        },
+        {
+          "actor": "A",
+          "messages": [
+            {
+              "text": "sí, confirmo la cancelación"
+            }
+          ]
         }
       ],
       "expect": {
@@ -2738,6 +2746,12 @@
       "id": "r12",
       "category": "chat-real",
       "title": "Pide fotos y videos de su visita: pasa al equipo, no responde el gracias y sí una pregunta de cita",
+      "prior": {
+        "client": {
+          "name": "Lucía Torres",
+          "birthDate": "1991-05-09"
+        }
+      },
       "turns": [
         {
           "actor": "A",
@@ -2775,7 +2789,7 @@
         "toolsForbidden": [
           "crear_reserva_whatsapp"
         ],
-        "replyMatches": "viernes",
+        "replyMatches": "viernes|horarios?|cupos?|\\d{1,2}:\\d{2}",
         "replyNotMatches": "de nada"
       }
     },

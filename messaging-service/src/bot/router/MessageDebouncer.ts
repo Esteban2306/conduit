@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 
 interface ScheduledTurn {
   timer: NodeJS.Timeout;
@@ -6,7 +6,7 @@ interface ScheduledTurn {
 }
 
 @Injectable()
-export class MessageDebouncer {
+export class MessageDebouncer implements OnModuleDestroy {
   private readonly logger = new Logger(MessageDebouncer.name);
   private readonly pending = new Map<string, ScheduledTurn>();
 
@@ -27,6 +27,12 @@ export class MessageDebouncer {
       }, delayMs),
     };
     this.pending.set(key, entry);
+  }
+
+  /** Al apagar, un timer vivo dispararía el turno contra una base y un socket ya cerrados. */
+  onModuleDestroy(): void {
+    for (const entry of this.pending.values()) clearTimeout(entry.timer);
+    this.pending.clear();
   }
 
   hasPending(key: string): boolean {

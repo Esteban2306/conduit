@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Controller,
   Get,
@@ -16,6 +17,7 @@ import { PrismaService } from 'src/shared/prisma.service';
 import { DLQHandler } from './DLQHandler';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('ops')
 @ApiTags('Dead letters')
 @Controller('dead-letters')
 export class DeadLetterController {

@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { ConversationService } from 'src/bot/conversation/ConversationService';

@@ -1,7 +1,10 @@
 import { promises as fs } from 'fs';
-import { DryRunInput, DryRunOutcome } from '../SpecialistRuntime';
-import { outputSchemaDocumentSchema } from '../contracts';
-import { ModelPrice, estimateCostUsd } from '../pricing';
+import {
+  DryRunInput,
+  DryRunOutcome,
+} from 'src/bot/specialists/SpecialistRuntime';
+import { outputSchemaDocumentSchema } from 'src/bot/specialists/contracts';
+import { ModelPrice, estimateCostUsd } from 'src/bot/specialists/pricing';
 import { EvalCase, bankFingerprint, sha256 } from './eval-case';
 import {
   CaseResult,

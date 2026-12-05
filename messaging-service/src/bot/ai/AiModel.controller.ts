@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import { Controller, Optional, Param, Patch, UseGuards } from '@nestjs/common';
 import { AiModelRole } from '@prisma/client';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -6,12 +7,13 @@ import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { maskSecrets } from 'src/shared/security/mask-secrets';
 import { PrismaService } from 'src/shared/prisma.service';
-import { BotConfigService } from '../config/BotConfigService';
-import { AI_MODEL_PUBLIC_SELECT } from '../dto/ai-model-public';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
+import { AI_MODEL_PUBLIC_SELECT } from 'src/bot/dto/ai-model-public';
 import { AiOrchestrator } from './AiOrchestrator';
 import { AudioTranscriptionService } from './AudioTranscriptionService';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Bot Config')
 @Controller('bot/config')
 export class AiModelController {

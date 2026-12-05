@@ -8,8 +8,8 @@ jest.mock('@whiskeysockets/baileys', () => ({
 let idSeq = 0;
 
 const typing = { fn: (_length: number): number => 0 };
-jest.mock('src/channels/whatsapp/baileys/human-timing', () => ({
-  ...jest.requireActual('src/channels/whatsapp/baileys/human-timing'),
+jest.mock('src/shared/whatsapp/human-timing', () => ({
+  ...jest.requireActual('src/shared/whatsapp/human-timing'),
   typingMs: (length: number) => typing.fn(length),
 }));
 
@@ -50,9 +50,9 @@ interface Variant {
 }
 
 const CURRENT: Variant = {
-  name: 'actual (tipeo 45-70 ms/car, tope 5 s; pausa 6-30 s)',
+  name: 'actual (tipeo 45-70 ms/car, tope 9 s; pausa 6-30 s)',
   typingMsPerChar: [45, 70],
-  typingCapMs: 5000,
+  typingCapMs: 9000,
   crossChat: { msPerChar: 120, minMs: 6000, maxMs: 30000 },
 };
 
@@ -349,6 +349,12 @@ describe('perfil de ritmo de envío (código real, reloj simulado)', () => {
         crossChat: { msPerChar: 0, minMs: 0, maxMs: 0 },
       },
       CURRENT,
+      {
+        name: 'anterior (tope 5 s)',
+        typingMsPerChar: [45, 70],
+        typingCapMs: 5000,
+        crossChat: { msPerChar: 120, minMs: 6000, maxMs: 30000 },
+      },
       {
         name: 'B + tipeo 90-130 ms/car, tope 9 s',
         typingMsPerChar: [90, 130],

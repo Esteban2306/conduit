@@ -1,13 +1,17 @@
 import * as Joi from 'joi';
-import { ZonedClock } from '../channels/whatsapp/utils/zoned-clock';
+import { ZonedClock } from 'src/shared/whatsapp/zoned-clock';
 
 export const configValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().default(3001),
-  API_SECRET_KEY: Joi.string().required(),
   FRONTEND_URL: Joi.string().uri().default('http://localhost:3000'),
+  // Salida HTTP (anti-SSRF): en producción se bloquean hosts internos salvo estas excepciones.
+  OUTBOUND_ALLOW_PRIVATE_HOSTS: Joi.string().valid('true', 'false').optional(),
+  OUTBOUND_ALLOWED_HOSTS: Joi.string().allow('').optional(),
+  // Saltos de proxy de confianza (Railway = 1) para leer la IP real del cliente.
+  TRUST_PROXY_HOPS: Joi.number().integer().min(0).default(0),
 
   JWT_SECRET: Joi.string().min(32).required(),
 
@@ -108,7 +112,6 @@ export interface AppConfig {
   app: {
     nodeEnv: string;
     port: number;
-    apiSecretKey: string;
     frontendUrl: string;
   };
   jwt: {
@@ -192,7 +195,6 @@ export const configFactory = (): AppConfig => ({
   app: {
     nodeEnv: process.env.NODE_ENV ?? '',
     port: parseInt(process.env.PORT ?? '3001', 10),
-    apiSecretKey: process.env.API_SECRET_KEY ?? '',
     frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:3000',
   },
   jwt: {

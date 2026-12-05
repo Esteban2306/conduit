@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   BadRequestException,
   Controller,
@@ -16,6 +17,7 @@ import {
 } from './LegacyImageUsage.service';
 
 @UseGuards(ApiAuthGuard, TenantAdminGuard)
+@RequireScope('bot:admin')
 @ApiTags('Specialists')
 @Controller('image-analysis')
 export class LegacyImageUsageController {

@@ -1,0 +1,38 @@
+{
+  "rules": {
+    "booking.created_claim": {
+      "description": "Afirmar que una cita quedó agendada/pendiente exige haber creado o reagendado la reserva",
+      "mode": "ACTIVE",
+      "priority": 10,
+      "claimPatterns": [
+        "\\b(?:cita|reserva|turno)\\b.{0,60}\\b(?:quedo|queda|esta|fue|ha sido)\\b.{0,20}\\b(?:agendad[ao]|reservad[ao]|pendiente|apartad[ao]|separad[ao]|confirmad[ao]|registrad[ao]|cread[ao])\\b",
+        "\\b(?:ya|listo|lista)\\b.{0,30}\\b(?:te|le|la|lo)\\s(?:agende|reserve|aparte|separe|registre)\\b",
+        "\\b(?:queda|quedo)\\s(?:pendiente|apartad[ao])\\b.{0,80}\\b(?:anticipo|abono)\\b"
+      ],
+      "denyPatterns": [
+        "\\b(?:cuando|apenas|una vez|si)\\b.{0,40}\\b(?:quede|quedara|confirm|pagu|abon)",
+        "\\bno\\s(?:quedo|esta|pude|alcance)\\b",
+        "\\b(?:quieres|deseas|te parece)\\b"
+      ],
+      "ignoreQuestions": true,
+      "evidence": [
+        {
+          "kind": "tool",
+          "tools": ["crear_reserva_whatsapp", "reagendar_reserva_whatsapp"],
+          "scope": "turn"
+        },
+        {
+          "kind": "tool",
+          "tools": ["crear_reserva_whatsapp", "reagendar_reserva_whatsapp"],
+          "scope": "conversation",
+          "withinMinutes": 1440
+        }
+      ],
+      "remedy": {
+        "retryInstruction": "Si ya tienes todos los datos de la cita (servicio, día, hora y para quién es) y la clienta ya dijo que sí, crea la reserva ahora y responde según el resultado. Si falta algún dato, pídelo en una sola frase. No digas que quedó agendada ni pendiente de anticipo hasta que la herramienta lo confirme.",
+        "onExhausted": "REPLACE",
+        "fallbackText": "Perdona, todavía no alcancé a dejar la cita registrada. ¿Me confirmas los datos para hacerlo ahora?"
+      }
+    }
+  }
+}

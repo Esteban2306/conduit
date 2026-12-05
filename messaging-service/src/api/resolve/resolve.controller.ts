@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   BadRequestException,
   Controller,
@@ -12,6 +13,7 @@ import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 import { WhatsAppConnectionService } from 'src/channels/whatsapp/WhatsAppConnection.service';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('external')
 @ApiTags('Resolve')
 @Controller('resolve')
 export class ResolveController {

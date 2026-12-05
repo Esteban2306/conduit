@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -16,6 +17,7 @@ import { CreateToolDefinitionDto } from './dto/create-tool-definition.dto';
 import { UpdateToolDefinitionDto } from './dto/update-tool-definition.dto';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @Controller('bots/:botId/tools')
 export class ToolDefinitionController {
   constructor(private readonly tools: ToolDefinitionService) {}

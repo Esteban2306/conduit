@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -13,12 +14,13 @@ import { IntentMode } from '@prisma/client';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import type { JwtPayload } from 'src/auth/types/jwt.types';
-import { BotConfigService } from '../config/BotConfigService';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { IntentHandler } from './IntentHandler';
 import { IntentRepository } from './IntentRepository.service';
 import type { IntentInput } from './intent-validation';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @Controller('bots/:botId/intents')
 export class IntentController {
   constructor(

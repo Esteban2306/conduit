@@ -7,7 +7,7 @@ import {
   SettingsRepository,
 } from './repositories/SettingsRepository';
 import { PromptEngine } from './PromptEngine';
-import { BotConfigService } from '../config/BotConfigService';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { PrismaService } from 'src/shared/prisma.service';
 import { findUnknownToolReferences } from './tool-references';
 

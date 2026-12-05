@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AiModelTier, AiProvider } from '@prisma/client';
 import { isPlaceholderKey } from 'src/bot/ai/AiModelSelectorService';
-import { safeText } from '../contracts';
+import { safeText } from 'src/bot/specialists/contracts';
 
 export const SPECIALIST_MODEL_ROLES = ['IMAGE_ANALYSIS', 'FALLBACK'] as const;
 

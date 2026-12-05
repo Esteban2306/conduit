@@ -8,7 +8,7 @@ import {
   safeText,
   specialistKeySchema,
   MAX_PROMPT_LENGTH,
-} from '../contracts';
+} from 'src/bot/specialists/contracts';
 
 const changeNote = safeText(200).optional();
 const expectedVersion = z.number().int().min(1).optional();

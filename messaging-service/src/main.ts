@@ -1,4 +1,5 @@
-import { NestFactory, Reflector } from '@nestjs/core';
+import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
 import { ValidationPipe } from '@nestjs/common';
@@ -7,7 +8,7 @@ import cookieParser from 'cookie-parser';
 import { GlobalExceptionFilter } from './shared/filters/global-exception.filter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
     logger:
       process.env.NODE_ENV === 'production'
@@ -17,6 +18,11 @@ async function bootstrap() {
   const config = app.get(ConfigService);
   const port = config.get<number>('app.port');
   const nodeEnv = config.get<string>('app.nodeEnv');
+
+  // Detrás de un proxy (Railway) req.ip sería la IP del proxy y el límite por
+  // IP contaría a todos los clientes juntos. Solo se activa si se configura.
+  const trustProxyHops = config.get<number>('TRUST_PROXY_HOPS') ?? 0;
+  if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 
   app.use(cookieParser());
   app.useGlobalPipes(
@@ -37,6 +43,15 @@ async function bootstrap() {
   app.use((req: Request, res: any, next: any) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    // API de JSON: no debe renderizar nada. Swagger (solo desarrollo) usa scripts propios.
+    if (nodeEnv !== 'development') {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; frame-ancestors 'none'",
+      );
+    }
     if (nodeEnv === 'production') {
       res.setHeader(
         'Strict-Transport-Security',

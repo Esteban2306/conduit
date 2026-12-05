@@ -3,12 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from 'src/shared/prisma.service';
 import { maskSecrets } from 'src/shared/security/mask-secrets';
 import { ToolInvocationStatus } from '@prisma/client';
-import { TurnBudget } from '../ai/turn-budget';
+import { TurnBudget } from 'src/bot/ai/turn-budget';
 import {
   ResolvedTool,
   ToolDefinitionService,
-} from '../tools/ToolDefinitionService';
-import { ToolExecutorService } from '../tools/ToolExecutor.service';
+} from 'src/bot/tools/ToolDefinitionService';
+import { ToolExecutorService } from 'src/bot/tools/ToolExecutor.service';
 import { ContextSource } from './contracts';
 import { GroundingValue, GroundingValues } from './rule-evaluator';
 import { readPath, toGroundingValue } from './value-path';

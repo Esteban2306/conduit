@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { sleep } from 'src/shared/utils/sleep';
 import {
   ChannelSendPayload,
   ChannelSendResult,
@@ -11,11 +12,17 @@ import { BaileysSessionManager } from './BaileysSessionManager';
 import { randomBytes } from 'node:crypto';
 import { WASocket } from '@whiskeysockets/baileys';
 import { BotSentMessageRegistry } from 'src/channels/whatsapp/baileys/BotSentMessageRegistry';
-import { normalizeWhatsAppAddress } from '../utils/whatsapp-address.util';
-import { isLidAddress, phoneToJid } from '../utils/jid.util';
-import { WhatsAppContactService } from '../contacts/WhatsAppContactService';
+import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
+import { isLidAddress, phoneToJid } from 'src/shared/whatsapp/jid.util';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
-import { typingMs } from './human-timing';
+import { typingMs } from 'src/shared/whatsapp/human-timing';
+import {
+  PRESENCE_TIMEOUT_MS,
+  SEND_TIMEOUT_MS,
+  TimeoutError,
+  withTimeout,
+} from './with-timeout';
 
 @Injectable()
 export class BaileysPlugin implements IChannelPlugin {
@@ -151,16 +158,20 @@ export class BaileysPlugin implements IChannelPlugin {
 
       // "Escribiendo…" se hace por tramos: si el cliente vuelve a escribir, se
       // detiene en el acto y no sale una respuesta que ya no corresponde.
-      await sock.sendPresenceUpdate('composing', jid);
+      await this.presence(sock, 'composing', jid);
       const stopped = await this.typeFor(typingMs(clean.length), payload);
-      await sock.sendPresenceUpdate('paused', jid);
+      await this.presence(sock, 'paused', jid);
       if (stopped) return this.gated(stopped);
 
       const messageId =
         payload.messageId ??
         `3EB0${randomBytes(10).toString('hex').toUpperCase()}`;
       this.botSentRegistry.register(messageId);
-      const response = await sock.sendMessage(jid, { text }, { messageId });
+      const response = await withTimeout(
+        sock.sendMessage(jid, { text }, { messageId }),
+        SEND_TIMEOUT_MS,
+        'sendMessage',
+      );
 
       if (response?.key?.id) {
         if (response.key.id !== messageId) {
@@ -177,6 +188,14 @@ export class BaileysPlugin implements IChannelPlugin {
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (error instanceof TimeoutError) {
+        this.logger.error(`Send error: ${message}`);
+        return this.fail(
+          'SEND_TIMEOUT',
+          'WhatsApp no confirmó el envío: puede haber llegado.',
+          Boolean(payload.messageId),
+        );
+      }
       const isConnectionError = /connection|closed|timed out|socket/i.test(
         message,
       );
@@ -196,6 +215,22 @@ export class BaileysPlugin implements IChannelPlugin {
         raw: error,
       };
     }
+  }
+
+  private presence(
+    sock: WASocket,
+    state: 'composing' | 'paused',
+    jid: string,
+  ): Promise<void> {
+    return withTimeout(
+      sock.sendPresenceUpdate(state, jid),
+      PRESENCE_TIMEOUT_MS,
+      'sendPresenceUpdate',
+    ).catch((error: unknown) => {
+      this.logger.debug(
+        `No se pudo mostrar "${state}": ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   /** Un fallo al consultar la compuerta nunca bloquea una respuesta. */
@@ -218,7 +253,7 @@ export class BaileysPlugin implements IChannelPlugin {
   ): Promise<Exclude<SendGate, 'send'> | null> {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      await this.sleep(Math.min(1000, end - Date.now()));
+      await sleep(Math.min(1000, end - Date.now()));
       const verdict = await this.checkGate(payload);
       if (verdict !== 'send') return verdict;
     }
@@ -255,7 +290,11 @@ export class BaileysPlugin implements IChannelPlugin {
     if (cached !== null) return cached;
 
     try {
-      const waResult = await sock.onWhatsApp(phone);
+      const waResult = await withTimeout(
+        sock.onWhatsApp(phone),
+        PRESENCE_TIMEOUT_MS,
+        'onWhatsApp',
+      );
       const exists = waResult?.[0]?.exists ?? false;
       await this.contacts
         .saveExistence(connectionId, phone, exists)
@@ -282,10 +321,6 @@ export class BaileysPlugin implements IChannelPlugin {
 
   private randomInt(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private addInvisibleVariation(text: string): string {

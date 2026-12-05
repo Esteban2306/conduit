@@ -206,7 +206,7 @@ export async function startStack(
   const { ToolExecutorService } =
     await import('src/bot/tools/ToolExecutor.service');
   const { WhatsAppContactService } =
-    await import('src/channels/whatsapp/contacts/WhatsAppContactService');
+    await import('src/shared/whatsapp/contacts/WhatsAppContactService');
   const router = conduit.app.get(BotRouter);
   const internals = router as unknown as BotRouterInternals;
   const contacts = conduit.app.get(WhatsAppContactService);
@@ -253,6 +253,7 @@ export async function startStack(
   );
   log(`Leonice de pruebas en :${BENCH.leonicePort}`);
   await conduit.refreshToolNames();
+  await conduit.publishClaimRules();
   const hookDeadline = Date.now() + 60_000;
   for (;;) {
     const { rows } = await conduit.db.query<{ n: string }>(

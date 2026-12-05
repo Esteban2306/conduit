@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
-import { ZonedClock } from '../utils/zoned-clock';
+import { sleep } from 'src/shared/utils/sleep';
+import { ZonedClock } from 'src/shared/whatsapp/zoned-clock';
 
 /** Zona en la que se interpretan el horario activo y el corte del día. */
 export const DEFAULT_ACTIVE_HOURS_TIMEZONE = 'America/Bogota';
@@ -121,6 +122,7 @@ export class BaileysRateLimiter {
   private readonly conversationQueue: QueuedJob[] = [];
   private readonly campaignQueue: QueuedJob[] = [];
   private processing = false;
+  private exclusive: Promise<unknown> = Promise.resolve();
   private wake: (() => void) | null = null;
   private lastWaitLog: string | null = null;
 
@@ -284,6 +286,12 @@ export class BaileysRateLimiter {
     });
   }
 
+  runExclusive<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.exclusive.then(work);
+    this.exclusive = run.catch(() => undefined);
+    return run;
+  }
+
   enterReconnectThrottle(): void {
     this.reconnectThrottleUntil = Date.now() + this.RECONNECT_THROTTLE_MS;
     this.logger.warn('Modo throttle post-reconexión activado por 60 segundos');
@@ -367,7 +375,7 @@ export class BaileysRateLimiter {
           this.logWait(lane, wait);
           // Las esperas de conversación son de segundos; las de campaña
           // pueden durar horas y se cortan si entra una conversación.
-          if (lane === 'conversation') await this.sleep(wait.ms);
+          if (lane === 'conversation') await sleep(wait.ms);
           else await this.interruptibleSleep(wait.ms);
           continue;
         }
@@ -482,7 +490,7 @@ export class BaileysRateLimiter {
 
     let result: unknown;
     try {
-      result = await job.execute();
+      result = await this.runExclusive(job.execute);
     } catch (error) {
       this.handleFailure(job, { retryable: job.retryable, rejectWith: error });
       return;
@@ -764,10 +772,6 @@ export class BaileysRateLimiter {
 
   private randomInt(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((r) => setTimeout(r, ms));
   }
 
   /** Espera que termina antes si `wake()` se invoca (llegó una conversación). */

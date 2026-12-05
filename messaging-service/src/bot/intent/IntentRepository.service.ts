@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { IntentHandlerKind, IntentMode, Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
-import { BotConfigService } from '../config/BotConfigService';
+import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { CompiledIntent, compileIntent } from './IntentResolver';
 import { IntentInput, validateIntentInput } from './intent-validation';
 import {
@@ -19,6 +19,9 @@ import {
 } from './intent-types';
 import { fillTemplate } from './render-spec';
 import { IntentSchedule } from './schedule';
+
+export const UNNAMED_AGENT = 'tu asistente';
+export const UNNAMED_BUSINESS = 'nuestro equipo';
 
 export interface BotIntentSet {
   all: IntentRecord[];
@@ -275,8 +278,8 @@ export class IntentRepository {
       select: { agentName: true, companyName: true },
     });
     return {
-      agent: settings?.agentName?.trim() || 'tu asistente',
-      business: settings?.companyName?.trim() || 'nuestro equipo',
+      agent: settings?.agentName?.trim() || UNNAMED_AGENT,
+      business: settings?.companyName?.trim() || UNNAMED_BUSINESS,
     };
   }
 }

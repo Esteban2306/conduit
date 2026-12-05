@@ -9,8 +9,8 @@ jest.mock('@whiskeysockets/baileys', () => ({
   proto: {},
 }));
 
-import { chatKey, chatKeyPrefix } from 'src/channels/whatsapp/utils/chat-key';
-import { messageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
+import { chatKey, chatKeyPrefix } from 'src/shared/whatsapp/chat-key';
+import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
 import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
 
 const CONN = '1e93c204-5e78-4dca-bd5c-cbda632c91c9';
@@ -46,9 +46,9 @@ describe('chatKey', () => {
   });
 });
 
-describe('messageReceiptTracker con claves opacas', () => {
+describe('MessageReceiptTracker con claves opacas', () => {
   it('la actividad de un chat no afecta a otro', () => {
-    const tracker = new messageReceiptTracker();
+    const tracker = new MessageReceiptTracker();
     const a = chatKey(CONN, '573000000001@s.whatsapp.net');
     const b = chatKey(CONN, '573000000002@s.whatsapp.net');
     tracker.markChatActive(a);

@@ -1,4 +1,4 @@
-import { WhatsAppContactService } from 'src/channels/whatsapp/contacts/WhatsAppContactService';
+import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 
 const DAY = 24 * 60 * 60 * 1000;
 

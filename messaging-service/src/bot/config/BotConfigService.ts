@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from 'src/shared/prisma.service';
-import { CreateBotConfigDto } from '../dto/create-bot-config.dto';
+import { CreateBotConfigDto } from 'src/bot/dto/create-bot-config.dto';
 import {
   AiModelRole,
   AiProvider,
@@ -15,12 +15,12 @@ import {
   Prisma,
   PromptTemplateType,
 } from '@prisma/client';
-import { CreateAiModelDto } from '../dto/create-ai-model.dto';
+import { CreateAiModelDto } from 'src/bot/dto/create-ai-model.dto';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
-import { AI_MODEL_PUBLIC_SELECT } from '../dto/ai-model-public';
+import { AI_MODEL_PUBLIC_SELECT } from 'src/bot/dto/ai-model-public';
 import { resolveUniqueKey, slugifyKey } from 'src/shared/stable-key';
-import { findUnknownToolReferences } from '../prompt/tool-references';
-import { transcriptionBaseUrl } from '../ai/AudioTranscriptionService';
+import { findUnknownToolReferences } from 'src/bot/prompt/tool-references';
+import { transcriptionBaseUrl } from 'src/bot/ai/AudioTranscriptionService';
 
 @Injectable()
 export class BotConfigService {

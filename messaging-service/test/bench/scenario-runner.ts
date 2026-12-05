@@ -4,7 +4,7 @@ import { evaluateScenario, ScenarioResult, TurnResult } from './evaluate';
 import { ADMIN_PHONE, OWNER_PHONE, Stack, sleep, waMessage } from './stack';
 import type { Scenario } from './scenario-types';
 export type { Scenario, ScenarioExpect, TurnSpec } from './scenario-types';
-import { chatKey } from 'src/channels/whatsapp/utils/chat-key';
+import { chatKey } from 'src/shared/whatsapp/chat-key';
 
 const BURST_GAP_MS = 1200;
 const SETTLE_MS = 900;

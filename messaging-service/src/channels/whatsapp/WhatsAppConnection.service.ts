@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   Prisma,
   WhatsAppCampaignPolicy,
@@ -331,7 +332,7 @@ export class WhatsAppConnectionService {
         err.code === 'P2002'
       ) {
         this.logger.error(
-          `El número ${phoneNumber} ya está registrado en otra conexión del mismo tenant; ` +
+          `El número ${maskPhone(phoneNumber)} ya está registrado en otra conexión del mismo tenant; ` +
             `la conexión ${id} queda conectada sin guardar el número. ` +
             `Fusiónala con POST whatsapp/connections/:keepId/adopt/:retireId.`,
         );

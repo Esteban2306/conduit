@@ -6,6 +6,7 @@ import { ESCALATION_TRIGGERS } from 'src/bot/admin/dto/conversation-admin.dto';
 import { SpecialistVerificationController } from 'src/bot/specialists/admin/SpecialistVerification.controller';
 import { SpecialistVerificationService } from 'src/bot/specialists/admin/SpecialistVerificationService';
 import { reviewVerificationSchema } from 'src/bot/specialists/admin/specialist-verification.schemas';
+import { SharedCoordination } from 'src/shared/shared-coordination';
 import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
 
 const alert = (over: Partial<Record<string, unknown>> = {}) => ({
@@ -50,10 +51,18 @@ function buildEscalation(
         ? throttleMinutes
         : undefined,
   };
+  // Sin Redis (como en los tests) la coordinación usa su memoria local.
+  const coordination = new SharedCoordination({
+    getClient: () => ({
+      set: () => Promise.reject(new Error('sin redis')),
+      del: () => Promise.reject(new Error('sin redis')),
+    }),
+  } as never);
   const service = new BotEscalationService(
     prisma as never,
     orchestrator as never,
     config as never,
+    coordination,
   );
   (service as unknown as { logger: object }).logger = {
     log: jest.fn(),

@@ -4,7 +4,11 @@ import {
   EvalVerdict,
   Expected,
 } from './eval-case';
-import { OutputSchemaDocument, Variable, findVariable } from '../contracts';
+import {
+  OutputSchemaDocument,
+  Variable,
+  findVariable,
+} from 'src/bot/specialists/contracts';
 
 export interface ActualOutcome {
   verdict: EvalVerdict;

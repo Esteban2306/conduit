@@ -5,6 +5,7 @@ import { MessageOrchestrator } from 'src/core/orchestrator/MessageOrchestrator';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { EventBusService } from 'src/infra/events/event.service';
 import { PrismaService } from 'src/shared/prisma.service';
+import { SharedCoordination } from 'src/shared/shared-coordination';
 
 export type EscalationTrigger = ToolInvocationStatus | 'VERIFICATION_REVIEW';
 
@@ -19,17 +20,16 @@ export interface VerificationReviewAlert {
 }
 
 const DEFAULT_REVIEW_THROTTLE_MINUTES = 30;
-const MAX_THROTTLE_ENTRIES = 5000;
 
 @Injectable()
 export class BotEscalationService {
   private readonly logger = new Logger(BotEscalationService.name);
-  private readonly reviewAlerts = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly orchestrator: MessageOrchestrator,
     private readonly config: ConfigService,
+    private readonly coordination: SharedCoordination,
   ) {}
 
   async notifyVerificationReview(
@@ -37,12 +37,9 @@ export class BotEscalationService {
   ): Promise<boolean> {
     const windowMs = this.reviewThrottleMs();
     const key = `${alert.tenantId}:${alert.conversationId}`;
-    const now = Date.now();
-    const last = this.reviewAlerts.get(key);
-    if (last !== undefined && now - last < windowMs) return false;
-
-    this.reviewAlerts.set(key, now);
-    this.pruneReviewAlerts(now, windowMs);
+    // Una sola instancia avisa por ventana, aunque haya varias en marcha.
+    const claimKey = `review-alert:${key}`;
+    if (!(await this.coordination.claimOnce(claimKey, windowMs))) return false;
 
     const codes =
       alert.reasonCodes.length > 0
@@ -70,7 +67,7 @@ export class BotEscalationService {
         `No fue posible avisar de una imagen pendiente de revisión: ${(error as Error).message}`,
       );
     }
-    if (!delivered) this.reviewAlerts.delete(key);
+    if (!delivered) await this.coordination.forget(claimKey);
     return delivered;
   }
 
@@ -83,13 +80,6 @@ export class BotEscalationService {
         ? (minutes as number)
         : DEFAULT_REVIEW_THROTTLE_MINUTES) * 60_000
     );
-  }
-
-  private pruneReviewAlerts(now: number, windowMs: number): void {
-    if (this.reviewAlerts.size < MAX_THROTTLE_ENTRIES) return;
-    for (const [key, at] of this.reviewAlerts) {
-      if (now - at >= windowMs) this.reviewAlerts.delete(key);
-    }
   }
 
   async notifyToolFailure(

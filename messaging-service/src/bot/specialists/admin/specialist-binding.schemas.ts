@@ -6,7 +6,7 @@ import {
   FAILURE_POLICIES,
   MAX_TIMEOUT_MS,
   MIN_TIMEOUT_MS,
-} from '../contracts';
+} from 'src/bot/specialists/contracts';
 
 export const upsertBindingSchema = z
   .object({

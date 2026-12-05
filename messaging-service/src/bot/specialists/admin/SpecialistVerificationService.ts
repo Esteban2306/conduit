@@ -21,10 +21,14 @@ import {
   outputSchemaDocumentSchema,
   rulesDocumentSchema,
   validateRulesAgainst,
-} from '../contracts';
-import { undeclaredGroundingKeys } from '../grounding-config';
-import { SpecialistRuntime } from '../SpecialistRuntime';
-import { ModelPrice, buildPriceTable, estimateCostUsd } from '../pricing';
+} from 'src/bot/specialists/contracts';
+import { undeclaredGroundingKeys } from 'src/bot/specialists/grounding-config';
+import { SpecialistRuntime } from 'src/bot/specialists/SpecialistRuntime';
+import {
+  ModelPrice,
+  buildPriceTable,
+  estimateCostUsd,
+} from 'src/bot/specialists/pricing';
 import { parseOrThrow } from './specialist-admin.schemas';
 import {
   DEFAULT_PAGE_SIZE,

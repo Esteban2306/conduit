@@ -32,4 +32,22 @@ export default tseslint.config(
       "prettier/prettier": ["error", { endOfLine: "auto" }],
     },
   },
+  {
+    // Convención: './x' dentro de la misma carpeta, 'src/...' para cruzar carpetas.
+    files: ['src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../*'],
+              message:
+                "Usa la ruta absoluta 'src/...' en lugar de subir carpetas con '../'.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

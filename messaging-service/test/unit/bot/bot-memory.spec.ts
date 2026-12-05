@@ -21,8 +21,8 @@ import {
 import { ContextBuilder } from 'src/bot/prompt/ContextBuilder';
 import { BotRouter } from 'src/bot/router/BotRouter';
 
-jest.mock('src/channels/whatsapp/baileys/human-timing', () => ({
-  ...jest.requireActual('src/channels/whatsapp/baileys/human-timing'),
+jest.mock('src/shared/whatsapp/human-timing', () => ({
+  ...jest.requireActual('src/shared/whatsapp/human-timing'),
   jittered: (ms: number) => ms,
   readDelayMs: () => 500,
 }));
@@ -317,13 +317,14 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
     const conversationService = {
       acquireLock: jest.fn().mockResolvedValue(true),
       releaseLock: jest.fn().mockResolvedValue(undefined),
+      renewLock: jest.fn().mockResolvedValue(true),
     };
     const r = Object.create(BotRouter.prototype);
     Object.assign(r, {
       logger: { debug: jest.fn(), warn: jest.fn(), log: jest.fn() },
       processingConversations: new Set<string>(),
       rerunRequested: new Set<string>(),
-      readGates: new Map<string, Promise<void>>(),
+      processor: { clearReadGate: jest.fn() },
       conversationService,
       systemPause: { isPaused: jest.fn().mockResolvedValue(false) },
       debouncer: { hasPending: jest.fn(), debounce: jest.fn() },

@@ -1,4 +1,4 @@
-import { normalizeText } from '../intent/normalize';
+import { normalizeText } from 'src/bot/intent/normalize';
 
 export interface DialogueLine {
   fromBot: boolean;

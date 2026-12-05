@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_VARIABLE_NAME } from '../specialists/contracts';
+import { MAX_VARIABLE_NAME } from 'src/bot/specialists/contracts';
 
 const FORBIDDEN = new Set(['__proto__', 'prototype', 'constructor']);
 export const MAX_VERIFIED_PARAMS = 12;

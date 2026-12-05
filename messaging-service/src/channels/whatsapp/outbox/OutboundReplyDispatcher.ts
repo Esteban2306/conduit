@@ -4,18 +4,19 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import { generateMessageIDV2 } from '@whiskeysockets/baileys';
 import { OutboundReply, OutboundReplyStatus } from '@prisma/client';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { EventBusService } from 'src/infra/events/event.service';
 import type { SendGate } from 'src/channels/types/IChannelPlugin';
-import { OpsAlertService } from '../alerts/OpsAlert.service';
-import { BaileysPlugin } from '../baileys/BaileysPlugin';
-import { BaileysSessionManager } from '../baileys/BaileysSessionManager';
-import { messageReceiptTracker } from '../baileys/MessageReceiptTracker';
-import { isLidAddress, phoneToJid } from '../utils/jid.util';
-import { chatKey } from '../utils/chat-key';
+import { OpsAlertService } from 'src/channels/whatsapp/alerts/OpsAlert.service';
+import { BaileysPlugin } from 'src/channels/whatsapp/baileys/BaileysPlugin';
+import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSessionManager';
+import { MessageReceiptTracker } from 'src/channels/whatsapp/baileys/MessageReceiptTracker';
+import { isLidAddress, phoneToJid } from 'src/shared/whatsapp/jid.util';
+import { chatKey } from 'src/shared/whatsapp/chat-key';
 import { OutboundReplyService } from './OutboundReply.service';
 import { TYPING_HOLD_MAX_MS, verdictFor } from './outbox-policy';
 
@@ -48,7 +49,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
     private readonly conversations: ConversationService,
     private readonly eventBus: EventBusService,
     private readonly alerts: OpsAlertService,
-    private readonly receiptTracker: messageReceiptTracker,
+    private readonly receiptTracker: MessageReceiptTracker,
   ) {}
 
   onModuleInit(): void {
@@ -181,7 +182,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
         this.typingHolds.delete(row.groupId);
         await this.outbox.supersedeGroup(row.groupId);
         this.logger.log(
-          `Respuesta a ${row.phoneNumber} descartada: el cliente escribió de nuevo antes de que saliera.`,
+          `Respuesta a ${maskPhone(row.phoneNumber)} descartada: el cliente escribió de nuevo antes de que saliera.`,
         );
         return 'blocked';
       case 'hold':
@@ -202,6 +203,8 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
           delayMs: verdict.delayMs,
           countAttempt: true,
           error: result.error,
+          keepGroup:
+            result.errorCode === 'SEND_TIMEOUT' ? row.groupId : undefined,
         });
         return 'blocked';
       case 'fail':
@@ -212,7 +215,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
         );
         await this.outbox.failRestOfGroup(row.groupId, row.seq);
         this.logger.error(
-          `Respuesta a ${row.phoneNumber} no entregada: ${result.error}`,
+          `Respuesta a ${maskPhone(row.phoneNumber)} no entregada: ${result.error}`,
         );
         await this.finalizeGroup(row.groupId);
         return 'blocked';
@@ -302,7 +305,7 @@ export class OutboundReplyDispatcher implements OnModuleInit, OnModuleDestroy {
         )
         .catch((error: unknown) => {
           this.logger.error(
-            `No fue posible guardar la respuesta enviada a ${first.phoneNumber}: ${error instanceof Error ? error.message : String(error)}`,
+            `No fue posible guardar la respuesta enviada a ${maskPhone(first.phoneNumber)}: ${error instanceof Error ? error.message : String(error)}`,
           );
         });
       this.eventBus.publish(EVENT_TYPES.CHANNEL_SEND_COMPLETED, {

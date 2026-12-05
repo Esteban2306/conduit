@@ -1,6 +1,6 @@
-import { ConversationContext } from '../conversation/interfaces/ConversationContext';
-import { HANDOFF_REASON_KEY } from '../handoff/handoff-defaults';
-import { normalizeText } from '../intent/normalize';
+import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
+import { HANDOFF_REASON_KEY } from 'src/bot/handoff/handoff-defaults';
+import { normalizeText } from 'src/bot/intent/normalize';
 import { NO_REPLY_MARKER } from './stalled-reply';
 
 export const PERSONAL_CHAT_AT_KEY = 'personalChatAt';

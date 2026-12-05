@@ -1,4 +1,7 @@
-export const RETAINED_IMAGE_MS = 30 * 60_000;
+export const RETAINED_IMAGE_MS = 75 * 60_000;
+
+/** Token de inyección: BotRouter (guarda) y TurnProcessor (consume) comparten una sola instancia. */
+export const RETAINED_IMAGES = Symbol('RETAINED_IMAGES');
 
 export class RetainedImages<T> {
   private readonly entries = new Map<

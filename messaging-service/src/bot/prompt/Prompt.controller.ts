@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import { UpdateAiSettingsDto } from './dto/update-ai-settings.dto';
 import {
   Body,
@@ -15,6 +16,7 @@ import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @Controller('bots/:botId/prompts')
 export class PromptController {
   constructor(private readonly service: PromptService) {}

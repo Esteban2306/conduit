@@ -8,7 +8,7 @@ import {
   reasonCodeSchema,
   safeText,
   rulesDocumentSchema,
-} from '../contracts';
+} from 'src/bot/specialists/contracts';
 
 export const VERDICT_VALUES = VERDICTS;
 export const MODE_VALUES = ['SHADOW', 'ACTIVE'] as const;

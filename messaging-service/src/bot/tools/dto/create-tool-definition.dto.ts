@@ -9,13 +9,13 @@ import {
   IsObject,
   IsOptional,
   IsString,
-  IsUrl,
   Matches,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
-import { ACCEPTABLE_TOOL_VERDICTS } from '../../specialists/constants';
+import { IsSafeOutboundUrl } from 'src/shared/security/is-safe-outbound-url.decorator';
+import { ACCEPTABLE_TOOL_VERDICTS } from 'src/bot/specialists/constants';
 import {
   STABLE_KEY_MAX_LENGTH,
   STABLE_KEY_PATTERN,
@@ -34,7 +34,7 @@ export class CreateToolDefinitionDto {
   @IsObject()
   parametersSchema: Record<string, unknown>;
 
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @IsSafeOutboundUrl()
   endpointUrl: string;
 
   @IsOptional()
@@ -88,6 +88,22 @@ export class CreateToolDefinitionDto {
   @IsOptional()
   @IsBoolean()
   pinResultInMemory?: boolean;
+
+  /**
+   * Herramienta de efecto: si sale bien, la confirmación para la clienta la
+   * redacta el negocio en `confirmationPath` y el servidor la entrega tal
+   * cual (ACTIVE) o solo la registra (SHADOW). Exige `confirmationPath`.
+   */
+  @IsOptional()
+  @IsIn(['OFF', 'SHADOW', 'ACTIVE'])
+  effectMode?: 'OFF' | 'SHADOW' | 'ACTIVE';
+
+  /** Ruta con punto, dentro del cuerpo de respuesta, del texto de confirmación. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  @Matches(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/)
+  confirmationPath?: string;
 
   /**
    * Capacidad de verificación que debe aprobar el comprobante adjunto antes

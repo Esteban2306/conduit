@@ -6,11 +6,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
+import { ThrottledErrorLog } from './throttled-error-log';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private client: Redis;
+  private readonly errorLog = new ThrottledErrorLog(this.logger, 'Redis');
 
   constructor(private readonly config: ConfigService) {}
 
@@ -21,12 +23,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       password: this.config.get<string>('REDIS_PASSWORD') || undefined,
       lazyConnect: true,
       enableOfflineQueue: false,
+      // Backoff acotado: tras reiniciar Redis (o Docker) reconecta en segundos
+      // sin martillar el puerto mientras está caído.
+      retryStrategy: (attempt) => Math.min(attempt * 200, 5_000),
     });
 
     this.client.on('connect', () => this.logger.log('Redis connected'));
-    this.client.on('error', (err) =>
-      this.logger.error(`Redis error, ${err.message}`),
-    );
+    this.client.on('ready', () => this.errorLog.recovered());
+    this.client.on('error', (err) => this.errorLog.error(err));
   }
 
   async onModuleDestroy() {

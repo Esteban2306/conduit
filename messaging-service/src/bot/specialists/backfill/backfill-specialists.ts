@@ -1,8 +1,8 @@
 import { AiModelRole, PrismaClient } from '@prisma/client';
 import { maskSecrets } from 'src/shared/security/mask-secrets';
 import { resolveUniqueKey, slugifyKey } from 'src/shared/stable-key';
-import { IMAGE_ANALYSIS_CAPABILITY } from '../constants';
-import { DEFAULT_TIMEOUT_MS } from '../contracts';
+import { IMAGE_ANALYSIS_CAPABILITY } from 'src/bot/specialists/constants';
+import { DEFAULT_TIMEOUT_MS } from 'src/bot/specialists/contracts';
 
 export const DEFAULT_IMAGE_PROMPT =
   'Imágenes que envían los clientes por WhatsApp, por ejemplo comprobantes de pago o fotos de documentos. Lee los datos visibles tal como aparecen.';

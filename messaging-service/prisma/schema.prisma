@@ -358,6 +358,7 @@ model BotConfig {
   toolDefinitions ToolDefinition[]
   escalationContacts BotEscalationContact[]
   intents BotIntent[]
+  claimRules BotClaimRule[]
   specialistBindings BotSpecialistBinding[]
   mutedContacts MutedContact[]
 
@@ -449,6 +450,8 @@ model Conversation {
   processing    Boolean @default(false)
 
   lockedUntil DateTime?
+  // Dueño del lock del turno: solo quien lo tomó puede renovarlo o liberarlo.
+  lockOwner   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -735,6 +738,8 @@ model ApiKey {
   name        String
   keyPrefix   String
   keyHash     String
+  // Las keys existentes quedan como 'admin' (acceso total); ver src/auth/api/api-key-scopes.ts.
+  scopes      String[]  @default(["admin"])
   isActive    Boolean   @default(true)
   lastUsedAt  DateTime?
   createdAt   DateTime  @default(now())
@@ -778,6 +783,13 @@ model ToolDefinition {
   /// estos minutos (p. ej. herramienta de "pasar a una persona").
   pausesBotMinutes        Int?
   pinResultInMemory       Boolean @default(false)
+
+  /// Herramienta "de efecto": si sale bien, la confirmación para la clienta
+  /// la redacta el negocio en el cuerpo de respuesta (`confirmationPath`) y el
+  /// servidor la entrega tal cual; el modelo no la escribe. OFF no hace nada;
+  /// SHADOW solo registra; ACTIVE entrega y oculta el campo al modelo.
+  effectMode              IntentMode @default(OFF)
+  confirmationPath        String?
 
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -833,6 +845,31 @@ enum IntentHandlerKind {
   TOOL_DIRECT
   HANDOFF
   LLM_SLIM
+}
+
+/// Seguro "afirmación con evidencia": si la respuesta afirma algo (claimPatterns)
+/// y no hay una acción que lo respalde (evidence), Conduit pide otra respuesta o
+/// la reemplaza. Datos del negocio: Conduit no conoce sus herramientas.
+model BotClaimRule {
+  id              String     @id @default(uuid())
+  botConfigId     String
+  key             String
+  description     String     @default("")
+  mode            IntentMode @default(SHADOW)
+  priority        Int        @default(100)
+  claimPatterns   Json       @default("[]")
+  denyPatterns    Json       @default("[]")
+  ignoreQuestions Boolean    @default(true)
+  evidence        Json       @default("[]")
+  remedy          Json       @default("{\"onExhausted\":\"REPLACE\"}")
+  notes           String?    @db.Text
+  version         Int        @default(1)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  botConfig BotConfig @relation(fields: [botConfigId], references: [id], onDelete: Cascade)
+
+  @@unique([botConfigId, key])
 }
 
 model BotIntent {

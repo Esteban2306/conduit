@@ -7,7 +7,10 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
 import { BotConfigService } from 'src/bot/config/BotConfigService';
-import { capabilitySchema, rulesDocumentSchema } from '../contracts';
+import {
+  capabilitySchema,
+  rulesDocumentSchema,
+} from 'src/bot/specialists/contracts';
 import { parseOrThrow } from './specialist-admin.schemas';
 import { upsertBindingSchema } from './specialist-binding.schemas';
 

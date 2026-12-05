@@ -1,19 +1,31 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { sleep } from 'src/shared/utils/sleep';
+import { Agent } from 'undici';
+import {
+  assertSafeOutboundUrl,
+  safeLookup,
+} from 'src/shared/security/outbound-url';
 import { ToolInvocationStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
 import { canonicalJson, setByPath, unsetByPath } from './json-path.util';
 import { readVerifiedParams } from './verified-params';
-import { IMAGE_WARNING_KEY } from '../conversation/image-warning';
+import { IMAGE_WARNING_KEY } from 'src/bot/conversation/image-warning';
 import { createHmac } from 'crypto';
-import { variablesRecordSchema } from '../specialists/contracts';
-import { hashImage, NORMALIZED_HASH_VERSION } from '../specialists/image-hash';
+import { variablesRecordSchema } from 'src/bot/specialists/contracts';
+import {
+  hashImage,
+  NORMALIZED_HASH_VERSION,
+} from 'src/bot/specialists/image-hash';
 import {
   AcceptableRecord,
   VerificationLedger,
-} from '../specialists/VerificationLedger';
-import { TOOL_READ_TIMEOUT_MS, TOOL_WRITE_TIMEOUT_MS } from '../ai/turn-budget';
+} from 'src/bot/specialists/VerificationLedger';
+import {
+  TOOL_READ_TIMEOUT_MS,
+  TOOL_WRITE_TIMEOUT_MS,
+} from 'src/bot/ai/turn-budget';
 
 /**
  * Headers con la identidad verificada del chat. Los pone Conduit (no el
@@ -83,6 +95,8 @@ type Decision =
   | { ok: true; granted: Granted; unverified?: undefined }
   | { ok: true; granted: null; unverified: UnverifiedReason }
   | { ok: false; outcome: ToolCallOutcome };
+
+const SAFE_DISPATCHER = new Agent({ connect: { lookup: safeLookup } });
 
 @Injectable()
 export class ToolExecutorService {
@@ -314,6 +328,9 @@ export class ToolExecutorService {
       deadlineAt === undefined ? Infinity : deadlineAt - Date.now();
     let lastError: unknown;
 
+    // Antes del bucle: un destino bloqueado no se reintenta.
+    await assertSafeOutboundUrl(url);
+
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const budgetMs = Math.min(timeoutMs, left());
       if (budgetMs < MIN_ATTEMPT_MS && attempt > 1) break;
@@ -323,23 +340,28 @@ export class ToolExecutorService {
         Math.max(budgetMs, MIN_ATTEMPT_MS),
       );
       try {
-        const response = await fetch(url, {
+        const guarded: RequestInit & { dispatcher: Agent } = {
           ...init,
+          // Una redirección podría llevar a un host interno sin pasar por la validación.
+          redirect: 'error',
           signal: controller.signal,
-        });
+          // La IP validada es la misma a la que conecta el socket (anti DNS rebinding).
+          dispatcher: SAFE_DISPATCHER,
+        };
+        const response = await fetch(url, guarded);
         const body = await response.json().catch(() => null);
 
         const inProgress =
           response.status === 409 && body?.code === 'IDEMPOTENCY_IN_PROGRESS';
         if (inProgress && attempt < MAX_ATTEMPTS) {
-          await this.sleep(Math.min(1500, Math.max(0, left() - 1_000)));
+          await sleep(Math.min(1500, Math.max(0, left() - 1_000)));
           continue;
         }
         return { response, body };
       } catch (error) {
         lastError = error;
         if (attempt < MAX_ATTEMPTS) {
-          await this.sleep(Math.min(1000, Math.max(0, left() - 1_000)));
+          await sleep(Math.min(1000, Math.max(0, left() - 1_000)));
           continue;
         }
       } finally {
@@ -347,10 +369,6 @@ export class ToolExecutorService {
       }
     }
     throw lastError ?? new Error('Timeout al invocar la tool');
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private computeIdempotencyKey(

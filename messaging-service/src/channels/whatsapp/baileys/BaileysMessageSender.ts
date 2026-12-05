@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { maskPhone } from 'src/shared/security/mask-phone';
 import { OnEvent } from '@nestjs/event-emitter';
 import { BaileysPlugin } from './BaileysPlugin';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
@@ -10,8 +11,8 @@ import { EventBusService } from 'src/infra/events/event.service';
 import type { DomainEvent } from 'src/infra/events/interface/event.interface';
 import { isBlank, splitBubbles } from 'src/bot/router/reply-guard';
 import { ReplyMetricsService } from 'src/bot/router/reply-metrics.service';
-import { OutboundReplyService } from '../outbox/OutboundReply.service';
-import { OutboundReplyDispatcher } from '../outbox/OutboundReplyDispatcher';
+import { OutboundReplyService } from 'src/channels/whatsapp/outbox/OutboundReply.service';
+import { OutboundReplyDispatcher } from 'src/channels/whatsapp/outbox/OutboundReplyDispatcher';
 
 @Injectable()
 export class BaileysMessageSender {
@@ -47,7 +48,7 @@ export class BaileysMessageSender {
 
     if (isBlank(content)) {
       this.replyMetrics.increment('blockedEmpty');
-      this.logger.error(`Envío vacío bloqueado para ${phoneNumber}`);
+      this.logger.error(`Envío vacío bloqueado para ${maskPhone(phoneNumber)}`);
       return { success: false, error: 'EMPTY_MESSAGE' };
     }
 
@@ -82,7 +83,7 @@ export class BaileysMessageSender {
       }
       if (delivered.length > 0 && result && !result.success) {
         this.logger.error(
-          `Se enviaron ${delivered.length} de ${bubbles.length} burbujas a ${phoneNumber}: ${result.error}`,
+          `Se enviaron ${delivered.length} de ${bubbles.length} burbujas a ${maskPhone(phoneNumber)}: ${result.error}`,
         );
         result = { ...result, success: true };
       }
@@ -109,7 +110,7 @@ export class BaileysMessageSender {
           );
         } else {
           this.logger.debug(
-            `Mensaje enviado a ${phoneNumber} sin conversationId — no se persiste en historial de conversación (envío administrativo/proactivo).`,
+            `Mensaje enviado a ${maskPhone(phoneNumber)} sin conversationId — no se persiste en historial de conversación (envío administrativo/proactivo).`,
           );
         }
 
@@ -119,7 +120,20 @@ export class BaileysMessageSender {
         });
         return { success: true };
       } else {
-        this.logger.error(`Fallo enviando a ${phoneNumber}: ${result?.error}`);
+        if (
+          conversationId &&
+          sentBy === 'human' &&
+          result?.errorCode === 'SEND_TIMEOUT'
+        ) {
+          await this.conversationService.saveHumanOutbound(
+            conversationId,
+            content,
+            connectionId ?? undefined,
+          );
+        }
+        this.logger.error(
+          `Fallo enviando a ${maskPhone(phoneNumber)}: ${result?.error}`,
+        );
         this.eventBus.publish(EVENT_TYPES.CHANNEL_SEND_FAILED, {
           phoneNumber,
           error: result?.error ?? 'Error desconocido',
@@ -179,7 +193,7 @@ export class BaileysMessageSender {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(
-        `No se pudo guardar la respuesta para ${input.phoneNumber} en la bandeja de salida: ${message}`,
+        `No se pudo guardar la respuesta para ${maskPhone(input.phoneNumber)} en la bandeja de salida: ${message}`,
       );
       return { success: false, error: message };
     }

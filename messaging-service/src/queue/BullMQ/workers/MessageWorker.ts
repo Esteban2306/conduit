@@ -9,7 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { QUEUE_NAMES, MessageJobPayload } from 'src/queue/queues';
 import { MessageProcessor } from 'src/queue/processors/MessageProcessor';
 import { SignedJobPayload } from 'src/queue/security/JobSigner';
-import { closeWorkerGracefully } from '../close-worker';
+import { closeWorkerGracefully } from 'src/queue/BullMQ/close-worker';
+import { logWorkerConnectionErrors } from 'src/queue/BullMQ/worker-connection-log';
 
 @Injectable()
 export class MessageWorker implements OnModuleInit, OnModuleDestroy {
@@ -34,6 +35,7 @@ export class MessageWorker implements OnModuleInit, OnModuleDestroy {
         concurrency: 5,
       },
     );
+    logWorkerConnectionErrors(this.worker, this.logger, 'mensajes');
 
     this.worker.on('completed', (job) => {
       this.logger.log(

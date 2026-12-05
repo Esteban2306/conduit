@@ -13,7 +13,7 @@ import { JobSigner } from './security/JobSigner';
 import { MessageRecoveryService } from './recovery/MessageRecoveryService';
 import { DeadLetterController } from './Orchestrator/deadletter/DeadLetter.controller';
 import { AuthModule } from 'src/auth/auth.module';
-import { WhatsAppContactModule } from 'src/channels/whatsapp/contacts/whatsapp-contact.module';
+import { WhatsAppContactModule } from 'src/shared/whatsapp/contacts/whatsapp-contact.module';
 
 @Module({
   imports: [

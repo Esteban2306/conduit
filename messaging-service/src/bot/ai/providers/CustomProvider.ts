@@ -5,7 +5,7 @@ import {
   GenerateTextInput,
   GenerateTextResult,
   AnalyzeImageInput,
-} from '../interface/AiProvider';
+} from 'src/bot/ai/interface/AiProvider';
 
 @Injectable()
 export class CustomProvider implements AiProvider {

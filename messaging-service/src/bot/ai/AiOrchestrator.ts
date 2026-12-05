@@ -11,16 +11,16 @@ import {
   ownerOf,
 } from './AiModelSelectorService';
 import { AiProviderFactory } from './AiProviderFactory';
-import { ConversationContext } from '../conversation/interfaces/ConversationContext';
+import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { GenerateTextResult } from './interface/AiProvider';
 import {
   AnalyzeImageInput,
   GenerateResponseInput,
   OrchestratorResult,
   SpecialistImageInput,
-} from './interface/AiOrchestator.types';
+} from './interface/AiOrchestrator.types';
 import { AiProviderType } from './interface/AiProviderType';
-import { resolveModel } from '../helper/model-resolver';
+import { resolveModel } from 'src/bot/helper/model-resolver';
 import { AiErrorClassifier } from './AiErrorClassifier';
 import {
   AiErrorAction,
@@ -28,7 +28,7 @@ import {
   ClassifiedAiError,
 } from './interface/AiError';
 import { maskSecrets } from 'src/shared/security/mask-secrets';
-import { BotEscalationService } from '../tools/BotEscalation.service';
+import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
 import {
   AI_CALL_TIMEOUT_MS,
   BudgetExceededError,
@@ -289,6 +289,8 @@ export class AiOrchestrator {
             providerUsed: result.provider,
             latencyMs: result.latencyMs,
             llmCalls: result.llmCalls,
+            toolLoopExhausted: result.toolLoopExhausted,
+            toolLoopFallback: result.toolLoopFallback,
             modelConfigId: config.id,
             toolCallsExecuted: result.toolCallsExecuted,
           };

@@ -1,3 +1,4 @@
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import {
   Body,
   Controller,
@@ -14,6 +15,7 @@ import { CreateWebhookDto } from './dto/CreateWebhook.dto';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 
 @UseGuards(ApiAuthGuard)
+@RequireScope('webhooks')
 @Controller('webhooks')
 export class WebhookController {
   constructor(private readonly service: WebhookService) {}
