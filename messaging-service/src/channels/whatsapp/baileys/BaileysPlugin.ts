@@ -16,7 +16,7 @@ import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.u
 import { isLidAddress, phoneToJid } from 'src/shared/whatsapp/jid.util';
 import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { SentMessageStore } from './SentMessageStore';
-import { typingMs } from 'src/shared/whatsapp/human-timing';
+import { bubbleGapMs, typingMs } from 'src/shared/whatsapp/human-timing';
 import {
   PRESENCE_TIMEOUT_MS,
   SEND_TIMEOUT_MS,
@@ -158,6 +158,10 @@ export class BaileysPlugin implements IChannelPlugin {
 
       // "Escribiendo…" se hace por tramos: si el cliente vuelve a escribir, se
       // detiene en el acto y no sale una respuesta que ya no corresponde.
+      // Antes de teclear, una pausa corta (sin "escribiendo"): entre burbujas
+      // una persona no vuelve a teclear en el mismo instante en que envió.
+      const gap = await this.typeFor(bubbleGapMs(), payload);
+      if (gap) return this.gated(gap);
       await this.presence(sock, 'composing', jid);
       const stopped = await this.typeFor(typingMs(clean.length), payload);
       await this.presence(sock, 'paused', jid);

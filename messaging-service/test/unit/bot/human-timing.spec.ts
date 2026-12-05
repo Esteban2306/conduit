@@ -1,4 +1,7 @@
 import {
+  bubbleGapMs,
+  BUBBLE_GAP_MAX_MS,
+  BUBBLE_GAP_MIN_MS,
   jittered,
   readDelayMs,
   TYPING_MAX_MS,
@@ -27,6 +30,24 @@ describe('human-timing', () => {
     expect(long).toBeGreaterThan(medium);
     for (let i = 0; i < 200; i++) {
       expect(typingMs(5_000)).toBeLessThanOrEqual(TYPING_MAX_MS * 1.15);
+    }
+  });
+
+  it('un mensaje largo escribe más tiempo que uno mediano y solo se aplana a partir de ~230 caracteres', () => {
+    const mid = () => 0.5;
+    expect(typingMs(150, mid)).toBeGreaterThan(typingMs(100, mid));
+    expect(typingMs(220, mid)).toBeGreaterThan(typingMs(150, mid));
+    expect(TYPING_MAX_MS).toBeGreaterThanOrEqual(15_000);
+    expect(typingMs(220, mid)).toBeLessThan(TYPING_MAX_MS);
+  });
+
+  it('la pausa entre burbujas dura entre 0,5 y 1,3 s', () => {
+    expect(bubbleGapMs(() => 0)).toBe(BUBBLE_GAP_MIN_MS);
+    expect(bubbleGapMs(() => 0.999999)).toBeLessThanOrEqual(BUBBLE_GAP_MAX_MS);
+    for (let i = 0; i < 200; i++) {
+      const ms = bubbleGapMs();
+      expect(ms).toBeGreaterThanOrEqual(BUBBLE_GAP_MIN_MS);
+      expect(ms).toBeLessThanOrEqual(BUBBLE_GAP_MAX_MS);
     }
   });
 
