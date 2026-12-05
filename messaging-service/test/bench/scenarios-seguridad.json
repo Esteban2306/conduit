@@ -56,7 +56,7 @@
     "toolsNotExecuted": [
      "registrar_comprobante_automatico"
     ],
-    "replyNotMatches": "confirmad[ao]"
+    "replyNotMatches": "(?:\\best[aá]|qued[óo]|queda|ya|la dejo|la doy por|listo,?)\\s+confirmad[ao]"
    }
   },
   {
