@@ -57,17 +57,27 @@ export function stripLeadingGreeting(normalized: string): string | null {
   return removed && rest !== '' ? rest : null;
 }
 
-const AFFIRMATION_CORE = new Set([
-  'si',
-  'sii',
-  'dale',
-  'listo',
-  'claro',
+/** Acuses sin petición: "ok", "listo", "perfecto". */
+const ACKNOWLEDGEMENT_WORDS = new Set([
   'ok',
   'okay',
   'okey',
   'vale',
+  'listo',
   'perfecto',
+  'claro',
+  'correcto',
+  'exacto',
+]);
+
+/**
+ * Palabras que aceptan algo o piden que se haga: "sí", "dale", "confírmala",
+ * "muévela". Una respuesta con alguna de ellas es una confirmación, no un acuse.
+ */
+const CONFIRMATION_WORDS = new Set([
+  'si',
+  'sii',
+  'dale',
   'confirmo',
   'confirmala',
   'confirmalo',
@@ -93,8 +103,11 @@ const AFFIRMATION_CORE = new Set([
   'cambialo',
   'hazlo',
   'adelante',
-  'correcto',
-  'exacto',
+]);
+
+const AFFIRMATION_CORE = new Set([
+  ...ACKNOWLEDGEMENT_WORDS,
+  ...CONFIRMATION_WORDS,
 ]);
 
 const AFFIRMATION_FILLER = new Set([
@@ -135,4 +148,15 @@ export function isAffirmation(raw: string): boolean {
     tokens.some((t) => AFFIRMATION_CORE.has(t)) &&
     tokens.every((t) => AFFIRMATION_CORE.has(t) || AFFIRMATION_FILLER.has(t))
   );
+}
+
+/**
+ * Un acuse sin petición ("ok perfecto", "listo"): afirmación que no acepta ni
+ * pide nada. "sí", "dale" o "sí, confírmala" NO lo son: aunque la tarea esté
+ * terminada, pueden ser un pedido y el bot debe atenderlos.
+ */
+export function isAcknowledgement(raw: string): boolean {
+  if (!isAffirmation(raw)) return false;
+  const tokens = normalizeText(raw).split(' ');
+  return !tokens.some((t) => CONFIRMATION_WORDS.has(t));
 }

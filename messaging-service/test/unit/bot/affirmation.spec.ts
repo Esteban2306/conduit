@@ -1,4 +1,4 @@
-import { isAffirmation } from 'src/bot/intent/normalize';
+import { isAcknowledgement, isAffirmation } from 'src/bot/intent/normalize';
 
 describe('isAffirmation', () => {
   it.each([
@@ -37,5 +37,29 @@ describe('isAffirmation', () => {
 
   it('más de seis palabras ya no cuenta', () => {
     expect(isAffirmation('sí sí sí sí sí sí sí')).toBe(false);
+  });
+});
+
+describe('isAcknowledgement', () => {
+  it.each(['ok', 'ok perfecto', 'listo', 'perfecto', 'vale'])(
+    '«%s» es un acuse sin petición',
+    (text) => {
+      expect(isAcknowledgement(text)).toBe(true);
+    },
+  );
+
+  it.each([
+    'sí',
+    'dale',
+    'sí, confírmala',
+    'sí, confírmalas las dos',
+    'sí, muévela',
+    'claro que sí',
+    'confirmo',
+    'hazlo',
+    'no',
+    'ok, pero mejor a las 3',
+  ])('«%s» no es un acuse: se atiende', (text) => {
+    expect(isAcknowledgement(text)).toBe(false);
   });
 });
