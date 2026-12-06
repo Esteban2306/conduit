@@ -1,3 +1,4 @@
+import { polishReply } from 'src/bot/router/reply-format';
 const INVISIBLE = /[​-‍⁠﻿ ]/g;
 const MIN_KEPT_WHEN_CUTTING = 20;
 
@@ -45,7 +46,7 @@ export function splitBubbles(
   maxBubbles: number = MAX_BUBBLES,
 ): string[] {
   const paragraphs = joinListBlocks(
-    text
+    polishReply(text)
       .split(/\n\s*\n/)
       .map((p) => p.trim())
       .filter((p) => !isBlank(p)),
