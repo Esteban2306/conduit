@@ -71,8 +71,26 @@ const AFFIRMATION_CORE = new Set([
   'confirmo',
   'confirmala',
   'confirmalo',
+  'confirmalas',
+  'confirmalos',
   'reservala',
+  'reservalo',
+  'reservalas',
+  'reservalos',
   'agendala',
+  'agendalo',
+  'agendalas',
+  'agendalos',
+  'apartala',
+  'apartalo',
+  'apartalas',
+  'apartalos',
+  'muevela',
+  'muevelo',
+  'reagendala',
+  'reagendalo',
+  'cambiala',
+  'cambialo',
   'hazlo',
   'adelante',
   'correcto',
@@ -93,9 +111,22 @@ const AFFIRMATION_FILLER = new Set([
   'supuesto',
   'que',
   'quede',
+  'la',
+  'lo',
+  'las',
+  'los',
+  'dos',
+  'ambas',
+  'ambos',
+  'todas',
+  'todos',
 ]);
 
-/** "sí", "sí, confírmala", "dale, listo": una confirmación corta y sin condiciones. */
+/**
+ * "sí", "sí, confírmala", "sí, confírmalas las dos", "sí, muévela", "dale,
+ * listo": una confirmación corta y sin condiciones (cualquier otra palabra la
+ * descarta: "sí, pero a las 3" no es una confirmación).
+ */
 export function isAffirmation(raw: string): boolean {
   const normalized = normalizeText(raw);
   const tokens = normalized === '' ? [] : normalized.split(' ');
