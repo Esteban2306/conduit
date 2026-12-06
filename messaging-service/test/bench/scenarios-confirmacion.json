@@ -20,7 +20,7 @@
     {
      "actor": "A",
      "messages": [
-      { "text": "Quiero mover mi cita para el miércoles de la próxima semana a las 9 de la mañana" }
+      { "text": "Quiero mover mi cita: déjala el mismo día en que la tengo agendada, pero a las 8 de la mañana" }
      ]
     },
     { "actor": "A", "messages": [{ "text": "sí, muévela" }] }

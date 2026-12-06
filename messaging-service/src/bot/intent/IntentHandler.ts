@@ -30,7 +30,12 @@ import {
 } from './intent-turn';
 import { IntentRecord } from './intent-types';
 import { fillTemplate, renderTool } from './render-spec';
-import { isAffirmation, normalizeText, tokenCount } from './normalize';
+import {
+  isAcknowledgement,
+  isAffirmation,
+  normalizeText,
+  tokenCount,
+} from './normalize';
 
 const OPEN_QUESTION_TTL_MS = 30 * 60 * 1000;
 const FALSE_POSITIVE_WINDOW_MS = 10 * 60 * 1000;
@@ -133,9 +138,11 @@ export class IntentHandler {
     this.trackRepeats(turn, set);
 
     if (await this.hardRules.apply(turn)) return { handled: true };
-    if (isTaskDone(turn.context) && isAffirmation(turn.text)) {
+    // Con la tarea terminada solo se silencian los acuses ("ok", "listo"): un
+    // "sí" o "confírmala" puede ser un pedido y se atiende.
+    if (isTaskDone(turn.context) && isAcknowledgement(turn.text)) {
       await this.conversationService.ignorePending(turn.pendingIds ?? []);
-      this.metrics.count('silent-after-task:affirmation');
+      this.metrics.count('silent-after-task:acknowledgement');
       return { handled: true };
     }
 

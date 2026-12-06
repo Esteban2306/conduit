@@ -1027,12 +1027,12 @@ describe('IntentHandler · confirmación de la clienta', () => {
     expect(!out.handled && out.slim?.hint).toBeUndefined();
   });
 
-  it('con la tarea hecha, un "ok perfecto" o "listo" también se ignora sin llamar a nada', async () => {
+  it('con la tarea hecha, un acuse ("ok perfecto", "listo") se ignora sin llamar a nada', async () => {
     const w = build({});
     const done = {
       taskDoneAt: new Date(Date.now() - 60_000).toISOString(),
     };
-    for (const text of ['ok perfecto', 'listo', 'dale']) {
+    for (const text of ['ok perfecto', 'listo', 'ok']) {
       const out = await w.handler.handle(
         w.turn(text, { context: done, pendingIds: ['m1'] }),
       );
@@ -1042,6 +1042,27 @@ describe('IntentHandler · confirmación de la clienta', () => {
     expect(w.calls).toHaveLength(0);
     expect(w.aiCalls).toHaveLength(0);
   });
+});
+
+describe('IntentHandler · confirmaciones con la tarea terminada', () => {
+  const done = { taskDoneAt: new Date(Date.now() - 60_000).toISOString() };
+
+  it.each([
+    'sí',
+    'dale',
+    'sí, confírmala',
+    'sí, confírmalas las dos',
+    'claro que sí',
+  ])(
+    '"%s" no se silencia: sigue su camino normal y no se descarta como pendiente',
+    async (text) => {
+      const w = build({});
+      await w.handler.handle(
+        w.turn(text, { context: done, pendingIds: ['m1'] }),
+      );
+      expect(w.ignored).toEqual([]);
+    },
+  );
 });
 
 describe('IntentHandler · avisos que acompañan la respuesta', () => {

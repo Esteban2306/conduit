@@ -5,6 +5,14 @@ jest.mock('@whiskeysockets/baileys', () => ({
   proto: {},
 }));
 
+// La pausa antes de teclear es aleatoria (0,5–1,3 s) y suma revisiones de la
+// compuerta: aquí se fija para que la secuencia sea determinista.
+const gap = { ms: 0 };
+jest.mock('src/shared/whatsapp/human-timing', () => ({
+  ...jest.requireActual<object>('src/shared/whatsapp/human-timing'),
+  bubbleGapMs: () => gap.ms,
+}));
+
 import { BaileysPlugin } from 'src/channels/whatsapp/baileys/BaileysPlugin';
 
 function plugin() {
@@ -38,7 +46,10 @@ const run = async (promise: Promise<unknown>) => {
 };
 
 describe('BaileysPlugin: secuencia de envío', () => {
-  beforeEach(() => jest.useFakeTimers());
+  beforeEach(() => {
+    gap.ms = 0;
+    jest.useFakeTimers();
+  });
   afterEach(() => jest.useRealTimers());
 
   it('escribiendo → pausa → envío, y la respuesta sale sin caracteres invisibles', async () => {
@@ -99,7 +110,10 @@ describe('BaileysPlugin: secuencia de envío', () => {
 });
 
 describe('BaileysPlugin: compuerta antes de enviar', () => {
-  beforeEach(() => jest.useFakeTimers());
+  beforeEach(() => {
+    gap.ms = 0;
+    jest.useFakeTimers();
+  });
   afterEach(() => jest.useRealTimers());
 
   const payload = (gate: () => Promise<'send' | 'hold' | 'cancel'>) => ({
@@ -143,6 +157,31 @@ describe('BaileysPlugin: compuerta antes de enviar', () => {
 
     expect(result).toMatchObject({ success: false, errorCode: 'SUPERSEDED' });
     expect(calls.map((c) => c.kind)).toEqual(['composing', 'paused']);
+  });
+
+  it('si el cliente escribe durante la pausa previa, no aparece "escribiendo" ni se envía nada', async () => {
+    gap.ms = 1_000;
+    const { instance, calls } = plugin();
+    let checks = 0;
+    const result = await run(
+      instance.send(
+        payload(() => Promise.resolve(++checks >= 2 ? 'cancel' : 'send')),
+      ),
+    );
+
+    expect(result).toMatchObject({ success: false, errorCode: 'SUPERSEDED' });
+    expect(calls).toEqual([]);
+  });
+
+  it('con una pausa previa y la compuerta abierta, igual escribe y envía', async () => {
+    gap.ms = 1_000;
+    const { instance, calls } = plugin();
+    const result = await run(
+      instance.send(payload(() => Promise.resolve('send'))),
+    );
+
+    expect(result).toMatchObject({ success: true });
+    expect(calls.map((c) => c.kind)).toEqual(['composing', 'paused', 'send']);
   });
 
   it('con la compuerta abierta envía igual que siempre', async () => {
