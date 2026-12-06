@@ -69,6 +69,11 @@ export function modelViewWithout(
   return root;
 }
 
-/** Nota fija y agnóstica: el modelo sabe que el sistema confirma el hecho. */
+/**
+ * Nota fija y agnóstica: el modelo sabe que el sistema confirma el hecho. Medido
+ * con el modelo real, la versión corta ("no la repitas") se ignoraba: el bot
+ * seguía abriendo con "Tu cita quedó reservada…" o repitiendo fecha y hora. Por
+ * eso dice qué no escribir (que la acción quedó hecha y sus datos) y qué sí.
+ */
 export const EFFECT_MODEL_NOTE =
-  'La acción se realizó. El sistema le envía a la clienta la confirmación por separado: no la repitas ni la resumas; continúa solo con el siguiente paso, si lo hay.';
+  'La acción se realizó y el sistema YA le envió a la clienta la confirmación completa, con sus datos. No escribas que quedó hecha ni repitas esos datos (qué, cuándo, dónde ni el estado); no abras con "Listo" ni con una frase de confirmación. Escribe solo lo que aún falta; si no falta nada, una despedida breve.';
