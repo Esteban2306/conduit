@@ -481,20 +481,33 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
     }
   });
 
-  it('una caída recuperable avisa solo si pasan 10 minutos sin conexión, y no si vuelve antes', async () => {
+  it('una caída recuperable avisa solo si pasan 3 minutos sin conexión, y avisa cuando vuelve', async () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     try {
       await manager.start('c1');
       fakeSockets[0].ev.emit('connection.update', { connection: 'open' });
       await flush();
+      expect(alerts.report).not.toHaveBeenCalled();
       close(428);
-      await jest.advanceTimersByTimeAsync(9 * 60_000);
+      await jest.advanceTimersByTimeAsync(2 * 60_000);
       expect(alerts.report).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(2 * 60_000);
       expect(alerts.report).toHaveBeenCalledWith(
         't1',
         'connection',
-        expect.stringContaining('sin conexión desde hace 10 minutos'),
+        expect.stringContaining('sin conexión desde hace 3 minutos'),
+        expect.anything(),
+      );
+
+      alerts.report.mockClear();
+      fakeSockets[fakeSockets.length - 1].ev.emit('connection.update', {
+        connection: 'open',
+      });
+      await flush();
+      expect(alerts.report).toHaveBeenCalledWith(
+        't1',
+        'connection',
+        expect.stringContaining('volvió a conectarse'),
         expect.anything(),
       );
     } finally {

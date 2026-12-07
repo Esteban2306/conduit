@@ -21,6 +21,7 @@ import { UpdateWarmupLevelDto } from './dto/update-warmup-level.dto';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 import { UpdateCampaignPolicyDto } from './dto/update-campaign-policy.dto';
 import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
+import { OpsAlertService } from './alerts/OpsAlert.service';
 
 @UseGuards(ApiAuthGuard)
 @ApiTags('WhatsApp Connections')
@@ -31,6 +32,7 @@ export class ConnectionController {
     private readonly orchestrator: WhatsAppConnectionOrchestrator,
     private readonly contacts: WhatsAppContactService,
     private readonly adoption: LineAdoptionService,
+    private readonly alerts: OpsAlertService,
   ) {}
 
   @Patch(':id/campaign-policy')
@@ -126,6 +128,19 @@ export class ConnectionController {
   })
   getHealth(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     return this.orchestrator.getHealth(id, user.tenantId);
+  }
+
+  @Post(':id/test-alert')
+  @ApiOperation({
+    summary:
+      'Envía un aviso de prueba por los mismos canales que usa una caída de sesión',
+  })
+  async testAlert(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    const connection = await this.connections.findOne(id, user.tenantId);
+    return this.alerts.sendTest(
+      user.tenantId,
+      `aviso de prueba de la línea "${connection.name}": si lo lees, las alertas llegan`,
+    );
   }
 
   @Post(':id/connect')

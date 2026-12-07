@@ -98,7 +98,9 @@ export class BaileysSessionManager implements OnApplicationShutdown {
   private readonly chatAddresses = new Map<string, string>();
 
   private readonly downTimers = new Map<string, NodeJS.Timeout>();
-  private readonly DOWN_ALERT_MS = 10 * 60 * 1000;
+  /** Líneas con un aviso de caída pendiente de "ya volvió", y desde cuándo. */
+  private readonly alertedSince = new Map<string, number>();
+  private readonly DOWN_ALERT_MS = 3 * 60 * 1000;
 
   private readonly reconnectAttempts = new Map<string, number>();
   private readonly streakStartedAt = new Map<string, number>();
@@ -558,6 +560,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
           state.connected = true;
           this.clearDownAlert(connectionId);
           this.outdatedStreak.delete(connectionId);
+          this.alertRecovery(connectionId, state);
           this.limiter.enterReconnectThrottle(connectionId);
 
           const phoneNumber =
@@ -900,11 +903,28 @@ export class BaileysSessionManager implements OnApplicationShutdown {
     state: SocketState,
     text: string,
   ): void {
+    if (!this.alertedSince.has(connectionId)) {
+      this.alertedSince.set(connectionId, Date.now());
+    }
     this.alerts.report(
       state.tenantId,
       'connection',
       `${state.label}: ${text}`,
       { immediate: true, dedupeKey: `${connectionId}:${text}` },
+    );
+  }
+
+  /** Cierra el ciclo: quien recibió el aviso de caída sabe que ya volvió. */
+  private alertRecovery(connectionId: string, state: SocketState): void {
+    const since = this.alertedSince.get(connectionId);
+    if (since === undefined) return;
+    this.alertedSince.delete(connectionId);
+    const minutes = Math.max(1, Math.round((Date.now() - since) / 60000));
+    this.alerts.report(
+      state.tenantId,
+      'connection',
+      `${state.label}: volvió a conectarse (${minutes} min después del primer aviso)`,
+      { immediate: true, dedupeKey: `${connectionId}:recovered:${since}` },
     );
   }
 
