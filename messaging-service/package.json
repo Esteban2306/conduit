@@ -42,7 +42,7 @@
     "@nestjs/swagger": "^11.4.3",
     "@nestjs/throttler": "^6.5.0",
     "@prisma/client": "6.19.3",
-    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "@whiskeysockets/baileys": "7.0.2",
     "axios": "^1.22.0",
     "bcrypt": "^6.0.0",
     "bufferutil": "^4.1.0",

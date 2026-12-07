@@ -98,7 +98,9 @@ export class BaileysSessionManager implements OnApplicationShutdown {
   private readonly chatAddresses = new Map<string, string>();
 
   private readonly downTimers = new Map<string, NodeJS.Timeout>();
-  private readonly DOWN_ALERT_MS = 10 * 60 * 1000;
+  /** Líneas con un aviso de caída pendiente de "ya volvió", y desde cuándo. */
+  private readonly alertedSince = new Map<string, number>();
+  private readonly DOWN_ALERT_MS = 3 * 60 * 1000;
 
   private readonly reconnectAttempts = new Map<string, number>();
   private readonly streakStartedAt = new Map<string, number>();
@@ -212,8 +214,14 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       });
   }
 
+  /** Una desconexión pedida por una persona no debe anunciar después "volvió". */
+  forgetAlerts(connectionId: string): void {
+    this.alertedSince.delete(connectionId);
+  }
+
   async remove(connectionId: string): Promise<void> {
     await this.stop(connectionId);
+    this.forgetAlerts(connectionId);
     this.limiter.remove(connectionId);
     this.lastRiskReportAt.delete(connectionId);
   }
@@ -558,6 +566,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
           state.connected = true;
           this.clearDownAlert(connectionId);
           this.outdatedStreak.delete(connectionId);
+          this.alertRecovery(connectionId, state);
           this.limiter.enterReconnectThrottle(connectionId);
 
           const phoneNumber =
@@ -873,11 +882,13 @@ export class BaileysSessionManager implements OnApplicationShutdown {
     const otherLabel = other
       ? `${other.id}${other.key ? ` (${other.key})` : ''}, estado ${other.status}`
       : 'otra conexión del mismo tenant';
-    this.alertTeam(
-      connectionId,
-      state,
-      `el número ${phoneNumber} ya pertenece a ${otherLabel}; esta conexión quedó conectada sin guardar el número. ` +
+    this.alerts.report(
+      state.tenantId,
+      'connection',
+      `${state.label}: ` +
+        `el número ${phoneNumber} ya pertenece a ${otherLabel}; esta conexión quedó conectada sin guardar el número. ` +
         `Fusiónala con POST whatsapp/connections/${other?.id ?? '<id-existente>'}/adopt/${connectionId} para conservar el id, bot y bajas de la línea original`,
+      { immediate: true, dedupeKey: `${connectionId}:conflict:${phoneNumber}` },
     );
     if (other && this.numberConflictHandler) {
       try {
@@ -899,12 +910,31 @@ export class BaileysSessionManager implements OnApplicationShutdown {
     connectionId: string,
     state: SocketState,
     text: string,
+    dedupeKey = `${connectionId}:${text}`,
   ): void {
-    this.alerts.report(
+    const sent = this.alerts.report(
       state.tenantId,
       'connection',
       `${state.label}: ${text}`,
-      { immediate: true, dedupeKey: `${connectionId}:${text}` },
+      { immediate: true, dedupeKey },
+    );
+    // Solo se promete un "volvió" si la caída de verdad se avisó.
+    if (sent && !this.alertedSince.has(connectionId)) {
+      this.alertedSince.set(connectionId, Date.now());
+    }
+  }
+
+  /** Cierra el ciclo: quien recibió el aviso de caída sabe que ya volvió. */
+  private alertRecovery(connectionId: string, state: SocketState): void {
+    const since = this.alertedSince.get(connectionId);
+    if (since === undefined) return;
+    this.alertedSince.delete(connectionId);
+    const minutes = Math.max(1, Math.round((Date.now() - since) / 60000));
+    this.alerts.report(
+      state.tenantId,
+      'connection',
+      `${state.label}: volvió a conectarse (${minutes} min después del primer aviso)`,
+      { immediate: true, dedupeKey: `${connectionId}:recovered:${since}` },
     );
   }
 
@@ -917,6 +947,8 @@ export class BaileysSessionManager implements OnApplicationShutdown {
           connectionId,
           state,
           `sin conexión desde hace ${Math.round(this.DOWN_ALERT_MS / 60000)} minutos; los mensajes de los clientes esperan sin respuesta`,
+          // Cada caída larga es nueva: no se silencia por la anterior.
+          `${connectionId}:down:${Date.now()}`,
         );
       }
     }, this.DOWN_ALERT_MS);

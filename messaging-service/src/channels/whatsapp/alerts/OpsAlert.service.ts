@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MessageOrchestrator } from 'src/core/orchestrator/MessageOrchestrator';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
@@ -27,7 +32,7 @@ const TITLES: Record<OpsAlertKind, string> = {
  * solo mensaje; los críticos salen de inmediato y no se repiten en 10 min.
  */
 @Injectable()
-export class OpsAlertService implements OnModuleDestroy {
+export class OpsAlertService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OpsAlertService.name);
   private readonly batches = new Map<string, Batch>();
   private readonly lastSent = new Map<string, number>();
@@ -38,6 +43,26 @@ export class OpsAlertService implements OnModuleDestroy {
     private readonly orchestrator: MessageOrchestrator,
   ) {}
 
+  onModuleInit(): void {
+    if (!this.emails().length) {
+      this.logger.warn(
+        'OPS_ALERT_EMAILS está vacío: si la sesión de WhatsApp se cae, el aviso solo llegará por un webhook suscrito a ops.alert (o a ningún lado).',
+      );
+    }
+  }
+
+  /**
+   * Envía un aviso de prueba ya mismo y dice por cuántos canales salió.
+   * "emails" cuenta correos puestos en cola, no entregados.
+   */
+  async sendTest(
+    tenantId: string,
+    line: string,
+  ): Promise<{ webhooks: number; emails: number }> {
+    return this.deliver(tenantId, 'connection', [`[PRUEBA] ${line}`]);
+  }
+
+  /** Devuelve false si el aviso se descartó por repetido. */
   report(
     tenantId: string,
     kind: OpsAlertKind,
@@ -47,14 +72,14 @@ export class OpsAlertService implements OnModuleDestroy {
       dedupeKey?: string;
       dedupeMs?: number;
     } = {},
-  ): void {
+  ): boolean {
     const key = options.dedupeKey ?? `${kind}:${line}`;
     const last = this.lastSent.get(`${tenantId}:${key}`) ?? 0;
     if (
       options.immediate &&
       Date.now() - last < (options.dedupeMs ?? DEDUPE_MS)
     )
-      return;
+      return false;
     if (options.immediate) this.lastSent.set(`${tenantId}:${key}`, Date.now());
 
     const batchKey = `${tenantId}:${kind}`;
@@ -74,6 +99,7 @@ export class OpsAlertService implements OnModuleDestroy {
       );
       batch.timer.unref?.();
     }
+    return true;
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -89,20 +115,33 @@ export class OpsAlertService implements OnModuleDestroy {
     const lines = [...batch.lines.entries()].map(([text, count]) =>
       count > 1 ? `${text} (x${count})` : text,
     );
-    const subject = TITLES[batch.kind];
+    await this.deliver(batch.tenantId, batch.kind, lines);
+  }
+
+  private async deliver(
+    tenantId: string,
+    kind: OpsAlertKind,
+    lines: string[],
+  ): Promise<{ webhooks: number; emails: number }> {
+    const subject = TITLES[kind];
     const body = `${subject}\n\n${lines.map((l) => `• ${l}`).join('\n')}`;
 
-    const hooks = await this.webhooks.dispatchSystem(
-      batch.tenantId,
-      'ops.alert',
-      { kind: batch.kind, subject, lines },
-    );
-    const mails = await this.email(batch.tenantId, subject, body);
-    if (hooks === 0 && mails === 0) {
+    const webhooks = await this.webhooks.dispatchSystem(tenantId, 'ops.alert', {
+      kind,
+      subject,
+      lines,
+    });
+    const emails = await this.email(tenantId, subject, body);
+    if (webhooks === 0 && emails === 0) {
       this.logger.error(
         `Aviso "${subject}" sin canal de entrega (sin webhook suscrito a ops.alert ni OPS_ALERT_EMAILS): ${lines.join(' | ')}`,
       );
     }
+    return { webhooks, emails };
+  }
+
+  private emails(): string[] {
+    return this.config.get<string[]>('alerts.opsEmails') ?? [];
   }
 
   private async email(
@@ -110,7 +149,7 @@ export class OpsAlertService implements OnModuleDestroy {
     subject: string,
     body: string,
   ): Promise<number> {
-    const addresses = this.config.get<string[]>('alerts.opsEmails') ?? [];
+    const addresses = this.emails();
     let sent = 0;
     for (const address of addresses) {
       try {
