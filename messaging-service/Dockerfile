@@ -12,7 +12,9 @@ RUN apk add --no-cache python3 make g++ vips-dev openssl
 
 RUN corepack enable && corepack prepare pnpm@10.24.0 --activate
 
-COPY package.json pnpm-lock.yaml ./
+# pnpm-workspace.yaml lleva los overrides y ignoredBuiltDependencies que registra
+# el lockfile: sin él, --frozen-lockfile falla con LOCKFILE_CONFIG_MISMATCH.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY . .
