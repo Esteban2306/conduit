@@ -233,7 +233,7 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     };
     const prisma = { whatsAppSession: sessionRows };
-    alerts = { report: jest.fn() };
+    alerts = { report: jest.fn(() => true) };
     limiter = { reportDisconnect: jest.fn() };
     manager = new BaileysSessionManager(
       {} as any,

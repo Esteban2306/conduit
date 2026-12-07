@@ -62,6 +62,7 @@ export class OpsAlertService implements OnModuleInit, OnModuleDestroy {
     return this.deliver(tenantId, 'connection', [`[PRUEBA] ${line}`]);
   }
 
+  /** Devuelve false si el aviso se descartó por repetido. */
   report(
     tenantId: string,
     kind: OpsAlertKind,
@@ -71,14 +72,14 @@ export class OpsAlertService implements OnModuleInit, OnModuleDestroy {
       dedupeKey?: string;
       dedupeMs?: number;
     } = {},
-  ): void {
+  ): boolean {
     const key = options.dedupeKey ?? `${kind}:${line}`;
     const last = this.lastSent.get(`${tenantId}:${key}`) ?? 0;
     if (
       options.immediate &&
       Date.now() - last < (options.dedupeMs ?? DEDUPE_MS)
     )
-      return;
+      return false;
     if (options.immediate) this.lastSent.set(`${tenantId}:${key}`, Date.now());
 
     const batchKey = `${tenantId}:${kind}`;
@@ -98,6 +99,7 @@ export class OpsAlertService implements OnModuleInit, OnModuleDestroy {
       );
       batch.timer.unref?.();
     }
+    return true;
   }
 
   async onModuleDestroy(): Promise<void> {

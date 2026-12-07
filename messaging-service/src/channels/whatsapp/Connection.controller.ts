@@ -22,6 +22,7 @@ import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 import { UpdateCampaignPolicyDto } from './dto/update-campaign-policy.dto';
 import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
 import { OpsAlertService } from './alerts/OpsAlert.service';
+import { Throttle } from '@nestjs/throttler';
 
 @UseGuards(ApiAuthGuard)
 @ApiTags('WhatsApp Connections')
@@ -131,6 +132,7 @@ export class ConnectionController {
   }
 
   @Post(':id/test-alert')
+  @Throttle({ short: { limit: 3, ttl: 60_000 } })
   @ApiOperation({
     summary:
       'Envía un aviso de prueba por los mismos canales que usa una caída de sesión',

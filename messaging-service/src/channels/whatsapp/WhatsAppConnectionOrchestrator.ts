@@ -47,6 +47,7 @@ export class WhatsAppConnectionOrchestrator {
   async disconnect(id: string, tenantId: string) {
     await this.connections.findOne(id, tenantId);
     await this.sessionManager.stop(id);
+    this.sessionManager.forgetAlerts(id);
     return this.connections.disconnect(id, tenantId);
   }
 
