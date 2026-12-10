@@ -17,6 +17,8 @@
     "test:integration": "jest --testPathPatterns=integration",
     "test:e2e": "jest --testPathPatterns=e2e",
     "test:all": "jest",
+    "release:check": "bash scripts/release/check.sh",
+    "release:tag": "bash scripts/release/tag.sh",
     "test:coverage": "jest --coverage",
     "test:watch": "jest --watch",
     "specialists:backfill": "node dist/src/bot/specialists/backfill/run.js",
