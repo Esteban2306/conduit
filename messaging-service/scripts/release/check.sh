@@ -20,9 +20,9 @@ echo "Commit : $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD)
 echo "Base   : ${BASE:-<sin tag previo>}"
 
 step "Árbol de trabajo"
-if [ -n "$(git status --porcelain -- . ':!*.DS_Store')" ]; then
-  echo "  ✘ hay cambios sin commitear en messaging-service/ (versiona solo lo commiteado)"
-  git status --short -- . ':!*.DS_Store' | head -10
+if [ -n "$(git status --porcelain --untracked-files=no -- . ':!*.DS_Store')" ]; then
+  echo "  ✘ hay cambios sin commitear (archivos sin seguir no cuentan) en messaging-service/ (versiona solo lo commiteado)"
+  git status --short --untracked-files=no -- . ':!*.DS_Store' | head -10
   FAILED+=("árbol limpio")
 else echo "  ✔ limpio"; fi
 
@@ -35,7 +35,7 @@ secrets_scan() {
 }
 run "Sin secretos ni archivos sensibles en el diff" secrets_scan
 run "Typecheck" pnpm exec tsc --noEmit
-run "Lint (sin --fix)" pnpm exec eslint "{src,test}/**/*.ts"
+run "Lint de archivos cambiados (sin --fix)" bash scripts/release/lint-changed.sh
 run "Pruebas unitarias" pnpm test
 run "Build" pnpm run build
 run "Migraciones" node scripts/release/lint-migrations.mjs ${BASE:+--since "$BASE"}

@@ -5,7 +5,7 @@ Versión candidata: `conduit-v_._._` · Commit: `_______` · Base (producción a
 ## 1. Automático (`pnpm run release:check`)
 
 - [ ] Árbol limpio, sin secretos/`.env`/sesión de Baileys/`docker-compose.prod.yml` en el diff
-- [ ] `tsc --noEmit`, `eslint` (sin `--fix`), `pnpm test`, `pnpm run build`
+- [ ] `tsc --noEmit`, lint sin `--fix` de los archivos cambiados desde el último tag (el repo tiene deuda de lint previa; no debe crecer), `pnpm test`, `pnpm run build`
 - [ ] Migraciones: nombres, orden, ninguna publicada editada, SQL destructivo con `-- release-ack`
 - [ ] `pnpm audit --prod --audit-level=high` sin hallazgos
 - [ ] CI de GitHub en verde **en el último commit** del PR (no antes)

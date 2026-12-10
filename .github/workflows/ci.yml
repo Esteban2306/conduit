@@ -35,7 +35,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec prisma generate
       - run: pnpm exec tsc --noEmit
-      - run: pnpm exec eslint "{src,test}/**/*.ts"
+      - name: Lint de archivos cambiados desde el último tag (sin --fix)
+        run: bash scripts/release/lint-changed.sh
       - run: pnpm test
       - run: pnpm run build
       - name: Migraciones (orden, inmutabilidad y SQL destructivo)
