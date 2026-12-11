@@ -35,7 +35,7 @@ secrets_scan() {
 }
 run "Sin secretos ni archivos sensibles en el diff" secrets_scan
 run "Typecheck" pnpm exec tsc --noEmit
-run "Lint de archivos cambiados (sin --fix)" bash scripts/release/lint-changed.sh
+run "Lint completo (sin --fix, 0 warnings)" pnpm run lint:ci
 run "Pruebas unitarias" pnpm test
 run "Build" pnpm run build
 run "Migraciones" node scripts/release/lint-migrations.mjs ${BASE:+--since "$BASE"}

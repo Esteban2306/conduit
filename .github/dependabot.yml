@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /messaging-service
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Fijadas a propósito (ver CLAUDE.local.md): se actualizan a mano, con el bench.
+      - dependency-name: prisma
+      - dependency-name: '@prisma/client'
+      - dependency-name: '@whiskeysockets/baileys'
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
