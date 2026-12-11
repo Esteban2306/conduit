@@ -11,13 +11,19 @@ import makeWASocket, {
   fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
 } from '@whiskeysockets/baileys';
+import type { proto } from '@whiskeysockets/baileys';
 import { hostname } from 'os';
+
+/** Estado de WhatsApp «entregado al dispositivo»: el contacto tiene el chat abierto. */
+type BaileysLogger = NonNullable<Parameters<typeof makeWASocket>[0]['logger']>;
+
+const DELIVERY_ACK_STATUS: proto.WebMessageInfo.Status = 3;
 import { randomUUID } from 'crypto';
 import { Boom } from '@hapi/boom';
 import { PrismaService } from 'src/shared/prisma.service';
 import { BotRouter } from 'src/bot/router/BotRouter';
 import { WhatsAppConnectionService } from 'src/channels/whatsapp/WhatsAppConnection.service';
-import { BaileysRateLimiter, WarmupLevel } from './BaileysRateLimiter';
+import { WarmupLevel } from './BaileysRateLimiter';
 import { SessionDecryptError, usePrismaAuthState } from './BaileysAuthState';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
 import { MessageReceiptTracker } from './MessageReceiptTracker';
@@ -422,7 +428,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
   ): void {
     socket.ev.on('messages.update', (updates) => {
       for (const update of updates) {
-        if (update.key.fromMe && update.update.status === 3) {
+        if (update.key.fromMe && update.update.status === DELIVERY_ACK_STATUS) {
           const jid = update.key.remoteJidAlt ?? update.key.remoteJid;
           const justReconnected =
             state.lastReconnectAt && Date.now() - state.lastReconnectAt < 10000;
@@ -447,83 +453,98 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       }
     });
 
-    socket.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify') return;
+    socket.ev.on(
+      'messages.upsert',
+      this.guarded(
+        'messages.upsert',
+        connectionId,
+        async ({ messages, type }) => {
+          if (type !== 'notify') return;
 
-      for (const message of messages) {
-        if (isIgnorableJid(message.key.remoteJid)) continue;
+          for (const message of messages) {
+            if (isIgnorableJid(message.key.remoteJid)) continue;
 
-        if (!message.key.fromMe) {
-          await this.resolveAndRecordSender(connectionId, socket, message);
-        }
+            if (!message.key.fromMe) {
+              await this.resolveAndRecordSender(connectionId, socket, message);
+            }
 
-        if (message.key.fromMe) {
-          const messageId = message.key.id;
-          const isSelfOriginated = messageId
-            ? this.botSentRegistry.consume(messageId)
-            : false;
+            if (message.key.fromMe) {
+              const messageId = message.key.id;
+              const isSelfOriginated = messageId
+                ? this.botSentRegistry.consume(messageId)
+                : false;
 
-          if (!isSelfOriginated && state.botConfigId) {
-            const jid = message.key.remoteJidAlt ?? message.key.remoteJid;
-            if (jid)
-              this.receiptTracker.markChatActive(
-                this.chatKeyFor(connectionId, jid),
+              if (!isSelfOriginated && state.botConfigId) {
+                const jid = message.key.remoteJidAlt ?? message.key.remoteJid;
+                if (jid)
+                  this.receiptTracker.markChatActive(
+                    this.chatKeyFor(connectionId, jid),
+                  );
+                await this.botRouter
+                  ?.registerHumanMessage(
+                    message,
+                    state.botConfigId,
+                    connectionId,
+                    state.tenantId,
+                  )
+                  .catch(() => {});
+              }
+              continue;
+            }
+
+            if (!state.botConfigId) {
+              this.logger.debug(
+                `Mensaje entrante en ${connectionId} ignorado: conexión sin bot asignado.`,
               );
+              continue;
+            }
+
+            const MAX_MESSAGE_AGE_MS = 60 * 60 * 1000;
+
+            const ageMs =
+              Date.now() - Number(message.messageTimestamp ?? 0) * 1000;
+            if (ageMs > MAX_MESSAGE_AGE_MS) {
+              this.logger.debug(
+                `Mensaje en ${connectionId}: antigüedad de ${Math.round(ageMs / 1000)}s supera el máximo permitido; se guarda sin responder.`,
+              );
+              await this.botRouter
+                ?.recordMissedInbound(
+                  message,
+                  state.botConfigId,
+                  connectionId,
+                  state.tenantId,
+                )
+                .then((phone) => {
+                  if (phone)
+                    this.alerts.report(
+                      state.tenantId,
+                      'undelivered',
+                      `${phone}: mensaje recibido hace ${Math.round(ageMs / 60000)} min sin responder`,
+                    );
+                })
+                .catch(() => {});
+              continue;
+            }
+
+            if (message.key.remoteJid) {
+              socket.presenceSubscribe(message.key.remoteJid).catch(() => {});
+            }
             await this.botRouter
-              ?.registerHumanMessage(
-                message,
+              ?.route(
+                [message],
                 state.botConfigId,
                 connectionId,
                 state.tenantId,
               )
-              .catch(() => {});
-          }
-          continue;
-        }
-
-        if (!state.botConfigId) {
-          this.logger.debug(
-            `Mensaje entrante en ${connectionId} ignorado: conexión sin bot asignado.`,
-          );
-          continue;
-        }
-
-        const MAX_MESSAGE_AGE_MS = 60 * 60 * 1000;
-
-        const ageMs = Date.now() - Number(message.messageTimestamp ?? 0) * 1000;
-        if (ageMs > MAX_MESSAGE_AGE_MS) {
-          this.logger.debug(
-            `Mensaje en ${connectionId}: antigüedad de ${Math.round(ageMs / 1000)}s supera el máximo permitido; se guarda sin responder.`,
-          );
-          await this.botRouter
-            ?.recordMissedInbound(
-              message,
-              state.botConfigId,
-              connectionId,
-              state.tenantId,
-            )
-            .then((phone) => {
-              if (phone)
-                this.alerts.report(
-                  state.tenantId,
-                  'undelivered',
-                  `${phone}: mensaje recibido hace ${Math.round(ageMs / 60000)} min sin responder`,
+              .catch((error: unknown) => {
+                this.logger.error(
+                  `BotRouter error: ${this.errorMessage(error)}`,
                 );
-            })
-            .catch(() => {});
-          continue;
-        }
-
-        if (message.key.remoteJid) {
-          socket.presenceSubscribe(message.key.remoteJid).catch(() => {});
-        }
-        await this.botRouter
-          ?.route([message], state.botConfigId, connectionId, state.tenantId)
-          .catch((error: unknown) => {
-            this.logger.error(`BotRouter error: ${this.errorMessage(error)}`);
-          });
-      }
-    });
+              });
+          }
+        },
+      ),
+    );
 
     socket.ev.on('message-receipt.update', (updates) => {
       for (const update of updates) {
@@ -545,272 +566,303 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
     socket.ev.on(
       'connection.update',
-      async ({ connection, lastDisconnect, qr }) => {
-        if (!this.isCurrentSocket(connectionId, socket) || state.stopped)
-          return;
+      this.guarded(
+        'connection.update',
+        connectionId,
+        async ({ connection, lastDisconnect, qr }) => {
+          if (!this.isCurrentSocket(connectionId, socket) || state.stopped)
+            return;
 
-        if (qr) {
-          await this.connections
-            .updateQR(connectionId, qr)
-            .catch((error: unknown) => {
-              this.logger.error(
-                `No fue posible guardar QR: ${this.errorMessage(error)}`,
-              );
-            });
-        }
-
-        if (connection === 'open') {
-          state.reconnectCount++;
-          state.connectedAt = Date.now();
-          state.lastReconnectAt = Date.now();
-          state.connected = true;
-          this.clearDownAlert(connectionId);
-          this.outdatedStreak.delete(connectionId);
-          this.alertRecovery(connectionId, state);
-          this.limiter.enterReconnectThrottle(connectionId);
-
-          const phoneNumber =
-            socket.user?.id?.split('@')[0].split(':')[0] ?? null;
-          const { numberConflict } = await this.connections.markConnected(
-            connectionId,
-            phoneNumber,
-          );
-          if (numberConflict && phoneNumber) {
-            await this.reportNumberConflict(connectionId, state, phoneNumber);
-          }
-          if (state.botConfigId) {
-            void this.botRouter
-              ?.recoverPending(connectionId, state.botConfigId, state.tenantId)
+          if (qr) {
+            await this.connections
+              .updateQR(connectionId, qr)
               .catch((error: unknown) => {
-                this.logger.warn(
-                  `No fue posible recuperar mensajes pendientes en ${connectionId}: ${this.errorMessage(error)}`,
+                this.logger.error(
+                  `No fue posible guardar QR: ${this.errorMessage(error)}`,
                 );
               });
           }
-          this.logger.log(`WhatsApp conectado: ${connectionId}`);
 
-          if (!state.botConfigId) {
-            this.logger.warn(
-              `Conexión ${connectionId} conectada sin bot asignado. ` +
-                `Los mensajes entrantes no tendrán respuesta automática hasta asignar un bot.`,
+          if (connection === 'open') {
+            state.reconnectCount++;
+            state.connectedAt = Date.now();
+            state.lastReconnectAt = Date.now();
+            state.connected = true;
+            this.clearDownAlert(connectionId);
+            this.outdatedStreak.delete(connectionId);
+            this.alertRecovery(connectionId, state);
+            this.limiter.enterReconnectThrottle(connectionId);
+
+            const phoneNumber =
+              socket.user?.id?.split('@')[0].split(':')[0] ?? null;
+            const { numberConflict } = await this.connections.markConnected(
+              connectionId,
+              phoneNumber,
             );
-          }
+            if (numberConflict && phoneNumber) {
+              await this.reportNumberConflict(connectionId, state, phoneNumber);
+            }
+            if (state.botConfigId) {
+              void this.botRouter
+                ?.recoverPending(
+                  connectionId,
+                  state.botConfigId,
+                  state.tenantId,
+                )
+                .catch((error: unknown) => {
+                  this.logger.warn(
+                    `No fue posible recuperar mensajes pendientes en ${connectionId}: ${this.errorMessage(error)}`,
+                  );
+                });
+            }
+            this.logger.log(`WhatsApp conectado: ${connectionId}`);
 
-          const existingTimer = this.stabilityTimers.get(connectionId);
-          if (existingTimer) clearTimeout(existingTimer);
-
-          const stabilityTimer = setTimeout(() => {
-            this.clearRetryState(connectionId);
-            this.logger.debug(
-              `Conexión ${connectionId} estable por ${this.STABLE_CONNECTION_MS / 60000}min. Historial de reintentos limpiado.`,
-            );
-          }, this.STABLE_CONNECTION_MS);
-          this.stabilityTimers.set(connectionId, stabilityTimer);
-        }
-
-        if (connection === 'close') {
-          const code = (lastDisconnect?.error as Boom | undefined)?.output
-            ?.statusCode;
-          const reason = (lastDisconnect?.error as Boom | undefined)?.output
-            ?.payload?.error;
-          const info = classifyDisconnect(lastDisconnect?.error);
-          state.connected = false;
-          this.sockets.delete(connectionId);
-
-          this.logger.warn(
-            `Conexión cerrada: ${connectionId} | código: ${code ?? 'desconocido'} | razón: ${reason ?? 'n/a'}`,
-          );
-
-          await this.connections
-            .updateStatus(connectionId, this.disconnectedStatus(), {
-              disconnectedAt: new Date(),
-            })
-            .catch((error: unknown) => {
-              this.logger.error(
-                `No fue posible actualizar desconexión: ${this.errorMessage(error)}`,
+            if (!state.botConfigId) {
+              this.logger.warn(
+                `Conexión ${connectionId} conectada sin bot asignado. ` +
+                  `Los mensajes entrantes no tendrán respuesta automática hasta asignar un bot.`,
               );
-            });
+            }
 
-          if (this.INVALID_SESSION_CODES.includes(code ?? -1)) {
-            await this.prisma.whatsAppSession.deleteMany({
-              where: { connectionId },
-            });
+            const existingTimer = this.stabilityTimers.get(connectionId);
+            if (existingTimer) clearTimeout(existingTimer);
+
+            const stabilityTimer = setTimeout(() => {
+              this.clearRetryState(connectionId);
+              this.logger.debug(
+                `Conexión ${connectionId} estable por ${this.STABLE_CONNECTION_MS / 60000}min. Historial de reintentos limpiado.`,
+              );
+            }, this.STABLE_CONNECTION_MS);
+            this.stabilityTimers.set(connectionId, stabilityTimer);
           }
 
-          if (state.stopped) return;
+          if (connection === 'close') {
+            const code = (lastDisconnect?.error as Boom | undefined)?.output
+              ?.statusCode;
+            const reason = (lastDisconnect?.error as Boom | undefined)?.output
+              ?.payload?.error;
+            const info = classifyDisconnect(lastDisconnect?.error);
+            state.connected = false;
+            this.sockets.delete(connectionId);
 
-          if (code === DisconnectReason.loggedOut) {
-            this.logger.error(
-              `Conexión ${connectionId}: sesión cerrada desde el teléfono (401). Se requiere escanear un QR nuevo.`,
+            this.logger.warn(
+              `Conexión cerrada: ${connectionId} | código: ${code ?? 'desconocido'} | razón: ${reason ?? 'n/a'}`,
             );
-            this.alertTeam(
-              connectionId,
-              state,
-              'la sesión se cerró desde el teléfono (401); hay que escanear un QR nuevo y mientras tanto el bot no responde',
-            );
-            await this.haltConnection(connectionId, state, 'ERROR');
-            return;
-          }
 
-          if (code === DisconnectReason.connectionReplaced) {
-            this.logger.error(
-              `Conexión ${connectionId}: otra instancia o dispositivo abrió esta misma sesión (440). ` +
-                `Se detiene la reconexión automática para no entrar en un bucle de expulsiones, ` +
-                `que WhatsApp asocia a automatización. Revisa que no haya otro Conduit usando la misma ` +
-                `base de datos y reconecta manualmente.`,
-            );
-            this.alertTeam(
-              connectionId,
-              state,
-              'otra instancia o dispositivo abrió la misma sesión (440); se detuvo la reconexión automática. Revisa que no haya dos Conduit con la misma base de datos',
-            );
-            await this.haltConnection(connectionId, state, 'ERROR');
-            return;
-          }
+            await this.connections
+              .updateStatus(connectionId, this.disconnectedStatus(), {
+                disconnectedAt: new Date(),
+              })
+              .catch((error: unknown) => {
+                this.logger.error(
+                  `No fue posible actualizar desconexión: ${this.errorMessage(error)}`,
+                );
+              });
 
-          if (info.kind === 'FORBIDDEN') {
-            const previous = this.forbiddenSeenAt.get(connectionId);
-            const confirmed =
-              previous !== undefined &&
-              Date.now() - previous < FORBIDDEN_CONFIRM_WINDOW_MS;
-            if (confirmed) {
+            if (this.INVALID_SESSION_CODES.includes(code ?? -1)) {
+              await this.prisma.whatsAppSession.deleteMany({
+                where: { connectionId },
+              });
+            }
+
+            if (state.stopped) return;
+
+            if (code === DisconnectReason.loggedOut) {
               this.logger.error(
-                `Conexión ${connectionId}: WhatsApp rechazó la cuenta (403) dos veces seguidas. Posible bloqueo del número. ` +
-                  `Se detiene toda actividad de esta conexión.`,
+                `Conexión ${connectionId}: sesión cerrada desde el teléfono (401). Se requiere escanear un QR nuevo.`,
               );
               this.alertTeam(
                 connectionId,
                 state,
-                'WhatsApp rechazó la cuenta (403) en dos intentos seguidos: posible bloqueo del número. Se detuvo toda la actividad',
+                'la sesión se cerró desde el teléfono (401); hay que escanear un QR nuevo y mientras tanto el bot no responde',
               );
-              await this.haltConnection(connectionId, state, 'BANNED');
+              await this.haltConnection(connectionId, state, 'ERROR');
               return;
             }
-            this.forbiddenSeenAt.set(connectionId, Date.now());
-            this.logger.warn(
-              `Conexión ${connectionId}: WhatsApp respondió 403. Un solo 403 puede ser pasajero: se confirma con un segundo intento antes de darla por bloqueada.`,
-            );
-            await sleep(
-              Math.round(
-                this.FORBIDDEN_RECHECK_MS * (0.8 + Math.random() * 0.4),
-              ),
-            );
-            if (state.stopped) return;
-            await this.start(connectionId).catch((error: unknown) => {
+
+            if (code === DisconnectReason.connectionReplaced) {
               this.logger.error(
-                `Error reconectando ${connectionId}: ${this.errorMessage(error)}`,
+                `Conexión ${connectionId}: otra instancia o dispositivo abrió esta misma sesión (440). ` +
+                  `Se detiene la reconexión automática para no entrar en un bucle de expulsiones, ` +
+                  `que WhatsApp asocia a automatización. Revisa que no haya otro Conduit usando la misma ` +
+                  `base de datos y reconecta manualmente.`,
               );
-            });
-            return;
-          }
-
-          if (code === DisconnectReason.restartRequired) {
-            // Normal tras emparejar el QR: reconectar ya, sin backoff ni riesgo.
-            this.logger.log(
-              `Conexión ${connectionId}: WhatsApp pidió reiniciar el socket (515). Reconectando.`,
-            );
-            await this.start(connectionId).catch((error: unknown) => {
-              this.logger.error(
-                `Error reconectando ${connectionId}: ${this.errorMessage(error)}`,
+              this.alertTeam(
+                connectionId,
+                state,
+                'otra instancia o dispositivo abrió la misma sesión (440); se detuvo la reconexión automática. Revisa que no haya dos Conduit con la misma base de datos',
               );
-            });
-            return;
-          }
-
-          const existingTimer = this.stabilityTimers.get(connectionId);
-          if (existingTimer) {
-            clearTimeout(existingTimer);
-            this.stabilityTimers.delete(connectionId);
-          }
-
-          const attempts = (this.reconnectAttempts.get(connectionId) ?? 0) + 1;
-          this.reconnectAttempts.set(connectionId, attempts);
-
-          if (attempts === 1) {
-            this.streakStartedAt.set(connectionId, Date.now());
-          }
-
-          const streakStart =
-            this.streakStartedAt.get(connectionId) ?? Date.now();
-          const streakDurationMs = Date.now() - streakStart;
-
-          if (
-            attempts >= this.MAX_CONSECUTIVE_FAILURES &&
-            streakDurationMs < this.STORM_WINDOW_MS
-          ) {
-            const neverAuthenticated =
-              !state.isPaired() && state.connectedAt === null;
-
-            if (neverAuthenticated) {
-              this.logger.error(
-                `Conexión ${connectionId} nunca logró autenticarse en ${attempts} intentos. ` +
-                  `Purgando credenciales — se requerirá escanear un QR nuevo.`,
-              );
-              await this.prisma.whatsAppSession
-                .deleteMany({ where: { connectionId } })
-                .catch((error: unknown) => {
-                  this.logger.error(
-                    `No fue posible purgar sesión corrupta de ${connectionId}: ${this.errorMessage(error)}`,
-                  );
-                });
+              await this.haltConnection(connectionId, state, 'ERROR');
+              return;
             }
 
-            this.logger.error(
-              `Conexión ${connectionId} entra en CUARENTENA tras ${attempts} fallos consecutivos en ${Math.round(streakDurationMs / 1000)}s (código más reciente: ${code}). ` +
-                `Auto-reconexión detenida. Requiere reconexión manual vía API.`,
+            if (info.kind === 'FORBIDDEN') {
+              const previous = this.forbiddenSeenAt.get(connectionId);
+              const confirmed =
+                previous !== undefined &&
+                Date.now() - previous < FORBIDDEN_CONFIRM_WINDOW_MS;
+              if (confirmed) {
+                this.logger.error(
+                  `Conexión ${connectionId}: WhatsApp rechazó la cuenta (403) dos veces seguidas. Posible bloqueo del número. ` +
+                    `Se detiene toda actividad de esta conexión.`,
+                );
+                this.alertTeam(
+                  connectionId,
+                  state,
+                  'WhatsApp rechazó la cuenta (403) en dos intentos seguidos: posible bloqueo del número. Se detuvo toda la actividad',
+                );
+                await this.haltConnection(connectionId, state, 'BANNED');
+                return;
+              }
+              this.forbiddenSeenAt.set(connectionId, Date.now());
+              this.logger.warn(
+                `Conexión ${connectionId}: WhatsApp respondió 403. Un solo 403 puede ser pasajero: se confirma con un segundo intento antes de darla por bloqueada.`,
+              );
+              await sleep(
+                Math.round(
+                  this.FORBIDDEN_RECHECK_MS * (0.8 + Math.random() * 0.4),
+                ),
+              );
+              if (state.stopped) return;
+              await this.start(connectionId).catch((error: unknown) => {
+                this.logger.error(
+                  `Error reconectando ${connectionId}: ${this.errorMessage(error)}`,
+                );
+              });
+              return;
+            }
+
+            if (code === DisconnectReason.restartRequired) {
+              // Normal tras emparejar el QR: reconectar ya, sin backoff ni riesgo.
+              this.logger.log(
+                `Conexión ${connectionId}: WhatsApp pidió reiniciar el socket (515). Reconectando.`,
+              );
+              await this.start(connectionId).catch((error: unknown) => {
+                this.logger.error(
+                  `Error reconectando ${connectionId}: ${this.errorMessage(error)}`,
+                );
+              });
+              return;
+            }
+
+            const existingTimer = this.stabilityTimers.get(connectionId);
+            if (existingTimer) {
+              clearTimeout(existingTimer);
+              this.stabilityTimers.delete(connectionId);
+            }
+
+            const attempts =
+              (this.reconnectAttempts.get(connectionId) ?? 0) + 1;
+            this.reconnectAttempts.set(connectionId, attempts);
+
+            if (attempts === 1) {
+              this.streakStartedAt.set(connectionId, Date.now());
+            }
+
+            const streakStart =
+              this.streakStartedAt.get(connectionId) ?? Date.now();
+            const streakDurationMs = Date.now() - streakStart;
+
+            if (
+              attempts >= this.MAX_CONSECUTIVE_FAILURES &&
+              streakDurationMs < this.STORM_WINDOW_MS
+            ) {
+              const neverAuthenticated =
+                !state.isPaired() && state.connectedAt === null;
+
+              if (neverAuthenticated) {
+                this.logger.error(
+                  `Conexión ${connectionId} nunca logró autenticarse en ${attempts} intentos. ` +
+                    `Purgando credenciales — se requerirá escanear un QR nuevo.`,
+                );
+                await this.prisma.whatsAppSession
+                  .deleteMany({ where: { connectionId } })
+                  .catch((error: unknown) => {
+                    this.logger.error(
+                      `No fue posible purgar sesión corrupta de ${connectionId}: ${this.errorMessage(error)}`,
+                    );
+                  });
+              }
+
+              this.logger.error(
+                `Conexión ${connectionId} entra en CUARENTENA tras ${attempts} fallos consecutivos en ${Math.round(streakDurationMs / 1000)}s (código más reciente: ${code}). ` +
+                  `Auto-reconexión detenida. Requiere reconexión manual vía API.`,
+              );
+
+              await this.connections
+                .updateStatus(connectionId, 'ERROR' as const)
+                .catch(() => {});
+              await this.connections
+                .releaseSessionLease(connectionId, this.instanceId)
+                .catch(() => {});
+
+              this.reportRiskOncePerCooldown(connectionId, code);
+              this.alertTeam(
+                connectionId,
+                state,
+                `entró en cuarentena tras ${attempts} fallos de conexión seguidos (código ${code ?? 'desconocido'}); requiere reconexión manual`,
+              );
+
+              state.stopped = true;
+              this.states.delete(connectionId);
+              this.clearRetryState(connectionId);
+              return;
+            }
+
+            this.noteDisconnect(connectionId, state, info);
+
+            const backoff = Math.round(
+              Math.min(
+                5000 * Math.pow(2, Math.max(attempts - 1, 0)),
+                this.MAX_BACKOFF_MS,
+              ) *
+                (0.8 + Math.random() * 0.4),
+            );
+            this.scheduleDownAlert(connectionId, state);
+
+            this.logger.debug(
+              `Reintento #${attempts} para ${connectionId} en ${Math.round(backoff / 1000)}s`,
             );
 
-            await this.connections
-              .updateStatus(connectionId, 'ERROR' as const)
-              .catch(() => {});
-            await this.connections
-              .releaseSessionLease(connectionId, this.instanceId)
-              .catch(() => {});
+            await sleep(backoff);
+            if (state.stopped) return;
 
-            this.reportRiskOncePerCooldown(connectionId, code);
-            this.alertTeam(
-              connectionId,
-              state,
-              `entró en cuarentena tras ${attempts} fallos de conexión seguidos (código ${code ?? 'desconocido'}); requiere reconexión manual`,
-            );
-
-            state.stopped = true;
-            this.states.delete(connectionId);
-            this.clearRetryState(connectionId);
-            return;
+            await this.connections
+              .updateStatus(connectionId, this.connectingStatus())
+              .catch(() => {});
+            await this.start(connectionId).catch((error: unknown) => {
+              this.logger.error(
+                `Error reconectando ${connectionId}: ${this.errorMessage(error)}`,
+              );
+            });
           }
-
-          this.noteDisconnect(connectionId, state, info);
-
-          const backoff = Math.round(
-            Math.min(
-              5000 * Math.pow(2, Math.max(attempts - 1, 0)),
-              this.MAX_BACKOFF_MS,
-            ) *
-              (0.8 + Math.random() * 0.4),
-          );
-          this.scheduleDownAlert(connectionId, state);
-
-          this.logger.debug(
-            `Reintento #${attempts} para ${connectionId} en ${Math.round(backoff / 1000)}s`,
-          );
-
-          await sleep(backoff);
-          if (state.stopped) return;
-
-          await this.connections
-            .updateStatus(connectionId, this.connectingStatus())
-            .catch(() => {});
-          await this.start(connectionId).catch((error: unknown) => {
-            this.logger.error(
-              `Error reconectando ${connectionId}: ${this.errorMessage(error)}`,
-            );
-          });
-        }
-      },
+        },
+      ),
     );
 
-    socket.ev.on('creds.update', saveCreds);
+    socket.ev.on(
+      'creds.update',
+      this.guarded('creds.update', connectionId, () => saveCreds()),
+    );
+  }
+
+  /**
+   * Los eventos de Baileys no esperan a sus manejadores: si uno asíncrono
+   * lanza, la promesa rechazada queda sin atender y Node la reporta como
+   * `unhandledRejection`. Este envoltorio la captura y la registra.
+   */
+  private guarded<T>(
+    event: string,
+    connectionId: string,
+    handler: (payload: T) => Promise<void>,
+  ): (payload: T) => void {
+    return (payload) => {
+      handler(payload).catch((error: unknown) => {
+        this.logger.error(
+          `Fallo atendiendo ${event} de ${connectionId}: ${this.errorMessage(error)}`,
+        );
+      });
+    };
   }
 
   /**
@@ -1122,8 +1174,8 @@ export class BaileysSessionManager implements OnApplicationShutdown {
     return 'CONNECTING' as const;
   }
 
-  private buildSilentLogger() {
-    const silentLogger: any = {
+  private buildSilentLogger(): BaileysLogger {
+    const silentLogger: BaileysLogger = {
       level: 'silent',
       trace: () => {},
       debug: () => {},
@@ -1148,10 +1200,8 @@ export class BaileysSessionManager implements OnApplicationShutdown {
           this.logger.error(text);
         }
       },
-      fatal: (...args: unknown[]) =>
-        this.logger.fatal(this.formatPinoArgs(args)),
+      child: () => silentLogger,
     };
-    silentLogger.child = () => silentLogger;
     return silentLogger;
   }
 

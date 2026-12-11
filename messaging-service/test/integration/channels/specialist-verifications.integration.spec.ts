@@ -11,6 +11,12 @@ import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
 import { isolatedInfra } from '../../helpers/isolated-env';
 import { createTestPrisma } from '../../helpers/prisma.helper';
 
+/** `WebhookDispatcher.dispatchSystem` simulado: (tenant, evento, datos). */
+type DispatchSystemMock = jest.Mock<
+  Promise<number>,
+  [string, string, Record<string, unknown>]
+>;
+
 const infra = isolatedInfra();
 const suite = infra ? describe : describe.skip;
 
@@ -464,7 +470,7 @@ suite('Consulta de verificaciones contra la base aislada', () => {
   });
 
   describe('webhook al revisar', () => {
-    const withHook = (dispatchSystem: jest.Mock) =>
+    const withHook = (dispatchSystem: DispatchSystemMock) =>
       new SpecialistVerificationService(
         prisma as never,
         {} as never,
@@ -478,7 +484,9 @@ suite('Consulta de verificaciones contra la base aislada', () => {
         conversationId: 'conv-hook',
         minute: 90,
       });
-      const dispatchSystem = jest.fn().mockResolvedValue(1);
+      const dispatchSystem = jest
+        .fn<Promise<number>, [string, string, Record<string, unknown>]>()
+        .mockResolvedValue(1);
       const svc = withHook(dispatchSystem);
       const results = await Promise.allSettled([
         svc.review(tenantA, 'u1', id, {

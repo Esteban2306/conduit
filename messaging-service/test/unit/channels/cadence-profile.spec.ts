@@ -9,7 +9,7 @@ let idSeq = 0;
 
 const typing = { fn: (_length: number): number => 0 };
 jest.mock('src/shared/whatsapp/human-timing', () => ({
-  ...jest.requireActual('src/shared/whatsapp/human-timing'),
+  ...jest.requireActual<object>('src/shared/whatsapp/human-timing'),
   typingMs: (length: number) => typing.fn(length),
 }));
 
@@ -224,7 +224,7 @@ async function simulate(
   const outbox = new Outbox();
   const dispatcher = new OutboundReplyDispatcher(
     outbox as never,
-    plugin as never,
+    plugin,
     session as never,
     {
       saveOutbound: jest.fn().mockResolvedValue(undefined),

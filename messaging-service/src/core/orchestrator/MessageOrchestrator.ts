@@ -4,7 +4,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  Param,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Message, MessageChannel, MessageStatus, Prisma } from '@prisma/client';
@@ -31,6 +30,8 @@ import { BatchResult } from './type/batch-result.type';
 import { normalizeWhatsAppAddress } from 'src/shared/whatsapp/whatsapp-address.util';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
 import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
+import { valueToText } from 'src/shared/utils/nested-value.util';
+import { describeError } from 'src/shared/throttled-error-log';
 
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 
@@ -159,7 +160,7 @@ export class MessageOrchestrator {
     }
 
     const { unique, duplicates } = this.dedupeBy(parsed.rows, (row) =>
-      String(row.address ?? ''),
+      valueToText(row.address ?? ''),
     );
 
     const payloads = this.fileParser.rowsToPayloads(
@@ -234,7 +235,7 @@ export class MessageOrchestrator {
       MessageStatus.FAILED,
     ];
 
-    if (!cancellable.includes(message.status as MessageStatus)) {
+    if (!cancellable.includes(message.status)) {
       throw new BadRequestException(
         `El mensaje en estado ${message.status} no puede cancelarse`,
       );
@@ -301,8 +302,8 @@ export class MessageOrchestrator {
       tenantId,
       ...queueFilter,
       ...scheduledRangeFilter,
-      ...(status && { status: status as MessageStatus }),
-      ...(channel && { channel: channel as unknown as MessageChannel }),
+      ...(status && { status: status }),
+      ...(channel && { channel: channel }),
       ...(recipient && {
         recipient: { contains: recipient, mode: 'insensitive' as const },
       }),
@@ -565,7 +566,7 @@ export class MessageOrchestrator {
       if (result.status === 'rejected') {
         validationFailures.push({
           index,
-          error: result.reason?.message ?? 'Error desconocido',
+          error: describeError(result.reason),
         });
       }
     });
@@ -683,7 +684,7 @@ export class MessageOrchestrator {
       } else {
         failed.push({
           index,
-          error: result.reason.message ?? 'Error desconocido',
+          error: describeError(result.reason),
         });
       }
     });

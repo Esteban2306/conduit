@@ -24,14 +24,6 @@ export interface ResolvedVariables {
   today: string;
 }
 
-const DEFAULTS = {
-  agentName: 'Asistente',
-  language: 'es',
-  tone: 'profesional y amable',
-  responseLength: 'MEDIUM',
-  emojiLevel: 'LOW',
-};
-
 @Injectable()
 export class VariableResolver {
   resolve(

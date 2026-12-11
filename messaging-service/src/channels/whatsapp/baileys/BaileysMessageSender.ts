@@ -13,6 +13,7 @@ import { isBlank, splitBubbles } from 'src/bot/router/reply-guard';
 import { ReplyMetricsService } from 'src/bot/router/reply-metrics.service';
 import { OutboundReplyService } from 'src/channels/whatsapp/outbox/OutboundReply.service';
 import { OutboundReplyDispatcher } from 'src/channels/whatsapp/outbox/OutboundReplyDispatcher';
+import { describeError } from 'src/shared/throttled-error-log';
 
 @Injectable()
 export class BaileysMessageSender {
@@ -142,7 +143,9 @@ export class BaileysMessageSender {
         return { success: false, error: result?.error };
       }
     } catch (error) {
-      this.logger.error(`Error en BaileysMessageSender: ${error.message}`);
+      this.logger.error(
+        `Error en BaileysMessageSender: ${describeError(error)}`,
+      );
       this.eventBus.publish(EVENT_TYPES.CHANNEL_SEND_FAILED, {
         phoneNumber,
         error: error instanceof Error ? error.message : 'Error desconocido',

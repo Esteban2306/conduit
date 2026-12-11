@@ -3,7 +3,6 @@ import { MessageChannel } from '@prisma/client';
 import { GmailResendPlugin } from 'src/channels/email/resend/GmailResendPlugin';
 import { SmtpPlugin } from 'src/channels/email/smtp/SmtpBrevoPlugin';
 import { BaileysPlugin } from 'src/channels/whatsapp/baileys/BaileysPlugin';
-import { ConfigService } from '@nestjs/config';
 import { IChannelPlugin } from 'src/channels/types/IChannelPlugin';
 
 @Injectable()

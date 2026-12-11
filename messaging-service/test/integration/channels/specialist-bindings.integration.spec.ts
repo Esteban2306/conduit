@@ -606,7 +606,7 @@ suite('Vínculos bot-especialista contra la base aislada', () => {
       });
       await expect(service.remove(tenantA, bot, CAP)).rejects.toMatchObject({
         status: 409,
-        message: expect.stringContaining('subir_documento'),
+        message: expect.stringContaining('subir_documento') as unknown,
       });
       expect(
         await prisma.botSpecialistBinding.count({

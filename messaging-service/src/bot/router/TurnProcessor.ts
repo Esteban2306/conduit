@@ -115,6 +115,8 @@ import { ReplyMetricsService } from './reply-metrics.service';
 import { ReplyOptions, TurnContext } from './turn-types';
 import { TurnRun } from './turn-run';
 import { RETAINED_IMAGES, RetainedImages } from './retained-images';
+import { describeError } from 'src/shared/throttled-error-log';
+import { valueToText } from 'src/shared/utils/nested-value.util';
 
 /**
  * Responde UN turno de una conversación: carga el estado, aplica las reglas
@@ -270,10 +272,7 @@ export class TurnProcessor {
     const { turn } = r;
     const { scheduleRetry } = r;
 
-    const { humanTakeoverMinutes } = botConfig as {
-      humanTakeoverMinutes?: number | null;
-    };
-    r.waitMinutes = humanTakeoverMinutes ?? 10;
+    r.waitMinutes = botConfig.humanTakeoverMinutes ?? 10;
 
     const ownerWindowMs = this.ownerWindowMs(botConfig);
     const sinceOwner = this.channel.msSinceActive(sessionKey);
@@ -410,7 +409,7 @@ export class TurnProcessor {
         r.aiData.pending.some((m) => m.hasImage);
       if (leaveToTeam) {
         this.logger.debug(
-          `Bot en pausa en ${conversationId} (${String(r.aiData.context.botPauseReason ?? 'sin motivo')}); los mensajes quedan para el equipo.`,
+          `Bot en pausa en ${conversationId} (${valueToText(r.aiData.context.botPauseReason ?? 'sin motivo')}); los mensajes quedan para el equipo.`,
         );
         return false;
       }
@@ -557,10 +556,8 @@ export class TurnProcessor {
     }
 
     if (r.hasImage && r.imageMessage && botConfig.imageAnalysisEnabled) {
-      const routing = botConfig as { id: string; systemPrompt: string };
       const bundle = await this.images.resolveImageBundle(r.imageMessage, {
-        botConfigId: routing.id,
-        systemPrompt: routing.systemPrompt,
+        botConfigId: botConfig.id,
         conversationId,
         tenantId,
         phoneNumber,
@@ -1172,7 +1169,7 @@ export class TurnProcessor {
     }
 
     const lastOutbound = r.aiData.history
-      .filter((h) => h.role === 'assistant')
+      .filter((h) => h.role === MessageRole.ASSISTANT)
       .at(-1);
 
     const modelContent = isNoReply(guarded.content) ? '' : guarded.content;
@@ -1236,7 +1233,7 @@ export class TurnProcessor {
         tokensUsed = retryResult.tokensUsed;
       } catch (retryErr) {
         this.logger.error(
-          `Error en reintento de respuesta: ${retryErr.message}`,
+          `Error en reintento de respuesta: ${describeError(retryErr)}`,
         );
         return;
       }
@@ -1348,7 +1345,7 @@ export class TurnProcessor {
     let claimFallback = guarded.replacedBy === 'CLAIM_FALLBACK';
     if (!guarded.replaced && reply !== guarded.content) {
       const gate = await this.claimGuard.check({
-        botConfigId: (botConfig as { id: string }).id,
+        botConfigId: botConfig.id,
         conversationId,
         text: reply,
         recorded: r.runner.recorded,
@@ -1407,7 +1404,7 @@ export class TurnProcessor {
     ) {
       reply = withIntroduction(
         reply,
-        await this.intentHandler.identity((botConfig as { id: string }).id),
+        await this.intentHandler.identity(botConfig.id),
       );
     }
 

@@ -58,7 +58,12 @@ interface Options {
   fingerprintFinding?: Record<string, unknown> | Error;
   image?: Buffer;
   grounding?: Record<string, unknown> | Error;
-  webhooks?: { dispatchSystem: jest.Mock };
+  webhooks?: {
+    dispatchSystem: jest.Mock<
+      Promise<number>,
+      [string, string, Record<string, unknown>]
+    >;
+  };
 }
 
 function build(options: Options = {}) {
@@ -1660,7 +1665,9 @@ describe('SpecialistRuntime: webhook del resultado al tenant', () => {
     },
   });
   const hook = () => ({
-    dispatchSystem: jest.fn().mockResolvedValue(1),
+    dispatchSystem: jest
+      .fn<Promise<number>, [string, string, Record<string, unknown>]>()
+      .mockResolvedValue(1),
   });
   const FULL = extraction({ reference: 'TRX-48210377' });
 
@@ -1715,7 +1722,7 @@ describe('SpecialistRuntime: webhook del resultado al tenant', () => {
     const webhooks = hook();
     const w = build({
       binding: binding('ACTIVE'),
-      response: extraction({}, { legibility: 'UNREADABLE' } as never),
+      response: extraction({}, { legibility: 'UNREADABLE' }),
       webhooks,
     });
     await w.run();

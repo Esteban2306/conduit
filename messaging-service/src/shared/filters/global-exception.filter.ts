@@ -119,15 +119,18 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     body: ErrorResponseBody,
   ): void {
     const context = `${request.method} ${pathOf(request)}`;
+    const message = Array.isArray(body.message)
+      ? body.message.join(',')
+      : body.message;
 
     if (statusCode >= 500) {
       const stack = exception instanceof Error ? exception.stack : undefined;
-      this.logger.error(`${context} → ${statusCode} | ${body.message}`, stack);
+      this.logger.error(`${context} → ${statusCode} | ${message}`, stack);
       return;
     }
 
     if (statusCode >= 400) {
-      this.logger.warn(`${context} → ${statusCode} | ${body.message}`);
+      this.logger.warn(`${context} → ${statusCode} | ${message}`);
     }
   }
 }

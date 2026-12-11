@@ -51,7 +51,7 @@ function shrink(value: unknown, budget: number, depth: number): unknown {
       Math.max(budget - rest, NOTICE_RESERVE),
       depth + 1,
     );
-    return { ...(value as object), [largestKey]: inner };
+    return { ...value, [largestKey]: inner };
   }
 
   const text = typeof value === 'string' ? value : JSON.stringify(value);

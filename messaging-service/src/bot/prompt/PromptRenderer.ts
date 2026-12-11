@@ -4,17 +4,21 @@ import { ResolvedVariables } from './VariableResolver';
 @Injectable()
 export class PromptRenderer {
   render(template: string, vars: ResolvedVariables): string {
+    // Las variables del prompt son texto, números o banderas: nunca objetos.
+    const values = vars as unknown as Record<
+      string,
+      string | number | boolean | undefined
+    >;
     let result = template.replace(
       /\{\{#(\w+)\}\}([\s\S]*?)\{\{\/\1\}\}/g,
-      (_, key, content) => {
-        const value = (vars as any)[key];
-        return value?.toString().trim() ? content : '';
+      (_, key: string, content: string) => {
+        const value = values[key];
+        return String(value ?? '').trim() ? content : '';
       },
     );
 
-    result = result.replace(
-      /\{\{(\w+)\}\}/g,
-      (_, key) => (vars as any)[key] ?? '',
+    result = result.replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
+      String(values[key] ?? ''),
     );
 
     return result.replace(/\n{3,}/g, '\n\n').trim();

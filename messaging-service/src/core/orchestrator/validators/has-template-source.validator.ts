@@ -16,7 +16,7 @@ export function HasTemplateSource(validationOptions?: ValidationOptions) {
           const target = args.object as { id?: string; inline?: unknown };
           return Boolean(target.id) || Boolean(target.inline);
         },
-        defaultMessage(_args: ValidationArguments) {
+        defaultMessage() {
           return 'Debes proveer template.id o template.inline, no pueden estar ambos vacíos';
         },
       },

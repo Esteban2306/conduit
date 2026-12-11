@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AiProviderType } from './interface/AiProviderType';
 import { PrismaService } from 'src/shared/prisma.service';
 import { AiModelConfig, AiModelRole, AiModelTier } from '@prisma/client';
 import { AiErrorType } from './interface/AiError';
@@ -78,7 +77,16 @@ export class AiModelSelectorService {
     return null;
   }
 
-  async resolveApiKey(model: AiModelConfig): Promise<string> {
+  /**
+   * Devuelve la API key utilizable del modelo. Es asíncrona por contrato (los
+   * llamadores la esperan y las pruebas la simulan como promesa), aunque el
+   * cálculo es síncrono: los errores salen como promesa rechazada.
+   */
+  resolveApiKey(model: AiModelConfig): Promise<string> {
+    return new Promise((resolve) => resolve(this.usableApiKey(model)));
+  }
+
+  private usableApiKey(model: AiModelConfig): string {
     const stored = this.openStoredKey(model);
 
     if (!isPlaceholderKey(stored)) {

@@ -1,5 +1,5 @@
 import { polishReply } from 'src/bot/router/reply-format';
-const INVISIBLE = /[​-‍⁠﻿ ]/g;
+const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00A0]/g;
 const MIN_KEPT_WHEN_CUTTING = 20;
 
 export const MAX_BUBBLES = 3;

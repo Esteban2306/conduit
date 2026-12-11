@@ -4,7 +4,6 @@ import {
   AiProvider,
   GenerateTextInput,
   GenerateTextResult,
-  AnalyzeImageInput,
 } from 'src/bot/ai/interface/AiProvider';
 
 @Injectable()
@@ -49,9 +48,9 @@ export class CustomProvider implements AiProvider {
     };
   }
 
-  async analyzeImage(input: AnalyzeImageInput): Promise<GenerateTextResult> {
-    throw new Error(
-      'CUSTOM provider no soporta análisis de imágenes por defecto.',
+  analyzeImage(): Promise<GenerateTextResult> {
+    return Promise.reject(
+      new Error('CUSTOM provider no soporta análisis de imágenes por defecto.'),
     );
   }
 }

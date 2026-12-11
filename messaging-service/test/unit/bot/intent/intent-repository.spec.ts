@@ -1,23 +1,27 @@
 import { IntentRepository } from 'src/bot/intent/IntentRepository.service';
 import { SPA_SEEDS } from './fixture';
 
+/** Argumentos con los que el repositorio llama a `botIntent.upsert`. */
+interface UpsertArgs {
+  create: { key: string; mode: string; [field: string]: unknown };
+}
+
 function build(existing: Array<{ key: string; handler: string }> = []) {
-  const saved: any[] = [];
+  const saved: UpsertArgs[] = [];
   const prisma = {
     botIntent: {
       findMany: jest.fn(() => Promise.resolve([])),
-      findUnique: jest.fn(({ where }: any) =>
-        Promise.resolve(
-          existing.find((e) => e.key === where.botConfigId_key.key) ?? null,
-        ),
+      findUnique: jest.fn(
+        ({ where }: { where: { botConfigId_key: { key: string } } }) =>
+          Promise.resolve(
+            existing.find((e) => e.key === where.botConfigId_key.key) ?? null,
+          ),
       ),
-      upsert: jest.fn((args: any) => {
+      upsert: jest.fn((args: UpsertArgs) => {
         saved.push(args);
         return Promise.resolve({
           id: 'i1',
           botConfigId: 'bot',
-          key: args.create.key,
-          mode: args.create.mode,
           version: 1,
           ...args.create,
         });
@@ -60,12 +64,15 @@ describe('IntentRepository', () => {
     const { repo, saved } = build();
     await expect(
       repo.upsert('bot', 't', 'promo', { ...template, patterns: ['(a+)+$'] }),
-    ).rejects.toMatchObject({ response: { problems: expect.any(Array) } });
+    ).rejects.toMatchObject({
+      response: { problems: expect.any(Array) as unknown },
+    });
     expect(saved).toHaveLength(0);
   });
 
   it('fallbackTo debe apuntar a una intención LLM_SLIM existente', async () => {
     const seed = SPA_SEEDS.find((s) => s.key === 'treatment_info');
+    if (!seed) throw new Error('El catálogo de ejemplo no trae treatment_info');
     const { lockedMode, ...definition } = seed;
     void lockedMode;
     const missing = build();

@@ -7,9 +7,18 @@ import { TurnBudget } from 'src/bot/ai/turn-budget';
 import { AiModelController } from 'src/bot/ai/AiModel.controller';
 import { BotConfigService } from 'src/bot/config/BotConfigService';
 
-type Row = Record<string, any>;
+/** Fila de la tabla de modelos de IA que simula `fakePrisma`. */
+interface Row {
+  id: string;
+  priority: number;
+  unavailableUntil?: Date | null;
+  [field: string]: unknown;
+}
 
-function row(id: string, priority: number, extra: Row = {}): Row {
+/** Filtro (`where`) o cambios (`data`) de una consulta simulada. */
+type Where = Record<string, unknown>;
+
+function row(id: string, priority: number, extra: Where = {}): Row {
   return {
     id,
     botConfigId: 'bot',
@@ -37,20 +46,22 @@ function row(id: string, priority: number, extra: Row = {}): Row {
 }
 
 function fakePrisma(rows: Row[]) {
-  const matches = (r: Row, where: Row = {}) =>
+  const matches = (r: Row, where: Where = {}) =>
     Object.entries(where).every(([k, v]) => {
-      if (v && typeof v === 'object' && !(v instanceof Date)) {
-        if ('lte' in v) return r[k] <= v.lte;
-        if ('in' in v) return v.in.includes(r[k]);
+      if (v instanceof Date)
+        return (r[k] as Date | null)?.getTime() === v.getTime();
+      if (v && typeof v === 'object') {
+        const op = v as { lte?: number | Date; in?: unknown[] };
+        if (op.lte !== undefined) return (r[k] as number) <= (op.lte as number);
+        if (op.in) return op.in.includes(r[k]);
       }
-      if (v instanceof Date) return r[k]?.getTime() === v.getTime();
       return r[k] === v;
     });
-  const apply = (r: Row, data: Row) => {
+  const apply = (r: Row, data: Where) => {
     for (const [k, v] of Object.entries(data)) {
       r[k] =
-        v && typeof v === 'object' && 'increment' in (v as Row)
-          ? r[k] + (v as Row).increment
+        v && typeof v === 'object' && 'increment' in v
+          ? (r[k] as number) + (v as { increment: number }).increment
           : v;
     }
   };
@@ -58,18 +69,20 @@ function fakePrisma(rows: Row[]) {
   return {
     rows,
     aiModelConfig: {
-      findMany: async ({ where }: Row) =>
+      findMany: async ({ where }: { where: Where }) =>
         rows
           .filter((r) => matches(r, where))
           .sort((a, b) => a.priority - b.priority)
           .map((r) => ({ ...r })),
-      findUnique: async ({ where }: Row) => ({ ...find(where.id) }),
-      update: async ({ where, data }: Row) => {
+      findUnique: async ({ where }: { where: Where }) => ({
+        ...find(where.id as string),
+      }),
+      update: async ({ where, data }: { where: Where; data: Where }) => {
         await Promise.resolve();
-        apply(find(where.id), data);
-        return { ...find(where.id) };
+        apply(find(where.id as string), data);
+        return { ...find(where.id as string) };
       },
-      updateMany: async ({ where, data }: Row) => {
+      updateMany: async ({ where, data }: { where: Where; data: Where }) => {
         await Promise.resolve();
         const hit = rows.filter((r) => matches(r, where));
         hit.forEach((r) => apply(r, data));
@@ -99,7 +112,7 @@ function world(
       calls.push(input.model);
       const next = script[input.model]?.shift();
       if (!next) throw new Error('sin guion');
-      const out = await next();
+      await next();
       return {
         content: 'ok',
         tokensUsed: 10,
@@ -132,7 +145,7 @@ function world(
       systemPrompt: 's',
       userMessage: 'hola',
       history: [],
-      context: {} as never,
+      context: {},
       budget,
     });
   return { prisma, selector, orchestrator, escalation, calls, generate };
@@ -169,7 +182,7 @@ describe('Etapa 7: errores del proveedor', () => {
     );
     await w.generate();
     const a = w.prisma.rows[0];
-    const waitMs = a.unavailableUntil.getTime() - Date.now();
+    const waitMs = (a.unavailableUntil as Date).getTime() - Date.now();
     expect(waitMs).toBeGreaterThan(110_000);
     expect(waitMs).toBeLessThanOrEqual(120_500);
 
@@ -369,7 +382,7 @@ describe('Etapa 7: errores del proveedor', () => {
         aiModelConfig: {
           ...w.prisma.aiModelConfig,
           findFirst: async () => ({ id: 'a' }),
-          findUniqueOrThrow: async ({ where }: Row) => ({
+          findUniqueOrThrow: async ({ where }: { where: Where }) => ({
             ...w.prisma.rows.find((r) => r.id === where.id),
           }),
         },

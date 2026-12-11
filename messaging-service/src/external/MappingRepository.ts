@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/shared/prisma.service';
 import { MappingRule } from './hooks/VariableMapper';
-import { WebhookMapping } from '@prisma/client';
+import { Prisma, WebhookMapping } from '@prisma/client';
 import { WebhookAction } from './hooks/webhook-action.types';
 
 export interface FullMapping {
@@ -61,14 +61,18 @@ export class MappingRepository {
       create: {
         botConfigId,
         eventType,
-        rules: rules as any,
+        rules: rules,
         description,
-        action: action ? (action as any) : undefined,
+        action: action
+          ? (action as unknown as Prisma.InputJsonValue)
+          : undefined,
       },
       update: {
-        rules: rules as any,
+        rules: rules,
         description,
-        action: action ? (action as any) : undefined,
+        action: action
+          ? (action as unknown as Prisma.InputJsonValue)
+          : undefined,
         updatedAt: new Date(),
       },
     });

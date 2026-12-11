@@ -115,7 +115,10 @@ export class OpenAIProvider implements AiProvider {
         }
         let args: Record<string, unknown> = {};
         try {
-          args = JSON.parse(call.function.arguments || '{}');
+          args = JSON.parse(call.function.arguments || '{}') as Record<
+            string,
+            unknown
+          >;
         } catch {
           this.logger.warn(
             `Argumentos de tool call "${call.function.name}" no son JSON válido: ${call.function.arguments}`,

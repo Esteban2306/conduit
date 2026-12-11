@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { readSheet } from 'read-excel-file/node';
 import * as Papa from 'papaparse';
 import { ConfigService } from '@nestjs/config';
+import { valueToText } from 'src/shared/utils/nested-value.util';
 
 export interface FileParseResult {
   rows: Record<string, unknown>[];
@@ -79,9 +80,9 @@ export class FileParserService {
 
       return {
         recipient: {
-          channel: String(channel).toUpperCase(),
-          address: String(address),
-          ...(name ? { name: String(name) } : {}),
+          channel: valueToText(channel).toUpperCase(),
+          address: valueToText(address),
+          ...(name ? { name: valueToText(name) } : {}),
         },
         template: { id: templateId },
         connectionId,

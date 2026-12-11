@@ -176,7 +176,7 @@ export class ConversationAdminController {
         connectionId: conversation.lastConnectionId,
         sentBy: 'human',
       },
-    )) as unknown as Array<{ success: boolean; error?: string } | undefined>;
+    )) as Array<{ success: boolean; error?: string } | undefined>;
 
     if (!result?.success) {
       throw new BadRequestException(

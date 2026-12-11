@@ -35,9 +35,10 @@ import { BaileysSessionManager } from 'src/channels/whatsapp/baileys/BaileysSess
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { ReplyMetricsService } from 'src/bot/router/reply-metrics.service';
 import { SPECIALIST_BLOCK_TEXT } from 'src/bot/specialists/constants';
+import type { IntentTurn } from 'src/bot/intent/intent-turn';
 
 jest.mock('src/shared/whatsapp/human-timing', () => ({
-  ...jest.requireActual('src/shared/whatsapp/human-timing'),
+  ...jest.requireActual<object>('src/shared/whatsapp/human-timing'),
   jittered: (ms: number) => ms,
   readDelayMs: () => 500,
 }));
@@ -441,7 +442,7 @@ function world(
       : Promise.resolve(imageOutcome);
   const imageAnalyze = jest.fn<
     Promise<Record<string, unknown>>,
-    [unknown, string, string]
+    [unknown, string]
   >(outcome);
   const imageAnalyzeBuffer = jest.fn<
     Promise<Record<string, unknown>>,
@@ -511,9 +512,10 @@ function world(
       },
     };
   };
-  const specialistRun = jest.fn<Promise<unknown>, [Record<string, any>]>(() =>
-    Promise.resolve(activeOutcome()),
-  );
+  const specialistRun = jest.fn<
+    Promise<unknown>,
+    [{ capability: string; [k: string]: unknown }]
+  >(() => Promise.resolve(activeOutcome()));
   const promptInputs: Array<Record<string, any>> = [];
   const aiCalls: string[] = [];
   const aiInputs: Array<{
@@ -1207,7 +1209,7 @@ describe('Aislamiento de chats (etapa 1)', () => {
     await settle(DELAY_MS + 2_000);
     expect(w.handoffNotify).toHaveBeenCalledTimes(1);
     expect(w.handoffNotify.mock.calls[0][0]).toMatchObject({
-      reason: expect.stringContaining('foto de su cabello'),
+      reason: expect.stringContaining('foto de su cabello') as unknown,
     });
     expect(store.conversationOf(A)!.context.botPausedUntil).toBeUndefined();
     w.ownerWrites(A, 'Costaría 250000');
@@ -1783,8 +1785,9 @@ describe('Despachador de intenciones antes de la IA (etapa 5)', () => {
 
   it('si el despachador responde, la IA no se llama y nadie más recibe nada', async () => {
     const w = world(new Store(), () => 'respuesta IA');
-    w.intentHandle.mockImplementationOnce((turn: any) =>
-      turn.send('respuesta fija').then(() => ({ handled: true })),
+    w.intentHandle.mockImplementationOnce(
+      (turn: { send(text: string): Promise<unknown> }) =>
+        turn.send('respuesta fija').then(() => ({ handled: true })),
     );
     w.inbound(A, 'horario');
     await settle(DELAY_MS + 2_000);
@@ -1806,7 +1809,7 @@ describe('Despachador de intenciones antes de la IA (etapa 5)', () => {
     w.inbound(A, 'hola');
     w.inbound(A, 'quiero cancelar');
     await settle(DELAY_MS + 2_000);
-    const turn = w.intentHandle.mock.calls[0][0] as any;
+    const turn = w.intentHandle.mock.calls[0][0] as IntentTurn;
     expect(turn.text).toBe('hola\nquiero cancelar');
     expect(turn.phoneNumber).toBe(A);
     expect(turn.hasImage).toBe(false);
@@ -3075,7 +3078,9 @@ describe('Resultados de herramientas y traspaso (etapa 6)', () => {
 
     expect(w.handoffPerform).toHaveBeenCalledTimes(1);
     expect(w.handoffPerform.mock.calls[0][0]).toMatchObject({
-      reason: expect.stringMatching(/Fallo técnico en crear_reserva_whatsapp/),
+      reason: expect.stringMatching(
+        /Fallo técnico en crear_reserva_whatsapp/,
+      ) as unknown,
       phoneNumber: A,
     });
     expect(w.sends.map((s) => s.content)).toEqual(['TEXTO FIJO DE TRASPASO']);
@@ -3139,7 +3144,7 @@ describe('Resultados de herramientas y traspaso (etapa 6)', () => {
     expect(w.handoffPerform.mock.calls[0][0]).toMatchObject({
       reason: expect.stringMatching(
         /Requiere persona.*CLIENT_HEALTH_CONSENT_REQUIRED/,
-      ),
+      ) as unknown,
     });
     expect(w.sends[0].content).toBe('TEXTO FIJO DE TRASPASO');
   });
@@ -3214,7 +3219,7 @@ describe('Resultados de herramientas y traspaso (etapa 6)', () => {
     w.inbound(A, 'quiero hablar de otro tema con alguien');
     await settle(DELAY_MS + 2_000);
     expect(w.handoffPerform.mock.calls[0][0]).toMatchObject({
-      reason: expect.stringMatching(/prometió/),
+      reason: expect.stringMatching(/prometió/) as unknown,
     });
     expect(w.sends.map((s) => s.content)).toEqual([
       'Una persona de nuestro equipo se pondrá en contacto contigo en breve.',
@@ -3598,21 +3603,19 @@ describe('Rama de imagen del router (red de seguridad de la fase 3c)', () => {
     expect(w.sends[0].imageVerified).toBeUndefined();
   });
 
-  it('con el análisis encendido analiza el mensaje con el bot y su prompt', async () => {
+  it('con el análisis encendido analiza el mensaje con el bot', async () => {
     const w = world();
     w.setImageAnalysis(true);
     w.inboundImage(A);
     await settle(DELAY_MS + 2_000);
 
     expect(w.imageAnalyze).toHaveBeenCalledTimes(1);
-    const [message, botId, prompt] = w.imageAnalyze.mock.calls[0] as [
+    const [message, botId] = w.imageAnalyze.mock.calls[0] as [
       { message: { imageMessage: unknown } },
-      string,
       string,
     ];
     expect(message.message.imageMessage).toBeDefined();
     expect(botId).toBe(BOT);
-    expect(prompt).toBe('PROMPT DEL BOT');
   });
 
   it('una imagen válida llega al modelo como contexto, se guarda en la conversación y marca la respuesta', async () => {
@@ -4680,10 +4683,7 @@ describe('Camino rápido de la imagen: se analiza al llegar', () => {
         bindings('image-analysis', 'landscape-check'),
       );
       w.specialistRun.mockImplementation((input) =>
-        slow(
-          w.activeOutcome(statuses[input.capability as string] ?? 'VALID'),
-          3_000,
-        ),
+        slow(w.activeOutcome(statuses[input.capability] ?? 'VALID'), 3_000),
       );
       return w;
     };
@@ -4695,9 +4695,7 @@ describe('Camino rápido de la imagen: se analiza al llegar', () => {
 
       expect(w.specialistRun).toHaveBeenCalledTimes(2);
       expect(
-        w.specialistRun.mock.calls
-          .map((call) => call[0].capability as string)
-          .sort(),
+        w.specialistRun.mock.calls.map((call) => call[0].capability).sort(),
       ).toEqual(['image-analysis', 'landscape-check']);
       const calls = w.specialistRun.mock.calls.map((call) => call[0]);
       expect(calls[0].prepared).toBe(calls[1].prepared);

@@ -86,7 +86,9 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const token = req.cookies?.refreshToken;
+    const token = (
+      req.cookies as Record<string, string | undefined> | undefined
+    )?.refreshToken;
     if (!token) throw new UnauthorizedException();
 
     const accessToken = await this.authService.refresh(token);

@@ -380,7 +380,7 @@ export class ConversationService {
     }
     return [...groups.entries()].map(([groupId, g]) => ({
       id: groupId,
-      direction: MessageDirection.OUTBOUND as string,
+      direction: MessageDirection.OUTBOUND,
       content: g.content.join('\n\n'),
       hasImage: false,
       processedBy: 'bot',

@@ -1,19 +1,19 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { DelayedError, Job } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
-import { MessageChannel, MessageStatus } from '@prisma/client';
+import { ErrorType, MessageChannel, MessageStatus } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
 import { ChannelPluginFactory } from 'src/channels/factories/ChannelPluginFactory';
 import { TemplateEngine } from 'src/core/templates/TemplateEngine';
 import { TemplateService } from 'src/core/templates/TemplateService';
 import { DLQHandler } from 'src/queue/Orchestrator/deadletter/DLQHandler';
 import { ErrorClassifier } from 'src/core/errors/ErrorClassifier';
-import { MessageJobPayload } from 'src/queue/queues';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
 import { JobSigner, SignedJobPayload } from 'src/queue/security/JobSigner';
 import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { WhatsAppContactService } from 'src/shared/whatsapp/contacts/WhatsAppContactService';
+import { describeError } from 'src/shared/throttled-error-log';
 
 const TERMINAL_STATUSES: MessageStatus[] = [
   MessageStatus.SENT,
@@ -230,7 +230,7 @@ export class MessageProcessor {
           durationMs,
           result.errorCode,
           result.error,
-          classified.type as string,
+          classified.type,
         );
 
         if (!classified.retryable) {
@@ -246,6 +246,7 @@ export class MessageProcessor {
       }
     } catch (error) {
       if (error instanceof DelayedError) throw error;
+      const errorMessage = describeError(error);
       const durationMs = Date.now() - start;
       // Errores de validación previos al envío (plantilla inexistente o que
       // no renderiza): reintentar no los arregla.
@@ -258,18 +259,18 @@ export class MessageProcessor {
         await this.updateMessageStatus(
           messageId,
           MessageStatus.DEAD,
-          error.message,
+          errorMessage,
         );
         await this.dlqHandler.handle(
           messageId,
-          error.message,
+          errorMessage,
           isPermanent ? 'PERMANENT_PROCESSING_ERROR' : 'MAX_ATTEMPTS_EXCEEDED',
         );
       } else {
         await this.updateMessageStatus(
           messageId,
           MessageStatus.RETRYING,
-          error.message,
+          errorMessage,
         );
       }
 
@@ -279,7 +280,7 @@ export class MessageProcessor {
         isLastAttempt ? 'DEAD' : 'FAILED',
         durationMs,
         'PROCESSING_ERROR',
-        error.message,
+        errorMessage,
       );
 
       if (isPermanent) return;
@@ -402,7 +403,7 @@ export class MessageProcessor {
     durationMs: number,
     errorCode?: string,
     errorDetail?: string,
-    errorType?: string,
+    errorType?: ErrorType,
   ): Promise<void> {
     await this.prisma.messageAttempt.create({
       data: {
@@ -412,7 +413,7 @@ export class MessageProcessor {
         durationMs,
         errorCode,
         errorDetail,
-        errorType: errorType ? (errorType as any) : undefined,
+        errorType,
       },
     });
   }

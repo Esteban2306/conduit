@@ -97,7 +97,7 @@ export class IntentAiClassifier {
 
   private remember(signature: string, key: string | null): void {
     if (this.cache.size >= CACHE_MAX) {
-      const oldest = this.cache.keys().next().value;
+      const [oldest] = this.cache.keys();
       if (oldest !== undefined) this.cache.delete(oldest);
     }
     this.cache.set(signature, { key, at: Date.now() });

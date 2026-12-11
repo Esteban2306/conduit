@@ -9,7 +9,7 @@ describe('isBlank', () => {
   it.each(['', '   ', '\n\t ', '​', '​ ‍﻿', ' ', undefined, null])(
     '%j es vacío',
     (value) => {
-      expect(isBlank(value as string | null | undefined)).toBe(true);
+      expect(isBlank(value)).toBe(true);
     },
   );
 
@@ -137,7 +137,7 @@ describe('splitBubbles', () => {
       const bubbles = splitBubbles(text);
       expect(bubbles.length).toBeLessThanOrEqual(MAX_BUBBLES);
       expect(bubbles.every((b) => !isBlank(b))).toBe(true);
-      const strip = (t: string) => t.replace(/[\s​]/g, '');
+      const strip = (t: string) => t.replace(/[\s\u200B]/g, '');
       expect(strip(bubbles.join(''))).toBe(strip(text));
       if (isBlank(text)) expect(bubbles).toEqual([]);
     }

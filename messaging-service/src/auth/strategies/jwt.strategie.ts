@@ -10,14 +10,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(configService: ConfigService) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
-        (req: Request) => req?.cookies?.accessToken,
+        (req: Request) =>
+          (req?.cookies as Record<string, string | undefined> | undefined)
+            ?.accessToken ?? null,
         ExtractJwt.fromAuthHeaderAsBearerToken(),
       ]),
       secretOrKey: configService.get<string>('JWT_SECRET'),
     });
   }
 
-  async validate(payload: JwtPayload & { type?: string }): Promise<JwtPayload> {
+  validate(payload: JwtPayload & { type?: string }): JwtPayload {
     if (!payload?.sub || !payload?.tenantId) throw new UnauthorizedException();
     if (payload.type !== 'access') throw new UnauthorizedException();
     return payload;

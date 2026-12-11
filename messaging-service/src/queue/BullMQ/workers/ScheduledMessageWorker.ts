@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Worker } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
-import { QUEUE_NAMES, MessageJobPayload } from 'src/queue/queues';
+import { QUEUE_NAMES } from 'src/queue/queues';
 import { MessageProcessor } from 'src/queue/processors/MessageProcessor';
 import { SignedJobPayload } from 'src/queue/security/JobSigner';
 import { closeWorkerGracefully } from 'src/queue/BullMQ/close-worker';

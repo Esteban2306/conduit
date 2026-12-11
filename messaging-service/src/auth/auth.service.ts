@@ -1,8 +1,6 @@
 import {
   Injectable,
   UnauthorizedException,
-  UnprocessableEntityException,
-  NotFoundException,
   ConflictException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -140,7 +138,7 @@ export class AuthService {
     const accessToken = this.signAccessToken(payload);
     const refreshToken = this.signRefreshToken(payload);
 
-    const decoded = this.jwtService.decode(refreshToken) as { exp: number };
+    const decoded = this.jwtService.decode<{ exp: number }>(refreshToken);
     await this.prisma.refreshToken.create({
       data: {
         userId: user.id,

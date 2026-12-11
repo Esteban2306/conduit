@@ -235,35 +235,43 @@ describe('OutboundReplyService.supersedeUnsent', () => {
     conversationId: string;
   };
 
+  /** Filtro de `findMany`: por conversación (+ estados) o por grupos (+ estado). */
+  type ReplyWhere =
+    | { conversationId: string; status: { in: string[] } }
+    | { conversationId?: undefined; groupId: { in: string[] }; status: string };
+
   function outbox(rows: OutRow[]) {
     const prisma = {
       outboundReply: {
-        findMany: jest.fn(
-          (args: { where: Record<string, any>; select?: unknown }) => {
-            const w = args.where;
-            if (w.conversationId) {
-              return Promise.resolve(
-                rows.filter(
-                  (r) =>
-                    r.conversationId === w.conversationId &&
-                    w.status.in.includes(r.status),
-                ),
-              );
-            }
+        findMany: jest.fn((args: { where: ReplyWhere; select?: unknown }) => {
+          const w = args.where;
+          if (w.conversationId !== undefined) {
             return Promise.resolve(
-              rows
-                .filter(
-                  (r) =>
-                    w.groupId.in.includes(r.groupId) && r.status === w.status,
-                )
-                .map((r) => ({ groupId: r.groupId })),
+              rows.filter(
+                (r) =>
+                  r.conversationId === w.conversationId &&
+                  w.status.in.includes(r.status),
+              ),
             );
-          },
-        ),
+          }
+          return Promise.resolve(
+            rows
+              .filter(
+                (r) =>
+                  w.groupId.in.includes(r.groupId) && r.status === w.status,
+              )
+              .map((r) => ({ groupId: r.groupId })),
+          );
+        }),
         updateMany: jest.fn(
-          (args: { where: { id: { in: string[] } }; data: any }) => {
+          (args: {
+            where: { id: { in: string[] } };
+            data: { status: string };
+          }) => {
             const hit = rows.filter((r) => args.where.id.in.includes(r.id));
-            hit.forEach((r) => (r.status = args.data.status));
+            hit.forEach((r) => {
+              r.status = args.data.status;
+            });
             return Promise.resolve({ count: hit.length });
           },
         ),

@@ -60,7 +60,6 @@ export class TemplateEngine {
         };
 
       case MessageChannel.EMAIL:
-
       default:
         return {
           body: base.body,
@@ -175,8 +174,16 @@ export class TemplateEngine {
       return str.length > length ? str.slice(0, length) + '...' : str;
     });
 
-    Handlebars.registerHelper('ifEq', function (a, b, options) {
-      return a === b ? options.fn(this) : options.inverse(this);
-    });
+    Handlebars.registerHelper(
+      'ifEq',
+      function (
+        this: unknown,
+        a: unknown,
+        b: unknown,
+        options: Handlebars.HelperOptions,
+      ) {
+        return a === b ? options.fn(this) : options.inverse(this);
+      },
+    );
   }
 }

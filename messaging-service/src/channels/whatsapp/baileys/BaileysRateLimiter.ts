@@ -267,8 +267,8 @@ export class BaileysRateLimiter {
           : 'campaign';
 
       const job: QueuedJob = {
-        execute: execute as () => Promise<unknown>,
-        resolve: resolve as (value: unknown) => void,
+        execute: execute,
+        resolve: resolve,
         reject,
         enqueuedAt: Date.now(),
         attempts: 0,

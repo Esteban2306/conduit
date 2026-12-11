@@ -1,3 +1,4 @@
+import type { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 import { IntentAiClassifier } from 'src/bot/intent/IntentAiClassifier';
 import { spaRecords } from './fixture';
 
@@ -7,7 +8,7 @@ function build(answers: Array<string | Error>) {
   const prompts: Array<{ system: string; user: string; max?: number }> = [];
   let i = 0;
   const ai = {
-    classify: jest.fn((input: any) => {
+    classify: jest.fn((input: Parameters<AiOrchestrator['classify']>[0]) => {
       prompts.push({
         system: input.systemPrompt,
         user: input.userMessage,

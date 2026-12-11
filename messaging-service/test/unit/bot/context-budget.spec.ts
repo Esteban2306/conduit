@@ -26,7 +26,7 @@ describe('ContextBuilder: presupuesto del bloque dinámico', () => {
         aiFallbackNotified: true,
         abuseAt: 'x',
         spamNotifiedAt: 'x',
-      } as never,
+      },
       null,
     );
     expect(block).toBe('Contexto: clientName=Diana');
@@ -34,7 +34,7 @@ describe('ContextBuilder: presupuesto del bloque dinámico', () => {
 
   it('un resumen largo se recorta conservando lo más reciente', () => {
     const summary = `${'A'.repeat(3000)}FINAL`;
-    const { block } = builder.build({} as never, summary);
+    const { block } = builder.build({}, summary);
     expect(block).toContain('FINAL');
     expect(block!.length).toBeLessThan(MAX_SUMMARY_CHARS + 120);
   });
@@ -47,10 +47,7 @@ describe('ContextBuilder: presupuesto del bloque dinámico', () => {
       estado: 'SUCCESS',
       resultado: 'r'.repeat(600),
     }));
-    const { block } = builder.build(
-      { memoriaAcciones: entries } as never,
-      null,
-    );
+    const { block } = builder.build({ memoriaAcciones: entries }, null);
     expect(block!.length).toBeLessThan(MAX_ACTION_MEMORY_CHARS + 400);
     expect(block).toContain('tool7');
     expect(block).not.toContain('tool0(');
@@ -68,7 +65,7 @@ describe('ContextBuilder: presupuesto del bloque dinámico', () => {
             resultado: 'ok',
           },
         ],
-      } as never,
+      },
       'Quiere agendar uñas.',
     );
     expect(block).toContain('Quiere agendar uñas.');

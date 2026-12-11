@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { AiModelConfig, AiModelRole } from '@prisma/client';
 import {
   AiModelOwner,
@@ -11,7 +6,6 @@ import {
   ownerOf,
 } from './AiModelSelectorService';
 import { AiProviderFactory } from './AiProviderFactory';
-import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { GenerateTextResult } from './interface/AiProvider';
 import {
   AnalyzeImageInput,

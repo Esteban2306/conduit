@@ -4,7 +4,6 @@ import {
   AiProvider,
   GenerateTextInput,
   GenerateTextResult,
-  AnalyzeImageInput,
 } from 'src/bot/ai/interface/AiProvider';
 import {
   FINAL_ROUND_NOTE,
@@ -114,7 +113,10 @@ export class MistralProvider implements AiProvider {
         }
         let args: Record<string, unknown> = {};
         try {
-          args = JSON.parse(call.function.arguments || '{}');
+          args = JSON.parse(call.function.arguments || '{}') as Record<
+            string,
+            unknown
+          >;
         } catch {
           this.logger.warn(
             `Argumentos de tool call "${call.function.name}" no son JSON válido.`,
@@ -143,9 +145,11 @@ export class MistralProvider implements AiProvider {
     throw new Error('Bucle de tool calling terminó sin resultado.');
   }
 
-  async analyzeImage(): Promise<GenerateTextResult> {
-    throw new Error(
-      'Mistral no soporta análisis de imágenes. Configura otro modelo para IMAGE_ANALYSIS.',
+  analyzeImage(): Promise<GenerateTextResult> {
+    return Promise.reject(
+      new Error(
+        'Mistral no soporta análisis de imágenes. Configura otro modelo para IMAGE_ANALYSIS.',
+      ),
     );
   }
 }

@@ -159,7 +159,9 @@ describe('BaileysPlugin — endurecimiento', () => {
     const realSend = sock.sendMessage.getMockImplementation();
     sock.sendMessage.mockImplementation((...args: unknown[]) => {
       order.push('send');
-      return realSend ? realSend(...args) : Promise.resolve(undefined);
+      return realSend
+        ? (realSend(...args) as Promise<unknown>)
+        : Promise.resolve(undefined);
     });
 
     await send({ to: '573001234567', priority: 'conversation' });
@@ -183,7 +185,7 @@ describe('BaileysPlugin — endurecimiento', () => {
     expect(sock.sendMessage).toHaveBeenCalledWith(
       '123456789012345@lid',
       expect.any(Object),
-      expect.objectContaining({ messageId: expect.any(String) }),
+      expect.objectContaining({ messageId: expect.any(String) as unknown }),
     );
 
     const campaign = await send({ to: '123456789012345@lid' });

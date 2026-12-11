@@ -9,12 +9,21 @@ import { IntentModeValue, IntentRecord } from 'src/bot/intent/intent-types';
  * leonice_spa_backend/src/conduit/intents/conduit-intent-catalog.ts: Conduit
  * no importa nada del negocio, así que sus pruebas usan esta foto.
  */
-export const SPA_SEEDS: any[] = JSON.parse(
+export interface SpaSeed extends Partial<
+  Omit<IntentRecord, 'id' | 'mode' | 'version'>
+> {
+  key: string;
+  name: string;
+  handler: IntentRecord['handler'];
+  lockedMode?: IntentModeValue;
+}
+
+export const SPA_SEEDS = JSON.parse(
   readFileSync(join(__dirname, '../../../fixtures/spa-intents.json'), 'utf8'),
-);
+) as SpaSeed[];
 
 export function toRecord(
-  seed: any,
+  seed: SpaSeed,
   mode: IntentModeValue = 'ACTIVE',
 ): IntentRecord {
   return {

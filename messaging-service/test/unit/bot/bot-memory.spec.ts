@@ -22,7 +22,7 @@ import { ContextBuilder } from 'src/bot/prompt/ContextBuilder';
 import { BotRouter } from 'src/bot/router/BotRouter';
 
 jest.mock('src/shared/whatsapp/human-timing', () => ({
-  ...jest.requireActual('src/shared/whatsapp/human-timing'),
+  ...jest.requireActual<object>('src/shared/whatsapp/human-timing'),
   jittered: (ms: number) => ms,
   readDelayMs: () => 500,
 }));
@@ -313,13 +313,20 @@ describe('ContextBuilder — memoria de acciones', () => {
 });
 
 describe('BotRouter — nunca deja mensajes sin responder', () => {
-  function router() {
+  /** Lo que la prueba toca de un BotRouter armado a mano (incluye privados). */
+  interface RouterUnderTest {
+    respond(turn: unknown): Promise<void>;
+    answerPending: jest.Mock<Promise<void>, []>;
+    conversationService: { releaseLock: jest.Mock };
+  }
+
+  function router(): RouterUnderTest {
     const conversationService = {
       acquireLock: jest.fn().mockResolvedValue(true),
       releaseLock: jest.fn().mockResolvedValue(undefined),
       renewLock: jest.fn().mockResolvedValue(true),
     };
-    const r = Object.create(BotRouter.prototype);
+    const r = Object.create(BotRouter.prototype) as RouterUnderTest;
     Object.assign(r, {
       logger: { debug: jest.fn(), warn: jest.fn(), log: jest.fn() },
       processingConversations: new Set<string>(),
@@ -334,7 +341,7 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
 
   it('si llegan mensajes mientras procesa, hace otra pasada al terminar', async () => {
     const r = router();
-    const turn = { conversationId: 'c1', sessionKey: 'k' } as any;
+    const turn = { conversationId: 'c1', sessionKey: 'k' };
     let release!: () => void;
     let calls = 0;
 

@@ -47,7 +47,6 @@ export type ImageBundle =
 
 export interface ImageJob {
   botConfigId: string;
-  systemPrompt: string;
   conversationId: string;
   tenantId: string;
   phoneNumber: string;
@@ -122,7 +121,7 @@ export class ImageTurnService {
     const legacyOnly = (): Promise<ImageBundle> => {
       this.countLegacyImage(job);
       return this.imageAnalysisService
-        .analyzeFromMessage(message, job.botConfigId, job.systemPrompt)
+        .analyzeFromMessage(message, job.botConfigId)
         .then((result) => ({ kind: 'LEGACY' as const, result }));
     };
 
