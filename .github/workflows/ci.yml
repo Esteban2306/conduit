@@ -35,8 +35,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec prisma generate
       - run: pnpm exec tsc --noEmit
-      - name: Lint de archivos cambiados desde el último tag (sin --fix)
-        run: bash scripts/release/lint-changed.sh
+      - name: Lint completo (sin --fix, 0 warnings)
+        run: pnpm run lint:ci
       - run: pnpm test
       - run: pnpm run build
       - name: Migraciones (orden, inmutabilidad y SQL destructivo)
@@ -45,3 +45,29 @@ jobs:
           node scripts/release/lint-migrations.mjs ${BASE:+--since "$BASE"}
       - name: Dependencias vulnerables (high+, producción)
         run: pnpm audit --prod --audit-level=high
+
+  secretos:
+    name: Secretos en el historial
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # escanea todo el historial del PR, no solo el último commit
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+
+  imagen-docker:
+    name: La imagen de producción compila
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: messaging-service
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

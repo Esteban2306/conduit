@@ -1,0 +1,13 @@
+# Nada de esto debe entrar a la imagen ni al contexto de build: secretos, sesión de
+# WhatsApp, dependencias (se instalan dentro) y salidas de compilación o de pruebas.
+.git
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+baileys_session
+test/bench/results
+*.log
+.DS_Store
