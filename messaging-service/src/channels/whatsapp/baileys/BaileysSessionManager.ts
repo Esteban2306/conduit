@@ -10,6 +10,7 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
+  type SignalKeyStore,
 } from '@whiskeysockets/baileys';
 import type { proto } from '@whiskeysockets/baileys';
 import { hostname } from 'os';
@@ -343,7 +344,11 @@ export class BaileysSessionManager implements OnApplicationShutdown {
         creds: authState.creds,
         // Caché en memoria sobre las claves Signal de Postgres: menos
         // consultas por mensaje y lecturas consistentes bajo concurrencia.
-        keys: makeCacheableSignalKeyStore(authState.keys as any, logger),
+        keys: makeCacheableSignalKeyStore(
+          // El almacén persiste las claves de forma genérica (type: string).
+          authState.keys as unknown as SignalKeyStore,
+          logger,
+        ),
       },
       version,
       printQRInTerminal: false,

@@ -17,7 +17,7 @@ function build(existingKeys: string[] = []) {
   const tx = {
     botConfig: { findFirst: jest.fn().mockResolvedValue({ id: 'bot-1' }) },
     whatsAppConnection: {
-      create: jest.fn(({ data }) => {
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         created.push(data);
         return Promise.resolve({ id: 'c1', ...data });
       }),

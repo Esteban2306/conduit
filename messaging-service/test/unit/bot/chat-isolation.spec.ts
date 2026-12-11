@@ -26,6 +26,7 @@ import { ChannelBridge } from 'src/bot/router/channel-bridge';
 import { ImageTurnService } from 'src/bot/router/ImageTurnService';
 import { TEAM_ANSWER_TURN } from 'src/bot/router/team-reply';
 import { ImagePrefetchService } from 'src/bot/router/ImagePrefetch.service';
+import type { ImageBundle } from 'src/bot/router/ImageTurnService';
 import { exposedVariables } from 'src/bot/specialists/facts';
 import { LEGACY_IMAGE_OUTPUT_SCHEMA } from 'src/bot/specialists/backfill/backfill-specialists';
 import { outputSchemaDocumentSchema } from 'src/bot/specialists/contracts';
@@ -587,7 +588,7 @@ function world(
       return aiModels;
     },
   };
-  const prefetch = new ImagePrefetchService<any>({
+  const prefetch = new ImagePrefetchService<ImageBundle>({
     get: (key: string) =>
       key === 'imagePrefetch.enabled'
         ? prefetchEnabled
@@ -4176,7 +4177,7 @@ describe('Especialistas en ACTIVE dentro del router (fase 4d)', () => {
         verificationId: '0b0f3c64-6a3f-4a8c-9a56-2f0d6a1b7c11',
         pendingReview: false,
       });
-      expect(Date.parse(fact.validUntil)).toBeGreaterThan(Date.now());
+      expect(Date.parse(fact.validUntil as string)).toBeGreaterThan(Date.now());
     });
 
     it('NEEDS_REVIEW y ERROR quedan pendientes de revisión humana', async () => {

@@ -553,13 +553,13 @@ describe('permisos de verificaciones y dry-run', () => {
     expect(guardsOf(proto.summary)).not.toContain(TenantAdminGuard);
   });
 
-  it('las métricas se piden con el tenant del token', () => {
+  it('las métricas se piden con el tenant del token', async () => {
     const metrics = { summary: jest.fn() };
     const controller = new SpecialistVerificationController(
       {} as never,
       metrics as never,
     );
-    controller.summary(
+    await controller.summary(
       { sub: 'u', tenantId: 'tenant-token', role: 'MEMBER' },
       { mode: 'SHADOW' },
     );
@@ -568,17 +568,17 @@ describe('permisos de verificaciones y dry-run', () => {
     });
   });
 
-  it('delega con el tenant del token', () => {
+  it('delega con el tenant del token', async () => {
     const service = { list: jest.fn(), get: jest.fn(), dryRun: jest.fn() };
     const controller = new SpecialistVerificationController(
       service as never,
       { summary: jest.fn() } as never,
     );
     const user = { sub: 'u', tenantId: 'tenant-token', role: 'ADMIN' };
-    controller.list(user, { a: 1 });
-    controller.get(user, 'v1');
+    await controller.list(user, { a: 1 });
+    await controller.get(user, 'v1');
     const file = { buffer: Buffer.from('x') } as Express.Multer.File;
-    controller.dryRun(user, 's1', file, { draft: '{}' });
+    await controller.dryRun(user, 's1', file, { draft: '{}' });
     expect(service.list).toHaveBeenCalledWith('tenant-token', { a: 1 });
     expect(service.get).toHaveBeenCalledWith('tenant-token', 'v1');
     expect(service.dryRun).toHaveBeenCalledWith(

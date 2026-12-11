@@ -53,22 +53,22 @@ describe('SpecialistController: delegación con el tenant del token', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('create pasa el tenant y el autor del token', () => {
-    controller.create(user, { name: 'x' });
+  it('create pasa el tenant y el autor del token', async () => {
+    await controller.create(user, { name: 'x' });
     expect(service.create).toHaveBeenCalledWith('tenant-del-token', 'user-1', {
       name: 'x',
     });
   });
 
-  it('update y restore pasan tenant, autor e id', () => {
-    controller.update(user, 'id-1', { name: 'y' });
+  it('update y restore pasan tenant, autor e id', async () => {
+    await controller.update(user, 'id-1', { name: 'y' });
     expect(service.update).toHaveBeenCalledWith(
       'tenant-del-token',
       'user-1',
       'id-1',
       { name: 'y' },
     );
-    controller.restore(user, 'id-1', 3, {});
+    await controller.restore(user, 'id-1', 3, {});
     expect(service.restore).toHaveBeenCalledWith(
       'tenant-del-token',
       'user-1',
@@ -78,12 +78,12 @@ describe('SpecialistController: delegación con el tenant del token', () => {
     );
   });
 
-  it('las consultas usan solo el tenant del token', () => {
-    controller.list(user, {});
-    controller.get(user, 'id-1');
-    controller.getByKey(user, 'clave');
-    controller.listVersions(user, 'id-1');
-    controller.getVersion(user, 'id-1', 2);
+  it('las consultas usan solo el tenant del token', async () => {
+    await controller.list(user, {});
+    await controller.get(user, 'id-1');
+    await controller.getByKey(user, 'clave');
+    await controller.listVersions(user, 'id-1');
+    await controller.getVersion(user, 'id-1', 2);
     for (const call of [
       service.list.mock.calls[0],
       service.get.mock.calls[0],
@@ -95,9 +95,9 @@ describe('SpecialistController: delegación con el tenant del token', () => {
     }
   });
 
-  it('archive y unarchive usan el tenant del token', () => {
-    controller.archive(user, 'id-1');
-    controller.unarchive(user, 'id-1');
+  it('archive y unarchive usan el tenant del token', async () => {
+    await controller.archive(user, 'id-1');
+    await controller.unarchive(user, 'id-1');
     expect(service.archive).toHaveBeenCalledWith('tenant-del-token', 'id-1');
     expect(service.unarchive).toHaveBeenCalledWith('tenant-del-token', 'id-1');
   });

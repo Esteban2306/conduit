@@ -357,9 +357,11 @@ describe('verifiedParams: configuración', () => {
       },
     ]);
     const [resolved] = await w.service.getActiveToolsForBot('bot');
-    expect(Object.keys(resolved.spec.parametersSchema.properties)).toEqual([
-      'nota',
-    ]);
+    expect(
+      Object.keys(
+        (resolved.spec.parametersSchema as { properties: object }).properties,
+      ),
+    ).toEqual(['nota']);
     expect(resolved.spec.parametersSchema.required).toEqual([]);
   });
 

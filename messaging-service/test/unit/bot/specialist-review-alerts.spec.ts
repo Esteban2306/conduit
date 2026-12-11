@@ -303,13 +303,13 @@ describe('revisión humana: solo constancia', () => {
     ).toContain(TenantAdminGuard);
   });
 
-  it('delega con el usuario y el tenant del token', () => {
+  it('delega con el usuario y el tenant del token', async () => {
     const verifications = { review: jest.fn() };
     const controller = new SpecialistVerificationController(
       verifications as never,
       {} as never,
     );
-    controller.review(
+    await controller.review(
       { sub: 'user-9', tenantId: 'tenant-token', role: 'ADMIN' },
       'v1',
       { decision: 'APPROVED' },

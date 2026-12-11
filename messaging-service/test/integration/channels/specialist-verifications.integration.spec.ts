@@ -12,10 +12,11 @@ import { isolatedInfra } from '../../helpers/isolated-env';
 import { createTestPrisma } from '../../helpers/prisma.helper';
 
 /** `WebhookDispatcher.dispatchSystem` simulado: (tenant, evento, datos). */
-type DispatchSystemMock = jest.Mock<
-  Promise<number>,
-  [string, string, Record<string, unknown>]
->;
+type DispatchSystemArgs = [string, string, Record<string, unknown>];
+type DispatchSystemMock = jest.Mock<Promise<number>, DispatchSystemArgs>;
+const newDispatchSystemMock = (
+  impl?: (...args: DispatchSystemArgs) => Promise<number>,
+): DispatchSystemMock => jest.fn<Promise<number>, DispatchSystemArgs>(impl);
 
 const infra = isolatedInfra();
 const suite = infra ? describe : describe.skip;
@@ -517,7 +518,7 @@ suite('Consulta de verificaciones contra la base aislada', () => {
         conversationId: 'conv-hook2',
         minute: 91,
       });
-      const dispatchSystem = jest.fn();
+      const dispatchSystem = newDispatchSystemMock();
       await withHook(dispatchSystem).review(tenantA, 'u1', id, {
         decision: 'APPROVED',
       });
@@ -525,11 +526,14 @@ suite('Consulta de verificaciones contra la base aislada', () => {
     });
 
     it.each([
-      ['rechaza', () => jest.fn().mockRejectedValue(new Error('cola'))],
+      [
+        'rechaza',
+        () => newDispatchSystemMock().mockRejectedValue(new Error('cola')),
+      ],
       [
         'lanza',
         () =>
-          jest.fn(() => {
+          newDispatchSystemMock(() => {
             throw new Error('boom');
           }),
       ],

@@ -74,11 +74,11 @@ describe('BaileysPlugin — endurecimiento', () => {
       saveExistence: jest.fn().mockResolvedValue(undefined),
     };
     plugin = new BaileysPlugin(
-      { get: () => runNow, getOrCreate: () => runNow } as any,
-      session as any,
-      { register: jest.fn() } as any,
-      contacts as any,
-      { remember: jest.fn() } as any,
+      { get: () => runNow, getOrCreate: () => runNow } as never,
+      session as never,
+      { register: jest.fn() } as never,
+      contacts as never,
+      { remember: jest.fn() } as never,
     );
   });
 
@@ -89,7 +89,7 @@ describe('BaileysPlugin — endurecimiento', () => {
       content: 'Hola',
       connectionId: 'c1',
       ...payload,
-    } as any);
+    } as never);
     await jest.runAllTimersAsync();
     return promise;
   }
@@ -145,16 +145,16 @@ describe('BaileysPlugin — endurecimiento', () => {
     const registered: string[] = [];
     const order: string[] = [];
     plugin = new BaileysPlugin(
-      { get: () => runNow, getOrCreate: () => runNow } as any,
-      session as any,
+      { get: () => runNow, getOrCreate: () => runNow } as never,
+      session as never,
       {
         register: (id: string) => {
           registered.push(id);
           order.push('register');
         },
-      } as any,
-      contacts as any,
-      { remember: jest.fn() } as any,
+      } as never,
+      contacts as never,
+      { remember: jest.fn() } as never,
     );
     const realSend = sock.sendMessage.getMockImplementation();
     sock.sendMessage.mockImplementation((...args: unknown[]) => {
@@ -238,21 +238,21 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
     alerts = { report: jest.fn(() => true) };
     limiter = { reportDisconnect: jest.fn() };
     manager = new BaileysSessionManager(
-      {} as any,
-      prisma as any,
-      connections as any,
+      {} as never,
+      prisma as never,
+      connections as never,
       {
         getOrCreate: jest.fn(),
         hydrate: jest.fn().mockResolvedValue(undefined),
         enterReconnectThrottle: jest.fn(),
         reportDisconnect: limiter.reportDisconnect,
-      } as any,
-      { markChatActive: jest.fn() } as any,
-      { consume: jest.fn() } as any,
-      { recordInbound: jest.fn(), findAddressByLid: jest.fn() } as any,
-      { find: jest.fn() } as any,
-      alerts as any,
-      { seal: (v: string) => v, open: (v: string) => v } as any,
+      } as never,
+      { markChatActive: jest.fn() } as never,
+      { consume: jest.fn() } as never,
+      { recordInbound: jest.fn(), findAddressByLid: jest.fn() } as never,
+      { find: jest.fn() } as never,
+      alerts as never,
+      { seal: (v: string) => v, open: (v: string) => v } as never,
     );
   });
 
@@ -563,7 +563,7 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
       recordMissedInbound: jest.fn().mockResolvedValue('573001112233'),
       recoverPending: jest.fn().mockResolvedValue(0),
     };
-    manager.setBotRouter(botRouter as any);
+    manager.setBotRouter(botRouter as never);
     await manager.start('c1');
     fakeSockets[0].ev.emit('messages.upsert', {
       type: 'notify',

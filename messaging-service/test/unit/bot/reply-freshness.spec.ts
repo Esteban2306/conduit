@@ -52,10 +52,10 @@ function conversationService(
     $transaction: jest.fn((ops: Array<Promise<unknown>>) => Promise.all(ops)),
   };
   const service = new ConversationService(
-    prisma as any,
+    prisma as never,
     {
       publish: jest.fn(),
-    } as any,
+    } as never,
   );
   return { service, prisma, created };
 }
@@ -277,7 +277,7 @@ describe('OutboundReplyService.supersedeUnsent', () => {
         ),
       },
     };
-    return { service: new OutboundReplyService(prisma as any), prisma };
+    return { service: new OutboundReplyService(prisma as never), prisma };
   }
 
   const row = (over: Partial<OutRow>): OutRow => ({

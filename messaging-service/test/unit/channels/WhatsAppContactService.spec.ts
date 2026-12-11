@@ -133,7 +133,7 @@ describe('WhatsAppContactService.isOptedOutForTenant', () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'x' });
     const svc = new WhatsAppContactService({
       whatsAppContact: { findFirst },
-    } as any);
+    } as never);
 
     expect(await svc.isOptedOutForTenant('t1', '573001234567')).toBe(true);
     expect(findFirst).toHaveBeenCalledWith({
@@ -149,7 +149,7 @@ describe('WhatsAppContactService.isOptedOutForTenant', () => {
   it('sin baja registrada en ninguna línea del tenant devuelve false', async () => {
     const svc = new WhatsAppContactService({
       whatsAppContact: { findFirst: jest.fn().mockResolvedValue(null) },
-    } as any);
+    } as never);
     expect(await svc.isOptedOutForTenant('t1', '573001234567')).toBe(false);
   });
 });

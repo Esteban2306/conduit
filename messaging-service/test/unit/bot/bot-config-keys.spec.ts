@@ -8,7 +8,7 @@ function build(existingKeys: string[] = []) {
       count: jest.fn(({ where }: { where: { key: string } }) =>
         Promise.resolve(existingKeys.includes(where.key) ? 1 : 0),
       ),
-      create: jest.fn(({ data }) => {
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         created.push(data);
         return Promise.resolve({ id: 'b1', ...data });
       }),

@@ -56,7 +56,7 @@ describe('permisos de los modelos y vínculos de especialistas', () => {
 describe('delegación con el tenant del token', () => {
   const user = { sub: 'u', tenantId: 'tenant-token', role: 'OWNER' };
 
-  it('modelos', () => {
+  it('modelos', async () => {
     const service = {
       list: jest.fn(),
       create: jest.fn(),
@@ -65,11 +65,11 @@ describe('delegación con el tenant del token', () => {
       remove: jest.fn(),
     };
     const controller = new SpecialistModelController(service as never);
-    controller.list(user, 's1');
-    controller.create(user, 's1', { a: 1 });
-    controller.update(user, 's1', 'm1', { b: 2 });
-    controller.reactivate(user, 's1', 'm1');
-    controller.remove(user, 's1', 'm1');
+    await controller.list(user, 's1');
+    await controller.create(user, 's1', { a: 1 });
+    await controller.update(user, 's1', 'm1', { b: 2 });
+    await controller.reactivate(user, 's1', 'm1');
+    await controller.remove(user, 's1', 'm1');
     expect(service.list).toHaveBeenCalledWith('tenant-token', 's1');
     expect(service.create).toHaveBeenCalledWith('tenant-token', 's1', { a: 1 });
     expect(service.update).toHaveBeenCalledWith('tenant-token', 's1', 'm1', {
@@ -79,12 +79,12 @@ describe('delegación con el tenant del token', () => {
     expect(service.remove).toHaveBeenCalledWith('tenant-token', 's1', 'm1');
   });
 
-  it('vínculos', () => {
+  it('vínculos', async () => {
     const service = { list: jest.fn(), upsert: jest.fn(), remove: jest.fn() };
     const controller = new SpecialistBindingController(service as never);
-    controller.list(user, 'b1');
-    controller.upsert(user, 'b1', 'image-analysis', { mode: 'OFF' });
-    controller.remove(user, 'b1', 'image-analysis');
+    await controller.list(user, 'b1');
+    await controller.upsert(user, 'b1', 'image-analysis', { mode: 'OFF' });
+    await controller.remove(user, 'b1', 'image-analysis');
     expect(service.list).toHaveBeenCalledWith('tenant-token', 'b1');
     expect(service.upsert).toHaveBeenCalledWith(
       'tenant-token',

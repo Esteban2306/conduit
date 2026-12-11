@@ -56,7 +56,7 @@ describe('SentMessageStore', () => {
           .mockResolvedValue({ renderedBody: 'Recordatorio' }),
       },
     };
-    const store = new SentMessageStore(prisma as any);
+    const store = new SentMessageStore(prisma as never);
 
     store.remember('ABC', { conversation: 'Hola' });
     await expect(store.find('ABC')).resolves.toEqual({ conversation: 'Hola' });

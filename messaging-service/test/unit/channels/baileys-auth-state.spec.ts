@@ -324,11 +324,13 @@ describe('BaileysAuthState: cifrado y persistencia de la sesión', () => {
     state.state.creds.registered = true;
     const order: number[] = [];
     const original = prisma.whatsAppSession.upsert.getMockImplementation()!;
-    prisma.whatsAppSession.upsert.mockImplementation(async (args: any) => {
-      order.push(order.length);
-      await new Promise((r) => setTimeout(r, order.length === 1 ? 20 : 0));
-      return original(args);
-    });
+    prisma.whatsAppSession.upsert.mockImplementation(
+      async (args: Parameters<typeof original>[0]) => {
+        order.push(order.length);
+        await new Promise((r) => setTimeout(r, order.length === 1 ? 20 : 0));
+        return original(args);
+      },
+    );
     await Promise.all([
       state.saveCreds(),
       state.saveCreds(),

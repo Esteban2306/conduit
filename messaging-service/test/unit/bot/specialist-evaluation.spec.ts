@@ -562,7 +562,7 @@ describe('ejecución', () => {
     );
     const result = await runEvaluation({
       ...(await options()),
-      dryRun: (i) => runtime.dryRun(i),
+      dryRun: (i: Parameters<typeof runtime.dryRun>[0]) => runtime.dryRun(i),
     } as never);
     expect(result.summary).toMatchObject({ evaluated: 1, verdictAccuracy: 1 });
     expect(result.cases[0].fieldMismatches).toEqual([]);

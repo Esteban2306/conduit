@@ -111,8 +111,8 @@ describe('ConversationService.getConversationForAI', () => {
       outboundReply: { findMany: jest.fn().mockResolvedValue(queued) },
     };
     return new ConversationService(
-      prisma as any,
-      { publish: jest.fn() } as any,
+      prisma as never,
+      { publish: jest.fn() } as never,
     );
   }
 
