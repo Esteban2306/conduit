@@ -9,9 +9,9 @@ Este documento es público: **no pegues aquí** claves, URLs de base, teléfonos
 |---|---|
 | C0.1 Clave `INTEGRATION_ENCRYPTION_KEY` | Configurada en Railway. **Copia fuera de Railway: sin confirmar** (ver §1). |
 | C0.2 Respaldo y restauración de BD | Railway **sin plan Pro**: no hay backups programados ni PITR; solo existe un backup manual antiguo. **Restauración nunca probada** (ver §2-§3). |
-| C0.3 Id del tenant de producción | Pendiente; consulta de solo lectura en §4, requiere confirmación explícita. |
+| C0.3 Id del tenant de producción | Verificado (solo lectura): un único tenant activo, id UUID (no `"default"`), sin filas huérfanas en `Conversation` ni `Message`. `DEFAULT_TENANT_ID` del servicio **no coincide** con ningún `Tenant.id`: revisar antes de C3.2 (§4). |
 | C0.4 CI mínimo | Hecho: `.github/workflows/ci.yml` (tsc, lint:ci, unit, build, migraciones, audit, gitleaks, Docker, integración). |
-| C0.5 `ANTHROPIC_CACHE_TTL` | El usuario indica que ya está configurado en producción. El valor exacto `1h` no se ha mostrado en esta sesión. |
+| C0.5 `ANTHROPIC_CACHE_TTL` | Verificado en producción: `1h`. |
 
 ## 1. Clave de cifrado de sesiones (C0.1)
 
@@ -36,11 +36,18 @@ Situación: sin Pro, Railway no crea backups nuevos. Hasta decidir si se contrat
 
 - Los dumps contienen datos de clientes. Guárdalos **fuera del repo** (p. ej. `~/Backups/conduit/`). Están en `.gitignore` (`*.dump`, `*.sql.gz`) como segunda barrera.
 - Usa la URL **pública** del Postgres de Railway, leída de la variable, sin pegarla en chat ni en archivos.
+- **La instancia Postgres de Railway contiene varias bases.** `DATABASE_PUBLIC_URL` del servicio Postgres termina en la base por defecto (`railway`), que **no** es la de Conduit: sus tablas de Conduit existen pero están vacías. Conduit usa la base `conduit` (la que indica el `DATABASE_URL` del servicio `conduit`); el backend del spa usa otra base distinta. Hay que sustituir el nombre de la base al final de la URL. Verifica siempre qué base usa cada servicio (solo host y nombre, sin contraseña):
+  ```bash
+  railway variables --service conduit --kv | grep '^DATABASE_URL=' | cut -d= -f2- | sed -E 's#^[a-z]+://.*@##'
+  ```
 
 ```bash
 umask 077
 mkdir -p ~/Backups/conduit && chmod 700 ~/Backups/conduit
-export PGURL="$(railway variables --service <servicio-postgres> --kv | grep '^DATABASE_PUBLIC_URL=' | cut -d= -f2-)"
+# misma URL pública, con el nombre de la base cambiado a `conduit`
+export PGURL="$(railway variables --service <servicio-postgres> --kv | grep '^DATABASE_PUBLIC_URL=' | cut -d= -f2- | sed -E 's#/[^/?]*(\?.*)?$#/conduit\1#')"
+# comprobación previa: debe salir `conduit` y conteos > 0; si sale `railway` o ceros, NO sigas
+psql "$PGURL" -Atc 'select current_database(), (select count(*) from "Tenant"), (select count(*) from "Conversation")'
 pg_dump --format=custom --no-owner --file ~/Backups/conduit/conduit-$(date +%Y%m%d-%H%M).dump "$PGURL"
 ls -lh ~/Backups/conduit/
 ```
@@ -48,7 +55,7 @@ ls -lh ~/Backups/conduit/
 Deja `PGURL` definida solo mientras la necesites (la usa §3 para comprobar la versión) y ejecuta `unset PGURL` al terminar.
 La URL con contraseña es visible en `ps` mientras corre el comando: hazlo en tu máquina, no en un equipo compartido.
 
-(Si el nombre del servicio o la variable difieren, ajústalos; confirma el destino antes de ejecutar.)
+Si el nombre del servicio o la variable difieren, ajústalos; confirma el destino antes de ejecutar. Si la comprobación previa no devuelve `conduit`, detente antes del `pg_dump`.
 
 Frecuencia mínima: antes de cada migración y antes de cada despliegue que toque datos.
 
@@ -88,9 +95,9 @@ Criterio: restauración sin errores, `migrate status` al día y conteos coherent
 
 ## 4. Id del tenant de producción (C0.3)
 
-El esquema usa `@default("default")` y `DEFAULT_TENANT_ID` también es `"default"`, pero `Tenant.id` es un UUID por defecto: puede que el tenant real **no** se llame así.
+El esquema usa `@default("default")` y `DEFAULT_TENANT_ID` también es `"default"`, pero `Tenant.id` es un UUID por defecto: verificado: el tenant real **no** se llama así (ver el resultado más abajo).
 
-Antes de consultar: mostrar host y nombre de la base y esperar confirmación explícita. Solo lectura:
+Antes de consultar producción: mostrar host y nombre de la base y esperar confirmación explícita. Base a consultar: `conduit` (no `railway`). Solo lectura; ejecútalas con `PGOPTIONS='-c default_transaction_read_only=on' psql "$PGURL" -f consulta.sql` (protege la sesión por defecto; no uses `SET` dentro del archivo):
 
 ```sql
 SELECT id, slug, "isActive" FROM "Tenant";
@@ -102,13 +109,15 @@ SELECT 'Conversation' t, c."tenantId", count(*) FROM "Conversation" c LEFT JOIN 
 SELECT 'Message' t, m."tenantId", count(*) FROM "Message" m LEFT JOIN "Tenant" t ON t.id = m."tenantId" WHERE t.id IS NULL GROUP BY 2;
 ```
 
-Resultado esperado a anotar: id real del tenant y si algún `tenantId` de las tablas no coincide con una fila de `Tenant` (huérfanas). C3.2 no debe empezar sin esto.
+Resultado verificado el 11-dic-2026: un solo `Tenant` activo con id UUID y un slug propio; `BotConfig`, `Conversation` y `Message` usan ese id; cero huérfanas. El id no se anota en este repo público.
+
+Pendiente para C3.2: el servicio `conduit` define `DEFAULT_TENANT_ID` con un valor que no es ese UUID. Revisar en el código qué hace esa variable (si se usa como tenant, falla; si no se usa, retirarla) y comprobar con solo lectura `Template`, `Tag`, `User` y `WebhookEndpoint`, que también tienen `@default("default")`. C3.2 no debe empezar sin esto.
 
 ## 5. Criterio de aceptación de C0
 
 - [ ] Clave respaldada fuera de Railway y huella verificada.
 - [ ] Dump reciente hecho y restauración probada en base copia (fecha: ____ ).
-- [ ] Id del tenant confirmado (valor anotado en privado, no en este repo).
+- [x] Id del tenant confirmado (UUID, sin huérfanas; valor no anotado en este repo).
 - [x] CI en verde en el último commit de `main`.
-- [ ] `ANTHROPIC_CACHE_TTL=1h` mostrado por `railway variables | grep ANTHROPIC_CACHE_TTL`.
+- [x] `ANTHROPIC_CACHE_TTL=1h` verificado en producción.
 - [ ] Decisión sobre Railway Pro (backups programados + PITR) o rutina de dump manual.
