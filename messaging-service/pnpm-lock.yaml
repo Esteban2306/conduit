@@ -15,6 +15,7 @@ overrides:
   music-metadata: '>=11.16.1 <12'
   deepmerge-ts: '>=8.0.0'
   effect: '>=3.22.1 <4'
+  protobufjs: '>=7.6.6 <8'
 
 importers:
 
@@ -3144,6 +3145,7 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
+    deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
   node-addon-api@8.9.0:
     resolution: {integrity: sha512-ekZMeaaIzSQTSpr7X2X3iJM7lTzgnx8ahAG9pJfT/7+14mlEM8ZYQ9cgCDvSSRbReFK0oHli3WrZdCiRsgAT9Q==}
@@ -3457,8 +3459,8 @@ packages:
   process-warning@5.1.0:
     resolution: {integrity: sha512-jQSaVHsPgtyw60e1rQ/A+/ArPEj/S8pS/vFnyGa/gYFXrKk/6RuDkoqVDQ5NI5MmS01698ltlAk0NoDBNLujRw==}
 
-  protobufjs@7.6.5:
-    resolution: {integrity: sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==}
+  protobufjs@7.6.6:
+    resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
     engines: {node: '>=12.0.0'}
 
   proxy-addr@2.0.8:
@@ -5759,7 +5761,7 @@ snapshots:
       music-metadata: 11.16.1
       p-queue: 9.3.3
       pino: 9.14.0
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       sharp: 0.35.6(@types/node@22.20.0)
       whatsapp-rust-bridge: 0.5.4
       ws: 8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
@@ -7272,7 +7274,7 @@ snapshots:
   libsignal@6.0.1:
     dependencies:
       curve25519-js: 0.0.4
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
 
   lines-and-columns@1.2.4: {}
 
@@ -7721,7 +7723,7 @@ snapshots:
 
   process-warning@5.1.0: {}
 
-  protobufjs@7.6.5:
+  protobufjs@7.6.6:
     dependencies:
       '@protobufjs/aspromise': 1.1.2
       '@protobufjs/base64': 1.1.2
