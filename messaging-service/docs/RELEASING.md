@@ -12,11 +12,31 @@ Objetivo: producción siempre corre una versión **etiquetada y verificada**; el
 ## Flujo
 
 1. Desarrolla en una rama (`feat/…`, `fix/…`, `chore/…`) con commits convencionales.
+1b. `pnpm run release:status`: dónde estás parado y qué bump toca.
 2. Antes de abrir el PR: `pnpm run release:check` (automático, ver `scripts/release/check.sh`).
 3. Pega `docs/release/CHECKLIST.md` en el PR y completa las secciones 2–3 (invariantes del bot, migraciones).
 4. Tú haces `git push origin <rama>` y abres el PR. Merge solo con CI en verde en el último commit.
 5. Tras el merge, en `main` actualizado: `pnpm run release:tag -- X.Y.Z --invariantes-ok` y `git push origin conduit-vX.Y.Z`.
 6. Actualiza `CHANGELOG.md` (sección de la versión y fecha).
+
+## Regla de versión (cuándo sube y cuánto)
+
+La versión se decide por los commits convencionales desde el último tag. `pnpm run release:status` lo calcula y dice dónde estás parado.
+
+| Cambio desde el último tag | Bump |
+|---|---|
+| `feat!`, `BREAKING CHANGE`, API/evento/esquema incompatible | major (pre-1.0: minor) |
+| `feat`, o **cualquier migración nueva**, o cambio de prompt/tool/flujo del bot | minor |
+| `fix`, `perf`, `fix(deps)`, cualquier cambio que altere el runtime | patch |
+| Solo `docs`, `ci`, `test`, `chore`, `refactor` sin cambio de comportamiento | sin bump (se acumula hasta el próximo) |
+
+Reglas fijas:
+
+1. **Todo lo que llega a producción lleva versión.** Si `release:status` sugiere bump, no se despliega a `main` sin él.
+2. `package.json` `version` = última versión etiquetada = lo que corre. Se sube en un commit `chore(release): X.Y.Z` (con su entrada en `CHANGELOG.md`) **antes** de etiquetar; `release:tag` se niega si no coinciden.
+3. Un PR mezcla a lo más un nivel de riesgo: no metas un `feat` del bot junto a un parche urgente.
+4. Producción imprime `Conduit vX.Y.Z · commit <sha>` en el log de arranque (Railway → Logs). Si ese commit no es el del tag, producción no está en una versión verificada.
+5. El hotfix de emergencia es patch, pasa por `release:check` igual, y se documenta en el changelog.
 
 ## Reglas de migraciones
 

@@ -4,7 +4,12 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
-- Sistema de versionado y checklist de release (`release:check`, `release:tag`, CI).
+## 0.1.1
+
+- Seguridad: `protobufjs` 7.6.6 (GHSA-vr58-973w-rrxh y GHSA-85hq-9rm8-3w8q) por override; `pnpm audit --prod` limpio.
+- El log de arranque imprime `Conduit vX.Y.Z · commit <sha>`.
+- Sistema de versionado: `release:status`, `release:check`, `release:tag`, checklist, regla de versión y CI.
+- Nota: `package.json` marcaba 0.0.1 en `conduit-v0.1.0`; desde 0.1.1 coincide siempre con el tag.
 
 ## 0.1.0 — línea base estable (producción)
 

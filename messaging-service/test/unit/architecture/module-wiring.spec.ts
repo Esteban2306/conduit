@@ -63,10 +63,26 @@ describe('Arquitectura: bot y channels', () => {
 class FakeSharedModule {}
 
 describe('Arquitectura: el contenedor de DI resuelve el grafo', () => {
+  // JwtStrategy exige un secreto al construirse. El test ignora el .env, así
+  // que fija un valor de prueba para no depender del entorno (CI no lo tiene).
+  const previousJwtSecret = process.env.JWT_SECRET;
+  beforeAll(() => {
+    process.env.JWT_SECRET = 'test-secret-solo-para-pruebas-unitarias';
+  });
+  afterAll(() => {
+    if (previousJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousJwtSecret;
+  });
+
   it('compila BotModule + ChannelsModule sin ciclos y enlaza el puente', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          // Valores falsos solo para el test: el entorno de CI no trae ninguno.
+          load: [() => ({ resend: { apiKey: 're_test_key_solo_pruebas' } })],
+        }),
         FakeSharedModule,
         BotModule,
         ChannelsModule,

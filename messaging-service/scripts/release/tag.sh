@@ -11,6 +11,10 @@ VERSION="${1:-}"; CONFIRM="${2:-}"
 TAG="conduit-v$VERSION"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && { echo "El tag $TAG ya existe"; exit 1; }
 
+PKGV="$(node -p "require('./package.json').version")"
+[ "$PKGV" = "$VERSION" ] || { echo "package.json dice $PKGV y el tag sería $VERSION: súbelo en un commit 'chore(release): $VERSION' antes de etiquetar"; exit 1; }
+[ "$(git rev-parse HEAD)" = "$(git rev-parse '@{upstream}' 2>/dev/null || git rev-parse HEAD)" ] || echo "⚠ HEAD difiere de su upstream: etiqueta el commit que está en main"
+
 bash scripts/release/check.sh
 
 PREV="$(git describe --tags --abbrev=0 --match 'conduit-v*' 2>/dev/null || true)"

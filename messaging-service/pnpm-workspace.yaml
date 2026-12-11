@@ -12,3 +12,4 @@ overrides:
   music-metadata: '>=11.16.1 <12'
   deepmerge-ts: '>=8.0.0'
   effect: '>=3.22.1 <4'
+  protobufjs: '>=7.6.6 <8'
