@@ -318,6 +318,7 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
     respond(turn: unknown): Promise<void>;
     answerPending: jest.Mock<Promise<void>, []>;
     conversationService: { releaseLock: jest.Mock };
+    debouncer: { schedule: jest.Mock };
   }
 
   function router(): RouterUnderTest {
@@ -330,7 +331,6 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
     Object.assign(r, {
       logger: { debug: jest.fn(), warn: jest.fn(), log: jest.fn() },
       processingConversations: new Set<string>(),
-      rerunRequested: new Set<string>(),
       processor: { clearReadGate: jest.fn() },
       conversationService,
       systemPause: { isPaused: jest.fn().mockResolvedValue(false) },
@@ -344,9 +344,15 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
     return r;
   }
 
-  it('si llegan mensajes mientras procesa, hace otra pasada al terminar', async () => {
+  it('si el turno vence mientras procesa, se vuelve a agendar en vez de perderse', async () => {
     const r = router();
-    const turn = { conversationId: 'c1', sessionKey: 'k' };
+    const turn = {
+      conversationId: 'c1',
+      sessionKey: 'k',
+      connectionId: 'conn',
+      tenantId: 't',
+      botConfig: { id: 'bot' },
+    };
     let release!: () => void;
     let calls = 0;
 
@@ -358,14 +364,94 @@ describe('BotRouter — nunca deja mensajes sin responder', () => {
     const first = r.respond(turn);
     await new Promise((res) => setImmediate(res));
 
-    await r.respond(turn); // llega otro lote mientras el primero sigue
+    await r.respond(turn); // vence otro lote mientras el primero sigue
     expect(r.answerPending).toHaveBeenCalledTimes(1);
+    expect(r.debouncer.schedule).toHaveBeenCalledWith(
+      'k',
+      {
+        conversationId: 'c1',
+        connectionId: 'conn',
+        botConfigId: 'bot',
+        tenantId: 't',
+      },
+      2_000,
+      'ifIdle',
+    );
 
     release();
     await first;
 
-    expect(r.answerPending).toHaveBeenCalledTimes(2);
+    expect(r.answerPending).toHaveBeenCalledTimes(1);
     expect(r.conversationService.releaseLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('si el turno vence entre terminar la pasada y soltar el lock, también se reagenda', async () => {
+    const r = router();
+    const turn = {
+      conversationId: 'c1',
+      sessionKey: 'k',
+      connectionId: 'conn',
+      tenantId: 't',
+      botConfig: { id: 'bot' },
+    };
+    let finishRelease!: () => void;
+    r.conversationService.releaseLock.mockImplementation(
+      () => new Promise<void>((res) => (finishRelease = res)),
+    );
+    r.answerPending = jest.fn(() => Promise.resolve());
+
+    const first = r.respond(turn);
+    await new Promise((res) => setImmediate(res));
+    // La pasada ya terminó y el lock se está soltando: el id sigue marcado.
+    await r.respond(turn);
+    expect(r.debouncer.schedule).toHaveBeenCalledTimes(1);
+
+    finishRelease();
+    await first;
+    expect(r.answerPending).toHaveBeenCalledTimes(1);
+  });
+
+  it('resumeConversation agenda el turno (reset, 1 s) y no lo ejecuta en la instancia HTTP', async () => {
+    const r = router();
+    const respond = jest.fn();
+    Object.assign(r, {
+      respond,
+      botConfigService: {
+        getConfigForRouting: jest
+          .fn()
+          .mockResolvedValue({ id: 'bot', status: 'ACTIVE' }),
+      },
+    });
+    Object.assign(r.conversationService, {
+      findById: jest.fn().mockResolvedValue({
+        id: 'c1',
+        botConfigId: 'bot',
+        lastConnectionId: 'conn',
+        phoneNumber: '573001234567',
+      }),
+      resumeBot: jest.fn().mockResolvedValue(undefined),
+      restoreIgnoredSinceLastReply: jest.fn().mockResolvedValue(0),
+      updateContext: jest.fn().mockResolvedValue(undefined),
+    });
+
+    await (
+      r as unknown as {
+        resumeConversation(id: string, tenant: string): Promise<void>;
+      }
+    ).resumeConversation('c1', 't');
+
+    expect(respond).not.toHaveBeenCalled();
+    expect(r.debouncer.schedule).toHaveBeenCalledWith(
+      'conn|573001234567',
+      {
+        conversationId: 'c1',
+        connectionId: 'conn',
+        botConfigId: 'bot',
+        tenantId: 't',
+      },
+      1_000,
+      'reset',
+    );
   });
 });
 

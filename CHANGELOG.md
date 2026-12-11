@@ -9,6 +9,8 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 - Bot: tras un reinicio o reconexión, `recoverPending` también retoma las conversaciones en las que el equipo ya respondió una consulta (antes solo buscaba las que terminaban con un mensaje de la clienta y esa reanudación se perdía). Misma ventana que `teamAnswerToResume`; si la consulta nueva falla, la recuperación existente sigue.
 - Bot (preparación de la cola de turnos): el debounce usa una interfaz `TurnScheduler` y agenda solo ids (`TurnRef`); `BotRouter.runTurn` rehidrata la conversación y la configuración del bot desde la base al ejecutar. Sin cambio de cola todavía. Cambio de comportamiento deliberado: si el bot se apaga (o la conversación se borra) mientras un turno espera, el turno se descarta en vez de responder; tampoco responde si durante la rehidratación llegó un mensaje nuevo con su propio turno agendado.
 - Bot: cerrar una conversación (`close`) ya no toca `lockedUntil`. Antes lo ponía en NULL sin soltar `processing`; si el dueño del turno moría antes de liberarlo, `acquireLock` no volvía a entrar y la conversación quedaba muda para siempre.
+- Bot: se elimina `rerunRequested` (estado en memoria que otra instancia no vería). Si el turno vence mientras la conversación se procesa, se vuelve a agendar a los 2 s y cada pasada lee de la base todo lo pendiente; cierra la ventana en que un mensaje podía quedar sin respuesta al soltar el lock. Un mensaje que llega durante un turno se responde ~2 s después de terminar (antes, inmediatamente).
+- Bot: reanudar el bot desde el panel agenda el turno en vez de ejecutarlo en la instancia que recibió la petición HTTP.
 - Sin migraciones.
 
 ## 0.1.2

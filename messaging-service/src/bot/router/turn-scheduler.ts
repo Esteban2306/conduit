@@ -16,7 +16,8 @@ export interface TurnScheduler {
     delayMs: number,
     mode: ScheduleMode,
   ): void;
-  hasPending(key: string): boolean;
+  /** Asíncrono: con la cola, la verdad está en Redis y no en esta instancia. */
+  hasPending(key: string): Promise<boolean>;
   cancel(key: string): void;
   /** Quién ejecuta el turno cuando vence la espera. */
   registerRunner(run: (ref: TurnRef) => Promise<void>): void;

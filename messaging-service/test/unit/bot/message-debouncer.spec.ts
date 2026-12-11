@@ -25,12 +25,12 @@ describe('MessageDebouncer (TurnScheduler en memoria)', () => {
     jest.useRealTimers();
   });
 
-  it('ejecuta el turno con su referencia al vencer la espera', () => {
+  it('ejecuta el turno con su referencia al vencer la espera', async () => {
     debouncer.schedule('k', ref('c1'), 1_000, 'reset');
-    expect(debouncer.hasPending('k')).toBe(true);
+    await expect(debouncer.hasPending('k')).resolves.toBe(true);
     jest.advanceTimersByTime(1_000);
     expect(run).toHaveBeenCalledWith(ref('c1'));
-    expect(debouncer.hasPending('k')).toBe(false);
+    await expect(debouncer.hasPending('k')).resolves.toBe(false);
   });
 
   it('reset reinicia la espera: un solo turno, con la última referencia', () => {
@@ -58,12 +58,12 @@ describe('MessageDebouncer (TurnScheduler en memoria)', () => {
     expect(run).toHaveBeenCalledWith(ref('c1'));
   });
 
-  it('cancel evita que el turno se ejecute', () => {
+  it('cancel evita que el turno se ejecute', async () => {
     debouncer.schedule('k', ref('c1'), 1_000, 'reset');
     debouncer.cancel('k');
     jest.advanceTimersByTime(5_000);
     expect(run).not.toHaveBeenCalled();
-    expect(debouncer.hasPending('k')).toBe(false);
+    await expect(debouncer.hasPending('k')).resolves.toBe(false);
   });
 
   it('un error del ejecutor no rompe el planificador', async () => {

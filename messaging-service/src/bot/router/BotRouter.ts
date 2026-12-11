@@ -64,14 +64,20 @@ export interface IncomingMessageDto {
 
 /** Cada cuánto se renueva el lock del turno (el plazo es de 120 s). */
 const LOCK_RENEW_MS = 30_000;
+/** Espera antes de reintentar cuando el turno vence con la conversación ocupada. */
+const BUSY_RETRY_MS = 2_000;
+/** Espera breve antes de responder tras reanudar el bot desde el panel. */
+const RESUME_DELAY_MS = 1_000;
 
 @Injectable()
 export class BotRouter {
   private readonly logger = new Logger(BotRouter.name);
 
+  /**
+   * Atajo local para no gastar una consulta cuando esta misma instancia ya
+   * está en el turno. La exclusión real es el lock en la base.
+   */
   private readonly processingConversations = new Set<string>();
-  /** Conversaciones que recibieron mensajes mientras se procesaban. */
-  private readonly rerunRequested = new Set<string>();
   private readonly RECOVERY_STAGGER_MS = 3000;
 
   constructor(
@@ -135,7 +141,7 @@ export class BotRouter {
     );
     // Durante la rehidratación pudo llegar un mensaje nuevo: su lote ya tiene
     // turno agendado y responder ahora contestaría a media frase.
-    if (this.debouncer.hasPending(sessionKey)) return;
+    if (await this.debouncer.hasPending(sessionKey)) return;
     await this.respond({
       tenantId: ref.tenantId,
       sessionKey,
@@ -281,7 +287,7 @@ export class BotRouter {
       ignorable = isIgnorableAcknowledgement(
         text,
         lastBotMessage,
-        this.debouncer.hasPending(sessionKey),
+        await this.debouncer.hasPending(sessionKey),
         isTaskDone(conversation.context as Record<string, unknown>),
       );
     }
@@ -462,23 +468,29 @@ export class BotRouter {
     );
     if (!botConfig || botConfig.status !== BotStatus.ACTIVE) return;
 
-    void this.respond({
-      tenantId,
-      sessionKey: sessionKeyFor(
-        conversation.lastConnectionId,
-        conversation.phoneNumber,
-      ),
-      phoneNumber: conversation.phoneNumber,
-      botConfig,
-      connectionId: conversation.lastConnectionId,
-      conversationId,
-    });
+    // Se agenda en vez de ejecutarse aquí: esta petición HTTP puede haber caído
+    // en una instancia que no tiene el socket de la conexión.
+    this.debouncer.schedule(
+      sessionKeyFor(conversation.lastConnectionId, conversation.phoneNumber),
+      {
+        conversationId,
+        connectionId: conversation.lastConnectionId,
+        botConfigId: botConfig.id,
+        tenantId,
+      },
+      RESUME_DELAY_MS,
+      // 'reset': la reanudación debe atenderse aunque hubiera un reintento largo
+      // (p. ej. esperando al equipo) que la pausa ya dejó sin sentido.
+      'reset',
+    );
   }
 
   /**
-   * Un solo turno de IA a la vez por conversación. Si llegan mensajes
-   * mientras se procesa, se marca una nueva pasada en vez de descartarlos;
-   * al terminar, el bot responde lo que quedó pendiente.
+   * Un solo turno de IA a la vez por conversación. Si el turno vence mientras
+   * la conversación se procesa, se vuelve a agendar en unos segundos en vez de
+   * descartarlo: cada pasada lee de la base todo lo pendiente, así que lo que
+   * llegó durante la anterior se responde en la siguiente. No hay estado en
+   * memoria que perder ni que otra instancia deba ver.
    */
   private async respond(turn: TurnContext): Promise<void> {
     const id = turn.conversationId;
@@ -491,10 +503,10 @@ export class BotRouter {
     }
 
     if (this.processingConversations.has(id)) {
-      this.rerunRequested.add(id);
       this.logger.debug(
-        `Conversación ${id} en proceso: se responderá lo nuevo al terminar.`,
+        `Conversación ${id} en proceso: se vuelve a agendar para responder lo nuevo.`,
       );
+      this.scheduleRetry(turn, BUSY_RETRY_MS);
       return;
     }
 
@@ -521,16 +533,7 @@ export class BotRouter {
           ),
       );
       try {
-        do {
-          this.rerunRequested.delete(id);
-          await this.answerPending(turn);
-          // Si el cliente aún está juntando mensajes, su lote dispara la
-          // siguiente pasada cuando termine la espera: repetir ya mismo
-          // contestaría a media frase.
-        } while (
-          this.rerunRequested.has(id) &&
-          !this.debouncer.hasPending(turn.sessionKey)
-        );
+        await this.answerPending(turn);
       } finally {
         stopHeartbeat();
         this.processor.clearReadGate(id);

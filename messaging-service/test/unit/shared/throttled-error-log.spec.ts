@@ -58,7 +58,7 @@ const REF = {
 };
 
 describe('MessageDebouncer.onModuleDestroy', () => {
-  it('cancela los turnos pendientes para que no disparen tras el apagado', () => {
+  it('cancela los turnos pendientes para que no disparen tras el apagado', async () => {
     jest.useFakeTimers();
     const debouncer = new MessageDebouncer();
     const onReady = jest.fn().mockResolvedValue(undefined);
@@ -69,7 +69,7 @@ describe('MessageDebouncer.onModuleDestroy', () => {
     jest.advanceTimersByTime(5_000);
 
     expect(onReady).not.toHaveBeenCalled();
-    expect(debouncer.hasPending('conv')).toBe(false);
+    await expect(debouncer.hasPending('conv')).resolves.toBe(false);
     jest.useRealTimers();
   });
 });

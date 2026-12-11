@@ -52,8 +52,8 @@ export class MessageDebouncer implements TurnScheduler, OnModuleDestroy {
     this.pending.clear();
   }
 
-  hasPending(key: string): boolean {
-    return this.pending.has(key);
+  hasPending(key: string): Promise<boolean> {
+    return Promise.resolve(this.pending.has(key));
   }
 
   cancel(key: string): void {
