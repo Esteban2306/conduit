@@ -1102,7 +1102,10 @@ export class ConversationService {
         status,
         summary: null,
         updatedAt: new Date(),
-        lockedUntil: null,
+        // El lock del turno no es asunto del cierre: poner `lockedUntil` en
+        // NULL sin tocar `processing` dejaba la conversación muda para siempre
+        // si el dueño del turno moría antes de soltarlo (NULL < NOW() no es
+        // verdadero, así que `acquireLock` nunca volvía a entrar).
       },
     });
 

@@ -98,3 +98,24 @@ describe('ConversationService: lock del turno con dueño', () => {
     await expect(service.acquireLock('c', 'b')).resolves.toBe(false);
   });
 });
+
+describe('ConversationService.close y el lock del turno', () => {
+  it('no toca lockedUntil ni processing: no deja un lock huérfano', async () => {
+    const update = jest.fn(() => Promise.resolve({ id: 'conv-1' }));
+    const service = serviceWith({ conversation: { update } });
+    Object.assign(service, {
+      updateContext: jest.fn(() => Promise.resolve()),
+      eventBus: { publish: jest.fn() },
+      logger: { log: jest.fn() },
+    });
+
+    await service.close('conv-1', 'COMPLETED');
+
+    const data = (
+      update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }]
+    )[0].data;
+    expect(data).not.toHaveProperty('lockedUntil');
+    expect(data).not.toHaveProperty('processing');
+    expect(data).not.toHaveProperty('lockOwner');
+  });
+});
