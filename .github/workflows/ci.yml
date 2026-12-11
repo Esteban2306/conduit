@@ -20,7 +20,7 @@ jobs:
       run:
         working-directory: messaging-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # necesario para comparar contra el último tag
       - uses: pnpm/action-setup@v4
@@ -50,7 +50,7 @@ jobs:
     name: Secretos en el historial
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # escanea todo el historial del PR, no solo el último commit
       - uses: gitleaks/gitleaks-action@v2
@@ -63,7 +63,7 @@ jobs:
     name: La imagen de producción compila
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
@@ -100,7 +100,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://postgres:ci_test_pw@127.0.0.1:5432/conduit_test
       TEST_REDIS_PORT: '56391'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: messaging-service/package.json
