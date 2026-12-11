@@ -573,7 +573,7 @@ describe('puerta de verificación del ejecutor de herramientas', () => {
 
       expect(outcome).toMatchObject({
         status: 'SUCCESS',
-        errorDetail: expect.stringContaining('sin verificación'),
+        errorDetail: expect.stringContaining('sin verificación') as unknown,
       });
       const headers = fetched()[0][1].headers;
       expect(headers['X-Conduit-Verification-Status']).toBe('UNVERIFIED');

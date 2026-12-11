@@ -363,7 +363,7 @@ describe('BotConfigService: ninguna respuesta lleva la apiKey', () => {
         role: AiModelRole.CONVERSATION,
         tier: AiModelTier.FREE,
         priority: 2,
-      } as never,
+      },
       'tenant-1',
     );
     const stored = prisma.aiModelConfig.create.mock.calls[0][0].data as {
@@ -512,7 +512,7 @@ describe('Guardia estática: ninguna consulta de modelos devuelve filas crudas',
     for (const { rel, text } of files) {
       if (ALLOWED_RAW.has(rel)) continue;
       for (const match of text.matchAll(CALL)) {
-        const open = match.index! + match[0].length - 1;
+        const open = match.index + match[0].length - 1;
         const body = bodyFrom(text, open);
         const isWrite = match[1] === 'updateMany';
         if (!isWrite && !/\bselect\s*:/.test(body))
@@ -526,7 +526,7 @@ describe('Guardia estática: ninguna consulta de modelos devuelve filas crudas',
     const offenders: string[] = [];
     for (const { rel, text } of files) {
       for (const match of text.matchAll(/aiModels:\s*\{/g)) {
-        const body = text.slice(match.index!, match.index! + 400);
+        const body = text.slice(match.index, match.index + 400);
         const block = body.slice(0, body.indexOf('}\n') + 1 || 400);
         if (!/select\s*:/.test(body.slice(0, 260)))
           offenders.push(`${rel}: ${block.replace(/\s+/g, ' ').slice(0, 80)}`);

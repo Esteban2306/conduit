@@ -185,10 +185,7 @@ export async function usePrismaAuthState(
               if (value) {
                 writes.push({
                   key,
-                  encoded: encodeSessionValue(
-                    value,
-                    codec,
-                  ) as Prisma.InputJsonValue,
+                  encoded: encodeSessionValue(value, codec),
                 });
               } else {
                 deletes.push(key);

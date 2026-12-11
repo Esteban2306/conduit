@@ -28,6 +28,24 @@ function build(options: Options = {}) {
   const executed: unknown[] = [];
   const notified: string[] = [];
 
+  const intents = {
+    ruleText: undefined as unknown as IntentRepository['ruleText'],
+    forBot: () =>
+      Promise.resolve({
+        byKey: new Map(
+          Object.entries(options.variants ?? {}).map(([key, list]) => [
+            key,
+            { variants: { default: list } },
+          ]),
+        ),
+        agent: 'Sofía',
+        business: 'Leonice Spa',
+        all: options.intents ?? [],
+      }),
+  };
+  intents.ruleText = IntentRepository.prototype.ruleText.bind(
+    intents,
+  ) as IntentRepository['ruleText'];
   const service = new HandoffService(
     {
       execute: jest.fn((req: unknown) => {
@@ -69,21 +87,7 @@ function build(options: Options = {}) {
         return Promise.resolve();
       },
     } as never,
-    {
-      ruleText: IntentRepository.prototype.ruleText,
-      forBot: () =>
-        Promise.resolve({
-          byKey: new Map(
-            Object.entries(options.variants ?? {}).map(([key, list]) => [
-              key,
-              { variants: { default: list } },
-            ]),
-          ),
-          agent: 'Sofía',
-          business: 'Leonice Spa',
-          all: options.intents ?? [],
-        }),
-    } as never,
+    intents as never,
   );
   (service as unknown as { logger: object }).logger = {
     error: jest.fn(),

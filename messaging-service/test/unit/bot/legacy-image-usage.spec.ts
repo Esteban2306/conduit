@@ -7,7 +7,7 @@ describe('LegacyImageUsageService.record', () => {
     const service = new LegacyImageUsageService({
       $executeRaw: execute,
     } as never);
-    const warn = jest.fn();
+    const warn = jest.fn<void, [string]>();
     (service as unknown as { logger: object }).logger = { warn };
     return { service, warn };
   };

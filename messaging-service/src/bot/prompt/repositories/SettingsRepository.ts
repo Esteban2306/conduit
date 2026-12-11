@@ -38,7 +38,7 @@ export class SettingsRepository {
   ): Promise<BotAiSettings> {
     return this.prisma.botAiSettings.upsert({
       where: { botConfigId },
-      create: { botConfigId, ...data } as any,
+      create: { botConfigId, ...data },
       update: data,
     });
   }

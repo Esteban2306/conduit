@@ -52,7 +52,7 @@ function build(options: { model?: boolean } = {}) {
 }
 
 const analyze = (service: ImageAnalysisService) =>
-  service.analyzeFromMessage({} as never, 'bot-1', 'sistema');
+  service.analyzeFromMessage({} as never, 'bot-1');
 
 describe('ImageAnalysisService (red de seguridad de la fase 3c)', () => {
   beforeEach(() => {

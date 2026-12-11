@@ -83,7 +83,7 @@ export class ExternalDataResolver {
 
     return templateContent.replace(
       /\{\{ext:([^}]+)\}\}/g,
-      (_, fullKey) =>
+      (_, fullKey: string) =>
         valueMap[fullKey.trim()] ?? `[${fullKey.trim()}: no disponible]`,
     );
   }

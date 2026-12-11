@@ -309,7 +309,7 @@ export class AnthropicProvider implements AiProvider {
 
     const content = response.content
       .filter((b) => b.type === 'text')
-      .map((b) => (b as Anthropic.TextBlock).text)
+      .map((b) => b.text)
       .join('');
 
     const tokensUsed =

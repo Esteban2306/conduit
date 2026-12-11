@@ -29,7 +29,7 @@ function service(opts: {
       upsert: jest.fn(),
     },
   };
-  return { svc: new WhatsAppContactService(prisma as any), prisma };
+  return { svc: new WhatsAppContactService(prisma as never), prisma };
 }
 
 describe('WhatsAppContactService.campaignGate', () => {
@@ -82,11 +82,13 @@ describe('WhatsAppContactService opt-out', () => {
     const prisma = {
       whatsAppContact: {
         findUnique: jest.fn(),
-        upsert: jest.fn().mockResolvedValue({}),
+        upsert: jest
+          .fn<Promise<object>, [{ update: { optedOutAt: Date | null } }]>()
+          .mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
-    return { svc: new WhatsAppContactService(prisma as any), prisma };
+    return { svc: new WhatsAppContactService(prisma as never), prisma };
   }
 
   it('marca y quita el opt-out de un teléfono', async () => {
@@ -106,7 +108,7 @@ describe('WhatsAppContactService opt-out', () => {
     await svc.setOptOut('c1', '99887766@lid', true);
     expect(prisma.whatsAppContact.updateMany).toHaveBeenCalledWith({
       where: { connectionId: 'c1', lid: '99887766' },
-      data: { optedOutAt: expect.any(Date) },
+      data: { optedOutAt: expect.any(Date) as unknown },
     });
     expect(prisma.whatsAppContact.upsert).not.toHaveBeenCalled();
   });
@@ -131,7 +133,7 @@ describe('WhatsAppContactService.isOptedOutForTenant', () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'x' });
     const svc = new WhatsAppContactService({
       whatsAppContact: { findFirst },
-    } as any);
+    } as never);
 
     expect(await svc.isOptedOutForTenant('t1', '573001234567')).toBe(true);
     expect(findFirst).toHaveBeenCalledWith({
@@ -147,7 +149,7 @@ describe('WhatsAppContactService.isOptedOutForTenant', () => {
   it('sin baja registrada en ninguna línea del tenant devuelve false', async () => {
     const svc = new WhatsAppContactService({
       whatsAppContact: { findFirst: jest.fn().mockResolvedValue(null) },
-    } as any);
+    } as never);
     expect(await svc.isOptedOutForTenant('t1', '573001234567')).toBe(false);
   });
 });

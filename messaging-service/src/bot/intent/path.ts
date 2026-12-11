@@ -1,5 +1,4 @@
-const hasOwn = (target: object, key: string) =>
-  Object.prototype.hasOwnProperty.call(target, key);
+const hasOwn = (target: object, key: string) => Object.hasOwn(target, key);
 
 /**
  * Lee un valor con una ruta mínima: `a.b`, `a[0]`, `a[*]` (aplana listas).
@@ -16,7 +15,7 @@ export function getPath(data: unknown, path: string): unknown {
     const next: unknown[] = [];
     if (token === '[*]') {
       for (const value of current) {
-        if (Array.isArray(value)) next.push(...value);
+        if (Array.isArray(value)) next.push(...(value as unknown[]));
       }
     } else if (token.startsWith('[')) {
       const index = Number(token.slice(1, -1));

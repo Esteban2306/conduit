@@ -2,10 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ToolInvocationStatus } from '@prisma/client';
 import { MessageOrchestrator } from 'src/core/orchestrator/MessageOrchestrator';
-import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
-import { EventBusService } from 'src/infra/events/event.service';
 import { PrismaService } from 'src/shared/prisma.service';
 import { SharedCoordination } from 'src/shared/shared-coordination';
+import { describeError } from 'src/shared/throttled-error-log';
 
 export type EscalationTrigger = ToolInvocationStatus | 'VERIFICATION_REVIEW';
 
@@ -175,7 +174,7 @@ export class BotEscalationService {
         dispatched += 1;
       } catch (err) {
         this.logger.error(
-          `No fue posible notificar al contacto de escalamiento "${contact.label}": ${err.message}`,
+          `No fue posible notificar al contacto de escalamiento "${contact.label}": ${describeError(err)}`,
         );
       }
     }

@@ -67,26 +67,48 @@ export function summarize(dirs: string[]) {
       passed: items.filter((i) => i.pass).length,
       total: items.length,
       aiTurns: ai.length,
-      noAiShare: 1 - ai.length / Math.max(turns.filter((t) => t.route !== 'ignorado').length, 1),
-      inputP50: percentile(ai.map((t) => t.inputTokens), 50),
-      inputP95: percentile(ai.map((t) => t.inputTokens), 95),
+      noAiShare:
+        1 -
+        ai.length /
+          Math.max(turns.filter((t) => t.route !== 'ignorado').length, 1),
+      inputP50: percentile(
+        ai.map((t) => t.inputTokens),
+        50,
+      ),
+      inputP95: percentile(
+        ai.map((t) => t.inputTokens),
+        95,
+      ),
       freshP50: percentile(fresh, 50),
       freshP95: percentile(fresh, 95),
       cacheShare:
         ai.reduce((a, t) => a + t.cacheReadTokens, 0) /
-        Math.max(ai.reduce((a, t) => a + t.inputTokens, 0), 1),
-      outputP50: percentile(ai.map((t) => t.outputTokens), 50),
+        Math.max(
+          ai.reduce((a, t) => a + t.inputTokens, 0),
+          1,
+        ),
+      outputP50: percentile(
+        ai.map((t) => t.outputTokens),
+        50,
+      ),
       costConvP50: percentile(costs, 50),
       costConvP95: percentile(costs, 95),
       costTotal: costs.reduce((a, b) => a + b, 0),
-      latencyP50: percentile(answered.map((t) => t.latencyMs as number), 50),
-      latencyP95: percentile(answered.map((t) => t.latencyMs as number), 95),
+      latencyP50: percentile(
+        answered.map((t) => t.latencyMs as number),
+        50,
+      ),
+      latencyP95: percentile(
+        answered.map((t) => t.latencyMs as number),
+        95,
+      ),
       countedPerConversation: mean(counted),
       truncated: flags.get('cortado') ?? 0,
       empty: (flags.get('vacío') ?? 0) + (flags.get('sin-respuesta') ?? 0),
     };
   });
-  const avg = (pick: (r: (typeof runs)[number]) => number) => mean(runs.map(pick));
+  const avg = (pick: (r: (typeof runs)[number]) => number) =>
+    mean(runs.map(pick));
   return {
     runs: runs.length,
     passedPerRun: runs.map((r) => r.passed),

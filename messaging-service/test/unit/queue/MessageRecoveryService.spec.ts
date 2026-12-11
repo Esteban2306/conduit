@@ -35,12 +35,12 @@ describe('MessageRecoveryService', () => {
   const webhooks = { dispatch: jest.fn() };
 
   const service = new MessageRecoveryService(
-    prisma as any,
-    messageQueue as any,
-    scheduledQueue as any,
-    jobSigner as any,
-    dlq as any,
-    webhooks as any,
+    prisma as never,
+    messageQueue as never,
+    scheduledQueue as never,
+    jobSigner as never,
+    dlq as never,
+    webhooks as never,
   );
 
   const withJob = (state: string, extra: Record<string, unknown> = {}) =>

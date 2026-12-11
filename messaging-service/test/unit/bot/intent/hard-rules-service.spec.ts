@@ -8,7 +8,7 @@ function build(
   mode: IntentModeValue | Record<string, IntentModeValue> = 'ACTIVE',
 ) {
   const sent: string[] = [];
-  const contexts: any[] = [];
+  const contexts: Array<Record<string, unknown>> = [];
   const paused: Array<{ minutes: number; reason: string }> = [];
   const optOuts: Array<{ address: string; optedOut: boolean }> = [];
   const notified: string[] = [];
@@ -25,7 +25,10 @@ function build(
       },
     } as never,
     {
-      updateContext: (_id: string, patch: any) => {
+      updateContext: (
+        _id: string,
+        patch: { contextPatch: Record<string, unknown> },
+      ) => {
         contexts.push(patch.contextPatch);
         return Promise.resolve();
       },
@@ -163,7 +166,9 @@ describe('HardRulesService', () => {
     const set = intentSet(records);
     const modes = { ...set, modeOf: () => 'ACTIVE' as const };
     const w = build();
-    (w.service as any).repository = { forBot: () => Promise.resolve(modes) };
+    (w.service as unknown as { repository: unknown }).repository = {
+      forBot: () => Promise.resolve(modes),
+    };
     await w.service.apply(w.turn('STOP'));
     expect(w.sent[0]).toMatch(/volver/);
     expect(w.sent[0]).not.toMatch(/Leonice|spa/i);

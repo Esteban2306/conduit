@@ -19,6 +19,8 @@ import { TemplateService } from 'src/core/templates/TemplateService';
 import { WebhookAction } from './hooks/webhook-action.types';
 import { getNestedValue } from 'src/shared/utils/nested-value.util';
 import { MessageOrchestrator } from 'src/core/orchestrator/MessageOrchestrator';
+import { describeError } from 'src/shared/throttled-error-log';
+import { valueToText } from 'src/shared/utils/nested-value.util';
 
 export interface ReceiveWebhookResult {
   received: boolean;
@@ -138,9 +140,11 @@ export class ExternalDataService {
     } catch (err) {
       await this.prisma.externalDataEvent.update({
         where: { id: eventId },
-        data: { failedAt: new Date(), error: err.message },
+        data: { failedAt: new Date(), error: describeError(err) },
       });
-      this.logger.error(`Error procesando webhook ${eventId}: ${err.message}`);
+      this.logger.error(
+        `Error procesando webhook ${eventId}: ${describeError(err)}`,
+      );
       throw err;
     }
   }
@@ -280,11 +284,11 @@ export class ExternalDataService {
     let scheduledAt: string | undefined;
     if (action.scheduleField) {
       const rawDate = getNestedValue(payload, action.scheduleField);
-      const baseDate = rawDate ? new Date(String(rawDate)) : null;
+      const baseDate = rawDate ? new Date(valueToText(rawDate)) : null;
 
       if (!baseDate || Number.isNaN(baseDate.getTime())) {
         this.logger.warn(
-          `Acción de webhook: scheduleField "${action.scheduleField}" no es una fecha válida ("${rawDate}"). Acción omitida — no se envía a ciegas sin fecha correcta.`,
+          `Acción de webhook: scheduleField "${action.scheduleField}" no es una fecha válida (${JSON.stringify(rawDate) ?? 'vacío'}). Acción omitida — no se envía a ciegas sin fecha correcta.`,
         );
         return false;
       }
@@ -364,7 +368,7 @@ export class ExternalDataService {
           botConfigId,
           eventType,
           idempotencyKey,
-          payload: payload as any,
+          payload: payload as Prisma.InputJsonValue,
           source: 'webhook',
         },
         select: { id: true, mappedCount: true },

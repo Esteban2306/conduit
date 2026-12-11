@@ -5,7 +5,8 @@ import {
   assertSafeOutboundUrl,
   safeLookup,
 } from 'src/shared/security/outbound-url';
-import { ToolInvocationStatus } from '@prisma/client';
+import { Prisma, ToolInvocationStatus } from '@prisma/client';
+import { valueToText } from 'src/shared/utils/nested-value.util';
 import { createHash } from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
@@ -26,6 +27,7 @@ import {
   TOOL_READ_TIMEOUT_MS,
   TOOL_WRITE_TIMEOUT_MS,
 } from 'src/bot/ai/turn-budget';
+import { describeError } from 'src/shared/throttled-error-log';
 
 /**
  * Headers con la identidad verificada del chat. Los pone Conduit (no el
@@ -284,10 +286,10 @@ export class ToolExecutorService {
           : null,
       );
     } catch (err) {
-      const isTimeout = err.name === 'AbortError';
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
       const errorDetail = isTimeout
         ? 'Timeout al invocar la tool'
-        : err.message;
+        : describeError(err);
 
       if (isReadOnly) {
         return {
@@ -305,7 +307,7 @@ export class ToolExecutorService {
         ToolInvocationStatus.TECHNICAL_ERROR,
         null,
         null,
-        isTimeout ? 'Timeout al invocar la tool' : err.message,
+        isTimeout ? 'Timeout al invocar la tool' : describeError(err),
       );
     }
   }
@@ -321,7 +323,7 @@ export class ToolExecutorService {
     init: RequestInit,
     timeoutMs: number,
     deadlineAt?: number,
-  ): Promise<{ response: Response; body: any }> {
+  ): Promise<{ response: Response; body: unknown }> {
     const MAX_ATTEMPTS = 2;
     const MIN_ATTEMPT_MS = 1_000;
     const left = () =>
@@ -349,10 +351,12 @@ export class ToolExecutorService {
           dispatcher: SAFE_DISPATCHER,
         };
         const response = await fetch(url, guarded);
-        const body = await response.json().catch(() => null);
+        const body: unknown = await response.json().catch(() => null);
 
         const inProgress =
-          response.status === 409 && body?.code === 'IDEMPOTENCY_IN_PROGRESS';
+          response.status === 409 &&
+          (body as { code?: unknown } | null)?.code ===
+            'IDEMPOTENCY_IN_PROGRESS';
         if (inProgress && attempt < MAX_ATTEMPTS) {
           await sleep(Math.min(1500, Math.max(0, left() - 1_000)));
           continue;
@@ -368,7 +372,12 @@ export class ToolExecutorService {
         clearTimeout(timer);
       }
     }
-    throw lastError ?? new Error('Timeout al invocar la tool');
+    if (lastError instanceof Error) throw lastError;
+    throw new Error(
+      lastError === undefined
+        ? 'Timeout al invocar la tool'
+        : describeError(lastError),
+    );
   }
 
   private computeIdempotencyKey(
@@ -392,9 +401,17 @@ export class ToolExecutorService {
     const url = new URL(baseUrl);
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined || value === null) continue;
-      if (typeof value === 'string' && value.startsWith('data:image/'))
-        continue;
-      url.searchParams.set(key, String(value));
+      if (typeof value === 'string') {
+        if (value.startsWith('data:image/')) continue;
+        url.searchParams.set(key, value);
+      } else if (typeof value === 'number' || typeof value === 'boolean') {
+        url.searchParams.set(key, String(value));
+      } else if (Array.isArray(value)) {
+        url.searchParams.set(key, valueToText(value));
+      } else if (typeof value === 'object') {
+        url.searchParams.set(key, JSON.stringify(value));
+      }
+      // Los parámetros vienen de JSON: funciones y símbolos no pueden ir en la URL.
     }
     return url.toString();
   }
@@ -427,7 +444,7 @@ export class ToolExecutorService {
     // funcionado.
     const data = {
       status,
-      responseBody: responseBody as any,
+      responseBody: responseBody as Prisma.InputJsonValue,
       httpStatus,
       errorDetail,
     };
@@ -437,7 +454,9 @@ export class ToolExecutorService {
         toolDefinitionId: request.toolDefinitionId,
         conversationId: request.conversationId,
         idempotencyKey,
-        requestParams: this.redactImageFields(finalParams) as any,
+        requestParams: this.redactImageFields(
+          finalParams,
+        ) as Prisma.InputJsonValue,
         ...data,
       },
       update: data,

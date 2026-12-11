@@ -32,7 +32,7 @@ export class ChannelPluginFactory {
     );
 
     const plugin = sorted.map((pref) => {
-      const channel = pref.channel as unknown as MessageChannel;
+      const channel = pref.channel;
 
       if (channel === MessageChannel.WHATSAPP) {
         const mode =

@@ -105,8 +105,9 @@ describe('AiOutageDigestService', () => {
       OUTAGE_DIGEST_RETRY_MS * OUTAGE_DIGEST_MAX_ATTEMPTS,
     );
     expect(sent).toHaveLength(OUTAGE_DIGEST_MAX_ATTEMPTS);
-    const logger = (service as unknown as { logger: { error: jest.Mock } })
-      .logger;
+    const logger = (
+      service as unknown as { logger: { error: jest.Mock<void, [string]> } }
+    ).logger;
     expect(
       logger.error.mock.calls.some((c) => /NO fueron notificados/.test(c[0])),
     ).toBe(true);

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { GlobalExceptionFilter } from './shared/filters/global-exception.filter';
+import { describeError } from './shared/throttled-error-log';
 
 function readPackageVersion(): string {
   try {
@@ -109,4 +110,7 @@ async function bootstrap() {
     'Bootstrap',
   );
 }
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  Logger.error(describeError(error), undefined, 'Bootstrap');
+  process.exit(1);
+});

@@ -112,11 +112,7 @@ describe('TemplateService: validación de variantes', () => {
       tags: [],
     });
     await expect(
-      svc.update(
-        't1',
-        { bodyHandlebars: `${MAIN} Código: {{codigo}}` } as never,
-        't',
-      ),
+      svc.update('t1', { bodyHandlebars: `${MAIN} Código: {{codigo}}` }, 't'),
     ).rejects.toThrow(/codigo/);
   });
 });

@@ -36,6 +36,7 @@ import {
   nextStreaks,
   reportsTeamNotified,
 } from 'src/bot/tools/tool-outcome';
+import { describeError } from 'src/shared/throttled-error-log';
 
 /** Confirmación que el negocio redactó para un efecto exitoso (la entrega el servidor). */
 export interface EffectConfirmation {
@@ -191,7 +192,7 @@ export class TurnToolRunner {
         };
       } catch (err) {
         this.logger.error(
-          `Error descargando imagen para tool "${req.name}": ${err.message}`,
+          `Error descargando imagen para tool "${req.name}": ${describeError(err)}`,
         );
         this.record(req.name, { kind: 'TECHNICAL', httpStatus: null });
         return {

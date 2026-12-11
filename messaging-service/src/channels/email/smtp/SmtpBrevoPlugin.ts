@@ -8,6 +8,7 @@ import {
 } from 'src/channels/types/IChannelPlugin';
 
 import * as nodemailer from 'nodemailer';
+import { describeError } from 'src/shared/throttled-error-log';
 
 @Injectable()
 export class SmtpPlugin implements IChannelPlugin {
@@ -54,9 +55,9 @@ export class SmtpPlugin implements IChannelPlugin {
         raw: response,
       };
     } catch (error) {
-      const isNetworkError =
-        error?.code === 'ECONNREFUSED' || error?.code === 'ETIMEDOUT';
-      this.logger.error(`SMTP error: ${error?.message}`, error);
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      const isNetworkError = code === 'ECONNREFUSED' || code === 'ETIMEDOUT';
+      this.logger.error(`SMTP error: ${describeError(error)}`, error);
 
       return {
         success: false,

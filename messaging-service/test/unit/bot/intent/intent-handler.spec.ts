@@ -1,4 +1,5 @@
 import { HandoffService } from 'src/bot/handoff/Handoff.service';
+import type { ToolCallRequest } from 'src/bot/tools/ToolExecutor.service';
 import { IntentHandler } from 'src/bot/intent/IntentHandler';
 import { IntentRepository } from 'src/bot/intent/IntentRepository.service';
 import { IntentResolver } from 'src/bot/intent/IntentResolver';
@@ -6,6 +7,13 @@ import { IntentMetricsService } from 'src/bot/intent/intent-metrics.service';
 import { IntentTurn } from 'src/bot/intent/intent-turn';
 import { IntentModeValue, IntentRecord } from 'src/bot/intent/intent-types';
 import { TIME_ZONE, intentSet, spaRecords, toRecord } from './fixture';
+
+/** Lo que el manejador escribe en el contexto de la conversación. */
+interface ContextPatch {
+  activeFlow?: { intent: string; until: string } | null;
+  taskDoneAt?: string | null;
+  [key: string]: unknown;
+}
 
 const TOOLS = [
   'consultar_cliente',
@@ -45,9 +53,13 @@ function build(
   } = {},
 ) {
   const sent: string[] = [];
-  const calls: Array<{ tool: string; params: any; phone?: string }> = [];
+  const calls: Array<{
+    tool: string;
+    params: Record<string, unknown>;
+    phone?: string;
+  }> = [];
   const paused: Array<{ minutes: number; reason: string }> = [];
-  const contexts: any[] = [];
+  const contexts: ContextPatch[] = [];
   const remembered: unknown[] = [];
   const pins: boolean[] = [];
   const ignored: string[] = [];
@@ -63,12 +75,15 @@ function build(
     ...(options.extra ?? []),
   ]);
   const repository = {
-    ruleText: IntentRepository.prototype.ruleText,
+    ruleText: undefined as unknown as IntentRepository['ruleText'],
     forBot: () => Promise.resolve(set),
     timeZone: () => TIME_ZONE,
   };
+  repository.ruleText = IntentRepository.prototype.ruleText.bind(
+    repository,
+  ) as IntentRepository['ruleText'];
   const toolExecutor = {
-    execute: jest.fn((req: any) => {
+    execute: jest.fn((req: ToolCallRequest) => {
       const tool = TOOLS.find((t) => t.definitionId === req.toolDefinitionId)!
         .spec.name;
       calls.push({ tool, params: req.params, phone: req.injectedPhone });
@@ -87,7 +102,7 @@ function build(
       paused.push({ minutes, reason });
       return Promise.resolve(new Date());
     },
-    updateContext: (_id: string, patch: any) => {
+    updateContext: (_id: string, patch: { contextPatch: ContextPatch }) => {
       contexts.push(patch.contextPatch);
       return Promise.resolve();
     },
@@ -750,6 +765,7 @@ describe('IntentHandler · LLM_SLIM, flujo y clasificador de IA', () => {
     };
     await w.handler.afterSlimTurn('conv-1', plan, ['consultar_cliente']);
     const opened = w.contexts[0].activeFlow;
+    if (!opened) throw new Error('el flujo no se abrió');
     expect(opened.intent).toBe('booking');
     expect(new Date(opened.until).getTime() - Date.now()).toBeLessThanOrEqual(
       10 * 60_000,
@@ -920,7 +936,7 @@ describe('IntentHandler · fin de la tarea', () => {
     expect(w.contexts[0].activeFlow).toBeNull();
     await w.handler.afterSlimTurn('conv-1', plan, ['consultar_cliente']);
     expect(w.contexts[1].taskDoneAt).toBeNull();
-    expect(w.contexts[1].activeFlow.intent).toBe('booking');
+    expect(w.contexts[1].activeFlow?.intent).toBe('booking');
   });
 
   it('con la tarea hecha, el relleno se resuelve en silencio y no queda como pendiente', async () => {

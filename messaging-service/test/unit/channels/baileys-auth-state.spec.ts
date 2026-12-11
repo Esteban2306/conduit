@@ -1,9 +1,7 @@
 jest.mock('@whiskeysockets/baileys', () => {
   const BufferJSON = {
     replacer: (_k: string, v: unknown) =>
-      Buffer.isBuffer(v)
-        ? { type: 'Buffer', data: (v as Buffer).toString('base64') }
-        : v,
+      Buffer.isBuffer(v) ? { type: 'Buffer', data: v.toString('base64') } : v,
     reviver: (_k: string, v: unknown) =>
       v && typeof v === 'object' && (v as { type?: string }).type === 'Buffer'
         ? Buffer.from((v as { data: string }).data, 'base64')
@@ -45,6 +43,10 @@ function encryption(hexKey: string) {
 const KEY_A = 'a'.repeat(64);
 const KEY_B = 'b'.repeat(64);
 
+/** Filtros de la tabla de sesiones que simula el fake de Prisma. */
+type UniqueWhere = { connectionId_type_key: { type: string; key: string } };
+type ManyWhere = { type: string; key: { in: string[] } };
+
 function fakePrisma(initial: Row[] = []) {
   const rows = new Map<string, Row>(
     initial.map((r) => [`${r.type}|${r.key}`, r]),
@@ -55,33 +57,43 @@ function fakePrisma(initial: Row[] = []) {
     rows,
     calls,
     whatsAppSession: {
-      findUnique: jest.fn(async ({ where }: any) => {
+      findUnique: jest.fn(async ({ where }: { where: UniqueWhere }) => {
         const { type, key } = where.connectionId_type_key;
         return at(type, key) ?? null;
       }),
-      findMany: jest.fn(async ({ where }: any) => {
+      findMany: jest.fn(async ({ where }: { where: ManyWhere }) => {
         calls.findMany++;
         return [...rows.values()].filter(
           (r) => r.type === where.type && where.key.in.includes(r.key),
         );
       }),
-      upsert: jest.fn(async ({ where, create, update }: any) => {
-        if (calls.failNextUpsert > 0) {
-          calls.failNextUpsert--;
-          throw new Error('conexión caída');
-        }
-        const { type, key } = where.connectionId_type_key;
-        const existing = at(type, key);
-        const row = {
-          type,
-          key,
-          data: existing ? update.data : create.data,
-          updatedAt: new Date(),
-        };
-        rows.set(`${type}|${key}`, row);
-        return row;
-      }),
-      deleteMany: jest.fn(async ({ where }: any) => {
+      upsert: jest.fn(
+        async ({
+          where,
+          create,
+          update,
+        }: {
+          where: UniqueWhere;
+          create: { data: unknown };
+          update: { data: unknown };
+        }) => {
+          if (calls.failNextUpsert > 0) {
+            calls.failNextUpsert--;
+            throw new Error('conexión caída');
+          }
+          const { type, key } = where.connectionId_type_key;
+          const existing = at(type, key);
+          const row = {
+            type,
+            key,
+            data: existing ? update.data : create.data,
+            updatedAt: new Date(),
+          };
+          rows.set(`${type}|${key}`, row);
+          return row;
+        },
+      ),
+      deleteMany: jest.fn(async ({ where }: { where: ManyWhere }) => {
         for (const k of where.key.in) rows.delete(`${where.type}|${k}`);
         return { count: where.key.in.length };
       }),
@@ -198,7 +210,7 @@ describe('BaileysAuthState: cifrado y persistencia de la sesión', () => {
     });
     expect(prisma.rows.size).toBe(3);
 
-    await state.state.keys.set({ 'pre-key': { '1': null as never } });
+    await state.state.keys.set({ 'pre-key': { '1': null } });
     expect(prisma.rows.has('key|pre-key:1')).toBe(false);
     expect(prisma.rows.has('key|pre-key:2')).toBe(true);
     expect(prisma.calls.transactions).toBeGreaterThanOrEqual(2);
@@ -312,11 +324,13 @@ describe('BaileysAuthState: cifrado y persistencia de la sesión', () => {
     state.state.creds.registered = true;
     const order: number[] = [];
     const original = prisma.whatsAppSession.upsert.getMockImplementation()!;
-    prisma.whatsAppSession.upsert.mockImplementation(async (args: any) => {
-      order.push(order.length);
-      await new Promise((r) => setTimeout(r, order.length === 1 ? 20 : 0));
-      return original(args);
-    });
+    prisma.whatsAppSession.upsert.mockImplementation(
+      async (args: Parameters<typeof original>[0]) => {
+        order.push(order.length);
+        await new Promise((r) => setTimeout(r, order.length === 1 ? 20 : 0));
+        return original(args);
+      },
+    );
     await Promise.all([
       state.saveCreds(),
       state.saveCreds(),

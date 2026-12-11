@@ -108,8 +108,8 @@ describe('ContextBuilder — datos vigentes', () => {
 describe('ConversationService — fijar resultados', () => {
   function serviceWith(context: Record<string, unknown>) {
     const service = new ConversationService(
-      {} as any,
-      { publish: jest.fn() } as any,
+      {} as never,
+      { publish: jest.fn() } as never,
     );
     jest.spyOn(service, 'getContext').mockResolvedValue(context);
     const update = jest
@@ -164,8 +164,8 @@ describe('ConversationService — fijar resultados', () => {
   it('empezar de cero también limpia los datos fijados', async () => {
     const prisma = { conversation: { update: jest.fn() } };
     const service = new ConversationService(
-      prisma as any,
-      { publish: jest.fn() } as any,
+      prisma as never,
+      { publish: jest.fn() } as never,
     );
     const update = jest
       .spyOn(service, 'updateContext')

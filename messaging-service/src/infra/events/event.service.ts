@@ -39,7 +39,7 @@ export class EventBusService {
       correlationId?: string;
       tenantId?: string;
     },
-  ): Promise<boolean[]> {
+  ): Promise<unknown[]> {
     const event: DomainEvent<EventPayloadMap[K]> = {
       type,
       timestamp: new Date(),

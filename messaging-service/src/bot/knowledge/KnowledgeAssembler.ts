@@ -20,10 +20,10 @@ export class KnowledgeAssembler {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async assemble(botConfigId: string): Promise<AssembledKnowledge> {
+  async assemble(_botConfigId: string): Promise<AssembledKnowledge> {
     const blocks: KnowledgeBlock[] = [];
 
-    const textBlocks = await this.loadTextKnowledge(botConfigId);
+    const textBlocks = await this.loadTextKnowledge();
 
     blocks.push(...textBlocks);
 
@@ -36,10 +36,8 @@ export class KnowledgeAssembler {
     };
   }
 
-  private async loadTextKnowledge(
-    botConfigId: string,
-  ): Promise<KnowledgeBlock[]> {
-    return [];
+  private loadTextKnowledge(): Promise<KnowledgeBlock[]> {
+    return Promise.resolve([]);
   }
 
   private compile(blocks: KnowledgeBlock[]): string | null {

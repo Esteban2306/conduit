@@ -30,6 +30,24 @@ export default tseslint.config(
       '@typescript-eslint/no-floating-promises': 'warn',
       '@typescript-eslint/no-unsafe-argument': 'warn',
       "prettier/prettier": ["error", { endOfLine: "auto" }],
+      // Convención: lo que empieza con «_» se ignora a propósito (parámetro
+      // que la firma obliga a recibir pero no se usa).
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+        },
+      ],
+    },
+  },
+  {
+    // Los dobles de prueba imitan interfaces asíncronas (repositorios,
+    // Prisma, Baileys): deben devolver una promesa aunque no esperen nada.
+    files: ['test/**/*.ts'],
+    rules: {
+      '@typescript-eslint/require-await': 'off',
     },
   },
   {

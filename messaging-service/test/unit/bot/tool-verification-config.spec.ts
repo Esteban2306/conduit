@@ -303,12 +303,12 @@ describe('la capacidad exigida debe estar vinculada al bot', () => {
   });
 
   it('rechaza actualizar hacia una capacidad sin vínculo', async () => {
-    const w = build({ ...base, id: 't1', botConfigId: 'bot' } as never, null);
+    const w = build({ ...base, id: 't1', botConfigId: 'bot' }, null);
     await expect(
       w.service.update('bot', 't1', 'tenant', {
         verificationCapability: 'image-analysis',
         acceptedVerdicts: ['VALID'],
-      } as never),
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -321,7 +321,7 @@ describe('la capacidad exigida debe estar vinculada al bot', () => {
 
 describe('verifiedParams: configuración', () => {
   const create = (over: Record<string, unknown>) =>
-    build().service.create('bot', 'tenant', { ...gated, ...over } as never);
+    build().service.create('bot', 'tenant', { ...gated, ...over });
 
   it('guarda el mapa y lo oculta del esquema que ve el modelo', async () => {
     const w = build();
@@ -333,7 +333,7 @@ describe('verifiedParams: configuración', () => {
         required: ['monto'],
       },
       verifiedParams: { monto: 'amount' },
-    } as never);
+    });
     expect(
       (created as unknown as { verifiedParams: unknown }).verifiedParams,
     ).toEqual({ monto: 'amount' });
@@ -357,9 +357,11 @@ describe('verifiedParams: configuración', () => {
       },
     ]);
     const [resolved] = await w.service.getActiveToolsForBot('bot');
-    expect(Object.keys(resolved.spec.parametersSchema.properties)).toEqual([
-      'nota',
-    ]);
+    expect(
+      Object.keys(
+        (resolved.spec.parametersSchema as { properties: object }).properties,
+      ),
+    ).toEqual(['nota']);
     expect(resolved.spec.parametersSchema.required).toEqual([]);
   });
 
@@ -435,9 +437,9 @@ describe('verifiedParams: configuración', () => {
       acceptedVerdicts: ['VALID'],
       authSecretEncrypted: 'enc',
       verifiedParams: { a: 'variable_vieja' },
-    } as never);
+    });
     await expect(
-      w.service.update('bot', 't1', 'tenant', { description: 'x' } as never),
+      w.service.update('bot', 't1', 'tenant', { description: 'x' }),
     ).rejects.toThrow(/no declara la variable/);
   });
 });
@@ -468,7 +470,7 @@ describe('onTechnicalFailure: configuración', () => {
       onTechnicalFailure: 'PROCEED_UNVERIFIED',
     });
     const d = build();
-    await d.service.create('bot', 'tenant', gated as never);
+    await d.service.create('bot', 'tenant', gated);
     expect(d.prisma.toolDefinition.create.mock.calls[0][0].data).toMatchObject({
       onTechnicalFailure: 'REFUSE',
     });
@@ -493,7 +495,7 @@ describe('onTechnicalFailure: configuración', () => {
       authSecretEncrypted: 'enc',
       verifiedParams: {},
       onTechnicalFailure: 'PROCEED_UNVERIFIED',
-    } as never);
+    });
     await expect(
       w.service.update('bot', 't1', 'tenant', {
         verificationCapability: null,
@@ -526,7 +528,7 @@ describe('herramientas de efecto: coherencia', () => {
       w.service.create('bot', 'tenant', {
         ...effect,
         requiresImageAttachment: true,
-      } as never),
+      }),
     ).rejects.toThrow(/imagen adjunta/);
   });
 
@@ -537,7 +539,7 @@ describe('herramientas de efecto: coherencia', () => {
         ...effect,
         verificationCapability: 'image-analysis',
         acceptedVerdicts: ['VALID'],
-      } as never),
+      }),
     ).rejects.toThrow();
   });
 
@@ -547,13 +549,13 @@ describe('herramientas de efecto: coherencia', () => {
       w.service.create('bot', 'tenant', {
         ...effect,
         confirmationPath: undefined,
-      } as never),
+      }),
     ).rejects.toThrow(/confirmationPath/);
     await expect(
       w.service.create('bot', 'tenant', {
         ...effect,
         httpMethod: 'GET',
-      } as never),
+      }),
     ).rejects.toThrow(/solo lectura/);
   });
 });

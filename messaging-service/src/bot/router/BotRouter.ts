@@ -49,6 +49,7 @@ import {
 } from 'src/bot/conversation/ConversationService';
 import { ReplyMetricsService } from './reply-metrics.service';
 import { RetainedImages } from './retained-images';
+import { describeError } from 'src/shared/throttled-error-log';
 
 export interface IncomingMessageDto {
   phoneNumber: string;
@@ -107,7 +108,7 @@ export class BotRouter {
         tenantId,
       ).catch((err) => {
         this.logger.error(
-          `Error procesando mensaje ${message.key.id}: ${err.message}`,
+          `Error procesando mensaje ${message.key.id}: ${describeError(err)}`,
         );
       });
     }
@@ -262,29 +263,25 @@ export class BotRouter {
 
     if (hasImage) {
       this.retainedImages.keep(conversation.id, message);
-      const routing = botConfig as {
-        id: string;
-        systemPrompt: string;
-        imageAnalysisEnabled?: boolean | null;
-        botResponseDelaySeconds?: number | null;
-        humanTakeoverMinutes?: number | null;
-      };
       if (
-        routing.imageAnalysisEnabled &&
+        botConfig.imageAnalysisEnabled &&
         !this.conversationService.isBotPaused(
           conversation.context as ConversationContext,
         )
       ) {
         this.imagePrefetch.schedule(conversation.id, messageId, async () => {
           if (
-            !(await this.processor.teamIsAway(routing, sessionKey, phoneNumber))
+            !(await this.processor.teamIsAway(
+              botConfig,
+              sessionKey,
+              phoneNumber,
+            ))
           ) {
             return { kind: 'SKIPPED' };
           }
           return this.images.buildImageBundle({
             message,
-            botConfigId: routing.id,
-            systemPrompt: routing.systemPrompt,
+            botConfigId: botConfig.id,
             conversationId: conversation.id,
             tenantId,
             phoneNumber,
@@ -623,7 +620,7 @@ export class BotRouter {
 
       await this.channel.markRead(connectionId, [message.key]);
     } catch (err) {
-      this.logger.debug(`no se puede marcar como leido: ${err.message}`);
+      this.logger.debug(`no se puede marcar como leido: ${describeError(err)}`);
     }
   }
 }

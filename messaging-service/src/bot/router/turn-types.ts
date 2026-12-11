@@ -1,10 +1,12 @@
+import type { RoutingBotConfig } from 'src/bot/config/BotConfigService';
+
 /** Tipos compartidos entre BotRouter (entrada del turno) y TurnProcessor (respuesta). */
 
 export interface TurnContext {
   tenantId: string;
   sessionKey: string;
   phoneNumber: string;
-  botConfig: any;
+  botConfig: RoutingBotConfig;
   connectionId: string;
   conversationId: string;
   /**

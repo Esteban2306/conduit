@@ -151,7 +151,10 @@ export function validateIntentInput(input: IntentInput): string[] {
 
   if (
     input.mode !== undefined &&
-    !['OFF', 'SHADOW', 'ACTIVE'].includes(String(input.mode))
+    !(
+      typeof input.mode === 'string' &&
+      ['OFF', 'SHADOW', 'ACTIVE'].includes(input.mode)
+    )
   ) {
     problems.push('mode inválido');
   }

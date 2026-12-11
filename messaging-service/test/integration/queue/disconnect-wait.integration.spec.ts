@@ -36,7 +36,7 @@ suite('espera por desconexión con Redis real y aislado', () => {
   let category: string | null = 'MARKETING';
 
   const send = jest.fn();
-  const messageUpdates: Array<Record<string, any>> = [];
+  const messageUpdates: Array<Record<string, unknown>> = [];
   const dlq = { handle: jest.fn().mockResolvedValue(undefined) };
   const webhooks = { dispatch: jest.fn().mockResolvedValue(undefined) };
 
@@ -54,7 +54,7 @@ suite('espera por desconexión con Redis real y aislado', () => {
           lastError: null,
         }),
       ),
-      update: jest.fn(({ data }) => {
+      update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         messageUpdates.push(data);
         return Promise.resolve({});
       }),

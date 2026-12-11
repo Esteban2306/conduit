@@ -38,15 +38,26 @@ function messageRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Opciones con las que el orquestador encola un trabajo. */
+interface QueueJobOptions {
+  delay?: number;
+  priority: number;
+  [option: string]: unknown;
+}
+
 describe('MessageOrchestrator', () => {
   let orchestrator: MessageOrchestrator;
 
   const mockQueue = {
-    add: jest.fn().mockResolvedValue({ id: 'job-123' }),
+    add: jest
+      .fn<Promise<{ id: string }>, [string, unknown, QueueJobOptions]>()
+      .mockResolvedValue({ id: 'job-123' }),
     getJob: jest.fn().mockResolvedValue(undefined),
   };
   const mockScheduledQueue = {
-    add: jest.fn().mockResolvedValue({ id: 'job-s-123' }),
+    add: jest
+      .fn<Promise<{ id: string }>, [string, unknown, QueueJobOptions]>()
+      .mockResolvedValue({ id: 'job-s-123' }),
     getJob: jest.fn().mockResolvedValue(undefined),
   };
 
@@ -182,7 +193,9 @@ describe('MessageOrchestrator', () => {
 
       expect(mockPrisma.message.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ recipient: '573001234567' }),
+          data: expect.objectContaining({
+            recipient: '573001234567',
+          }) as unknown,
         }),
       );
     });
@@ -232,7 +245,7 @@ describe('MessageOrchestrator', () => {
 
       expect(mockPrisma.message.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ idempotencyKey: KEY }),
+          data: expect.objectContaining({ idempotencyKey: KEY }) as unknown,
         }),
       );
     });

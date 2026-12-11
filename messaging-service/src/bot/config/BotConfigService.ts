@@ -10,17 +10,24 @@ import { PrismaService } from 'src/shared/prisma.service';
 import { CreateBotConfigDto } from 'src/bot/dto/create-bot-config.dto';
 import {
   AiModelRole,
-  AiProvider,
   BotStatus,
   Prisma,
   PromptTemplateType,
 } from '@prisma/client';
 import { CreateAiModelDto } from 'src/bot/dto/create-ai-model.dto';
 import { SecretEncryptionService } from 'src/shared/security/secret-encryption.service';
-import { AI_MODEL_PUBLIC_SELECT } from 'src/bot/dto/ai-model-public';
+import {
+  AI_MODEL_PUBLIC_SELECT,
+  type AiModelPublic,
+} from 'src/bot/dto/ai-model-public';
 import { resolveUniqueKey, slugifyKey } from 'src/shared/stable-key';
 import { findUnknownToolReferences } from 'src/bot/prompt/tool-references';
 import { transcriptionBaseUrl } from 'src/bot/ai/AudioTranscriptionService';
+
+/** Configuración del bot tal como la usa el enrutador de turnos: con sus modelos activos. */
+export type RoutingBotConfig = Prisma.BotConfigGetPayload<object> & {
+  aiModels: AiModelPublic[];
+};
 
 @Injectable()
 export class BotConfigService {
@@ -158,7 +165,7 @@ export class BotConfigService {
     if (dto.clientApiBaseUrl !== undefined)
       data.clientApiBaseUrl = dto.clientApiBaseUrl;
     if (dto.clientApiHeaders !== undefined)
-      data.clientApiHeaders = dto.clientApiHeaders as Prisma.JsonObject;
+      data.clientApiHeaders = dto.clientApiHeaders;
     if (dto.intentEndpoints !== undefined)
       data.intentEndpoints = dto.intentEndpoints as Prisma.JsonObject;
     if (dto.maxHistoryMessages !== undefined)
@@ -189,7 +196,7 @@ export class BotConfigService {
     if (!config) throw new NotFoundException(`BotConfig ${id} no encontrado`);
 
     const newStatus =
-      config!.status === BotStatus.ACTIVE
+      config.status === BotStatus.ACTIVE
         ? BotStatus.INACTIVE
         : BotStatus.ACTIVE;
 
@@ -218,7 +225,10 @@ export class BotConfigService {
     });
   }
 
-  async getConfigForRouting(botConfigId: string, tenantId: string) {
+  async getConfigForRouting(
+    botConfigId: string,
+    tenantId: string,
+  ): Promise<RoutingBotConfig | null> {
     return this.prisma.botConfig.findFirst({
       where: { id: botConfigId, tenantId },
       include: {

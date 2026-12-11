@@ -153,7 +153,7 @@ ${lines.join('\n')}`;
     const prioritySet = new Set(PRIORITY_KEYS);
 
     for (const key of PRIORITY_KEYS) {
-      const v = (context as any)[key];
+      const v = (context as Record<string, unknown>)[key];
       if (v != null && v !== '') lines.push(`${key}=${this.compact(v)}`);
     }
 
@@ -184,6 +184,7 @@ ${lines.join('\n')}`;
         .map(([k, v]) => `${k}:${this.compact(v)}`)
         .join(';');
     }
-    return String(value).slice(0, 80);
+    if (value === null || value === undefined) return String(value);
+    return (value as { toString(): string }).toString().slice(0, 80);
   }
 }

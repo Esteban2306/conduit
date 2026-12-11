@@ -1,6 +1,6 @@
 import { MessageChannel } from '@prisma/client';
 
-export interface TemplateVariables extends Record<string, unknown> {}
+export type TemplateVariables = Record<string, unknown>;
 
 export interface MessageRecipient {
   channel: MessageChannel;

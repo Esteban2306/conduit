@@ -4,7 +4,6 @@ import { isLidAddress } from 'src/shared/whatsapp/jid.util';
 import { HandoffService } from 'src/bot/handoff/Handoff.service';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { BotEscalationService } from 'src/bot/tools/BotEscalation.service';
-import { ResolvedTool } from 'src/bot/tools/ToolDefinitionService';
 import { ToolExecutorService } from 'src/bot/tools/ToolExecutor.service';
 import { HardRulesService } from './HardRules.service';
 import {
@@ -635,7 +634,7 @@ export class IntentHandler {
     if (outcome.status === 'SUCCESS') {
       if (cacheKey && config.cache) {
         if (this.toolCache.size >= TOOL_CACHE_MAX) {
-          const oldest = this.toolCache.keys().next().value;
+          const [oldest] = this.toolCache.keys();
           if (oldest !== undefined) this.toolCache.delete(oldest);
         }
         this.toolCache.set(cacheKey, {

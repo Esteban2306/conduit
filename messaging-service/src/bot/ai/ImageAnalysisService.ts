@@ -1,5 +1,5 @@
-import { maskSecrets } from 'src/shared/security/mask-secrets';
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { maskError, maskSecrets } from 'src/shared/security/mask-secrets';
+import { Injectable, Logger } from '@nestjs/common';
 import { AiModelRole } from '@prisma/client';
 import { AiOrchestrator } from './AiOrchestrator';
 import { BotConfigService } from 'src/bot/config/BotConfigService';
@@ -7,12 +7,20 @@ import { AiModelSelectorService } from './AiModelSelectorService';
 import { downloadMediaMessage, WAMessage } from '@whiskeysockets/baileys';
 import { ImageOptimizer } from 'src/bot/helper/ImageOptimizer';
 import { PromptEngine } from 'src/bot/prompt/PromptEngine';
+import type { OpenRouterChatResponse } from 'src/bot/ai/providers/OpenRouterProvider';
 
 export type ImageAnalysisStatus =
   | 'SUCCESS'
   | 'PROVIDER_UNAVAILABLE'
   | 'INVALID_IMAGE'
   | 'ANALYSIS_ERROR';
+
+/** JSON que el modelo debe devolver al analizar una imagen. */
+interface ParsedImageAnalysis {
+  valid?: unknown;
+  confidence?: ImageAnalysisResult['confidence'];
+  details?: string;
+}
 
 export interface ImageAnalysisResult {
   status: ImageAnalysisStatus;
@@ -42,22 +50,19 @@ export class ImageAnalysisService {
   ) {}
 
   async downloadOriginal(message: WAMessage): Promise<Buffer> {
-    return (await downloadMediaMessage(message, 'buffer', {})) as Buffer;
+    return await downloadMediaMessage(message, 'buffer', {});
   }
 
   async analyzeFromMessage(
     message: WAMessage,
     botConfigId: string,
-    systemPrompt: string,
   ): Promise<ImageAnalysisResult> {
     this.logger.warn('IMAGE ANALYSIS SERVICE EJECUTADO');
     let original: Buffer;
     try {
       original = await this.downloadOriginal(message);
     } catch (err) {
-      this.logger.error(
-        `Error descargando imagen: ${maskSecrets(String(err.message))}`,
-      );
+      this.logger.error(`Error descargando imagen: ${maskError(err)}`);
       return {
         status: 'ANALYSIS_ERROR',
         valid: false,
@@ -114,16 +119,17 @@ export class ImageAnalysisService {
       }
       return this.parseAnalysisResult(result);
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
       const isProviderUnavailable =
-        err.message?.includes('503') ||
-        err.message?.includes('Service Unavailable') ||
-        err.message?.includes('429') ||
-        err.message?.includes('high demand') ||
-        err.message?.includes('Todos los modelos fallaron');
+        message.includes('503') ||
+        message.includes('Service Unavailable') ||
+        message.includes('429') ||
+        message.includes('high demand') ||
+        message.includes('Todos los modelos fallaron');
 
       if (isProviderUnavailable) {
         this.logger.warn(
-          `Proveedor de imagen no disponible temporalmente: ${maskSecrets(String(err.message))}`,
+          `Proveedor de imagen no disponible temporalmente: ${maskSecrets(message)}`,
         );
         return {
           status: 'PROVIDER_UNAVAILABLE',
@@ -133,9 +139,7 @@ export class ImageAnalysisService {
         };
       }
 
-      this.logger.error(
-        `Error analizando imagen: ${maskSecrets(String(err.message))}`,
-      );
+      this.logger.error(`Error analizando imagen: ${maskSecrets(message)}`);
       return {
         status: 'ANALYSIS_ERROR',
         valid: false,
@@ -190,7 +194,7 @@ export class ImageAnalysisService {
       throw new Error(`OpenRouter error ${response.status}: ${body}`);
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as OpenRouterChatResponse;
     const content = data.choices?.[0]?.message?.content ?? '';
     const tokens = data.usage?.total_tokens ?? 0;
     this.logger.log(
@@ -203,7 +207,7 @@ export class ImageAnalysisService {
   private parseAnalysisResult(raw: string): ImageAnalysisResult {
     try {
       const cleaned = raw.replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(cleaned);
+      const parsed = JSON.parse(cleaned) as ParsedImageAnalysis;
 
       return {
         status: 'SUCCESS',
@@ -212,7 +216,7 @@ export class ImageAnalysisService {
         confidence: parsed.confidence ?? 'MEDIUM',
         details: parsed.details,
       };
-    } catch (err) {
+    } catch {
       this.logger.warn(`No se pudo parsear respuesta de imagen: ${raw}`);
       const looksPositive = /válido|correcto|confirmado|aprobado/i.test(raw);
       return {

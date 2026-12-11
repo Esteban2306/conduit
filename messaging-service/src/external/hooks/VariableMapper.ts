@@ -1,4 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
+import {
+  getNestedValue,
+  valueToText,
+} from 'src/shared/utils/nested-value.util';
 
 export interface MappingRule {
   [sourcePath: string]: string;
@@ -14,11 +18,11 @@ export interface MappedVariable {
 export class VariableMapper {
   private readonly logger = new Logger(VariableMapper.name);
 
-  map(rules: MappingRule, payload: Record<string, any>): MappedVariable[] {
+  map(rules: MappingRule, payload: Record<string, unknown>): MappedVariable[] {
     const result: MappedVariable[] = [];
 
     for (const [sourcePath, targetPattern] of Object.entries(rules)) {
-      const value = this.getNestedValue(payload, sourcePath);
+      const value = getNestedValue(payload, sourcePath);
 
       if (value === undefined || value === null) {
         this.logger.debug(
@@ -35,28 +39,24 @@ export class VariableMapper {
         result.push({
           namespace: 'vars',
           key: resolvedTarget,
-          value: String(value),
+          value: valueToText(value),
         });
       } else {
         const namespace = resolvedTarget.slice(0, dotIndex);
         const key = resolvedTarget.slice(dotIndex + 1);
-        result.push({ namespace, key, value: String(value) });
+        result.push({ namespace, key, value: valueToText(value) });
       }
     }
 
     return result;
   }
 
-  private getNestedValue(obj: Record<string, any>, path: string): unknown {
-    return path.split('.').reduce((current, segment) => {
-      if (current == null || current === undefined) return undefined;
-      return (current as Record<string, any>)[segment];
-    }, obj as unknown);
-  }
-
-  private interpolate(template: string, payload: Record<string, any>): string {
-    return template.replace(/\{\{([^}]+)\}\}/g, (_, path) => {
-      const value = this.getNestedValue(payload, path.trim());
+  private interpolate(
+    template: string,
+    payload: Record<string, unknown>,
+  ): string {
+    return template.replace(/\{\{([^}]+)\}\}/g, (_, path: string) => {
+      const value = getNestedValue(payload, path.trim());
 
       if (value === undefined || value === null) {
         this.logger.warn(
@@ -64,7 +64,7 @@ export class VariableMapper {
         );
         return `unknown`;
       }
-      return String(value);
+      return valueToText(value);
     });
   }
 }

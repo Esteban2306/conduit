@@ -56,16 +56,18 @@ describe('ToolExecutorService', () => {
   const prisma = {
     toolDefinition: { findUnique: jest.fn().mockResolvedValue(tool) },
     toolInvocation: {
-      upsert: jest.fn().mockImplementation(({ create }) => ({
-        id: 'inv-1',
-        ...create,
-      })),
+      upsert: jest
+        .fn()
+        .mockImplementation(({ create }: { create: object }) => ({
+          id: 'inv-1',
+          ...create,
+        })),
     },
   };
   const service = new ToolExecutorService(
-    prisma as any,
-    { decrypt: () => 'secret-key' } as any,
-    {} as any,
+    prisma as never,
+    { decrypt: () => 'secret-key' } as never,
+    {} as never,
   );
   const originalFetch = global.fetch;
 
@@ -73,6 +75,19 @@ describe('ToolExecutorService', () => {
     global.fetch = originalFetch;
     jest.clearAllMocks();
   });
+
+  /** Lo que la herramienta le pasa a `fetch` (segundo argumento). */
+  interface SentRequest {
+    body: string;
+    headers: Record<string, string>;
+    dispatcher?: unknown;
+    redirect?: string;
+  }
+  type FetchStub = jest.Mock<Promise<Response>, [string, SentRequest]>;
+  const stubFetch = (stub: FetchStub) => {
+    global.fetch = stub as unknown as typeof fetch;
+    return stub;
+  };
 
   function reply(status: number, body: unknown) {
     return {
@@ -82,9 +97,36 @@ describe('ToolExecutorService', () => {
     } as Response;
   }
 
+  it('arma la query de las tools de solo lectura: arrays con comas, objetos en JSON, sin imágenes ni nulos', () => {
+    const exposed = service as unknown as {
+      buildUrlWithQuery(base: string, params: Record<string, unknown>): string;
+    };
+    const build = (base: string, params: Record<string, unknown>) =>
+      exposed.buildUrlWithQuery(base, params);
+    const url = new URL(
+      build('https://x.test/a', {
+        s: 'hola',
+        n: 3,
+        b: false,
+        ids: ['1', '2'],
+        o: { k: 1 },
+        img: 'data:image/png;base64,AAA',
+        nada: null,
+      }),
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      s: 'hola',
+      n: '3',
+      b: 'false',
+      ids: '1,2',
+      o: '{"k":1}',
+    });
+  });
+
   it('inyecta el teléfono verificado y envía la identidad del chat en headers', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(reply(201, { ok: true }));
-    global.fetch = fetchMock;
+    const fetchMock = stubFetch(
+      jest.fn().mockResolvedValue(reply(201, { ok: true })) as FetchStub,
+    );
 
     await service.execute({
       toolDefinitionId: 'tool-1',
@@ -97,7 +139,7 @@ describe('ToolExecutorService', () => {
     });
 
     const [, init] = fetchMock.mock.calls[0];
-    expect(JSON.parse(init.body).client).toEqual({
+    expect((JSON.parse(init.body) as { client: unknown }).client).toEqual({
       name: 'Ana',
       phone: '573001112233',
     });
@@ -110,8 +152,9 @@ describe('ToolExecutorService', () => {
   });
 
   it('un chat solo con LID viaja como LID, sin teléfono', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(reply(200, {}));
-    global.fetch = fetchMock;
+    const fetchMock = stubFetch(
+      jest.fn().mockResolvedValue(reply(200, {})) as FetchStub,
+    );
 
     await service.execute({
       toolDefinitionId: 'tool-1',
@@ -127,11 +170,12 @@ describe('ToolExecutorService', () => {
 
   it('reintenta con la misma clave si la operación sigue en curso (409)', async () => {
     jest.useFakeTimers();
-    const fetchMock = jest
-      .fn()
-      .mockResolvedValueOnce(reply(409, { code: 'IDEMPOTENCY_IN_PROGRESS' }))
-      .mockResolvedValueOnce(reply(201, { id: 'res-1' }));
-    global.fetch = fetchMock;
+    const fetchMock = stubFetch(
+      jest
+        .fn()
+        .mockResolvedValueOnce(reply(409, { code: 'IDEMPOTENCY_IN_PROGRESS' }))
+        .mockResolvedValueOnce(reply(201, { id: 'res-1' })) as FetchStub,
+    );
 
     const promise = service.execute({
       toolDefinitionId: 'tool-1',
@@ -160,7 +204,8 @@ describe('ToolExecutorService', () => {
       params: { treatmentIds: ['t1'] },
       turnId: '0b9f6c1e-5a1d-4d7e-9b53-3a1c2f7d8e90',
     });
-    const headers = (global.fetch as jest.Mock).mock.calls[0][1].headers;
+    const headers = (global.fetch as unknown as FetchStub).mock.calls[0][1]
+      .headers;
     expect(headers['X-Correlation-Id']).toBe(
       '0b9f6c1e-5a1d-4d7e-9b53-3a1c2f7d8e90',
     );
@@ -190,8 +235,9 @@ describe('ToolExecutorService', () => {
   });
 
   it('un turno nuevo genera otra clave de idempotencia', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(reply(201, {}));
-    global.fetch = fetchMock;
+    const fetchMock = stubFetch(
+      jest.fn().mockResolvedValue(reply(201, {})) as FetchStub,
+    );
     const base = {
       toolDefinitionId: 'tool-1',
       conversationId: 'conv-1',

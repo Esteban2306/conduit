@@ -5,7 +5,12 @@ import {
   GenerateTextInput,
   GenerateTextResult,
 } from 'src/bot/ai/interface/AiProvider';
-import { ImageOptimizer } from 'src/bot/helper/ImageOptimizer';
+
+/** Lo que se lee de la respuesta de OpenRouter (chat completions). */
+export interface OpenRouterChatResponse {
+  choices?: { message?: { content?: string } }[];
+  usage?: { total_tokens?: number };
+}
 
 @Injectable()
 export class OpenRouterProvider implements AiProvider {
@@ -62,7 +67,7 @@ export class OpenRouterProvider implements AiProvider {
       );
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as OpenRouterChatResponse;
     const content = data.choices?.[0]?.message?.content ?? '';
     this.logger.warn({
       contentLength: content.length,
