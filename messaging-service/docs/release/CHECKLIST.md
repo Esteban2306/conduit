@@ -37,6 +37,6 @@ Se corren con `pnpm bench:baseline` (llama LLM de pago: pedir permiso, una vez p
 
 - [ ] Mostrado y confirmado: host y nombre de la base de destino
 - [ ] `git push origin <rama>` → PR → merge a `main` solo con CI verde
-- [ ] `pnpm run release:tag -- X.Y.Z --invariantes-ok` y `git push origin conduit-vX.Y.Z`
+- [ ] `pnpm run release:tag X.Y.Z --invariantes-ok` y `git push origin conduit-vX.Y.Z`
 - [ ] Post-deploy: `/api/v1/health` sano y sin migraciones pendientes; sesión de WhatsApp conectada; un mensaje de prueba desde el número de prueba
 - [ ] Si falla: seguir "Rollback" en `docs/RELEASING.md`

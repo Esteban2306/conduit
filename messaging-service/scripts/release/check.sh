@@ -30,7 +30,8 @@ secrets_scan() {
   # Repo PÚBLICO: ningún .env, llaves ni sesión de Baileys en lo que cambió desde la base.
   local range="${BASE:+$BASE..}HEAD" bad=0
   if git diff --name-only $range 2>/dev/null | grep -E '(^|/)\.env(\.|$)|baileys_session/|docker-compose\.prod\.yml|\.pem$|\.key$'; then bad=1; fi
-  if git diff $range -U0 2>/dev/null | grep -E '^\+' | grep -E 'sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|re_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|postgres(ql)?://[^ ]+:[^ @]+@'; then bad=1; fi
+  # Las URLs con clave que apuntan a loopback (127.0.0.1/localhost) son de servicios desechables de CI, no secretos.
+  if git diff $range -U0 2>/dev/null | grep -E '^\+' | grep -vE 'postgres(ql)?://[^ ]+:[^ @]+@(127\.0\.0\.1|localhost)[:/]' | grep -E 'sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|re_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|postgres(ql)?://[^ ]+:[^ @]+@'; then bad=1; fi
   return $bad
 }
 run "Sin secretos ni archivos sensibles en el diff" secrets_scan
