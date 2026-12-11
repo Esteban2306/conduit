@@ -1,0 +1,42 @@
+name: Release
+
+# Se dispara al empujar el tag que crea `pnpm run release:tag` (conduit-vX.Y.Z).
+# No despliega nada: solo publica el GitHub Release con la sección del CHANGELOG.
+on:
+  push:
+    tags: ['conduit-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  github-release:
+    name: GitHub Release desde el CHANGELOG
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versión del tag, de package.json y notas del CHANGELOG
+        id: notas
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#conduit-v}"
+          PKG="$(node -p "require('./messaging-service/package.json').version")"
+          if [ "$VERSION" != "$PKG" ]; then
+            echo "::error::El tag $TAG no coincide con package.json ($PKG)"; exit 1
+          fi
+          awk -v v="$VERSION" '
+            $0 ~ "^## " v "([ ]|$)" { on=1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notas.md
+          if [ ! -s notas.md ]; then
+            echo "::error::CHANGELOG.md no tiene una sección para $VERSION"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Crear el release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.notas.outputs.version }}
+        run: gh release create "$TAG" --title "Conduit v$VERSION" --notes-file notas.md --verify-tag
