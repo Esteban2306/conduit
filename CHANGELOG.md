@@ -4,6 +4,18 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+## 0.1.2
+
+- Mantenimiento sin cambio funcional del bot: lint en cero (0 errores, 0 warnings; antes 583 errores y ~130 warnings), corregido desde la causa.
+- Tipado: `botConfig` del turno usa el tipo real de Prisma (`RoutingBotConfig`) en vez de `any`; `useUnknownInCatchVariables` activado.
+- Baileys: los handlers de `messages.upsert`, `connection.update` y `creds.update` capturan y registran sus errores (`guarded()`); un fallo ya no es un `unhandledRejection`.
+- Auth: `JwtStrategy` usa `getOrThrow('JWT_SECRET')` (falla al arrancar sin secreto); `@types/bcrypt` y `@types/passport-jwt`.
+- Arranque: `main.ts` registra el fallo de `bootstrap()` y sale con código 1.
+- Tools GET: los arrays en query se envían como `a,b` (formato conservado, con prueba).
+- Imagen: se elimina el `systemPrompt` que se pasaba entre capas sin usarse.
+- Sin migraciones.
+- Nota: 0.1.1 nunca se etiquetó; sus cambios (abajo) se publican junto con esta versión, que es el primer tag después de `conduit-v0.1.0`.
+
 ## 0.1.1
 
 - Seguridad: `protobufjs` 7.6.6 (GHSA-vr58-973w-rrxh y GHSA-85hq-9rm8-3w8q) por override; `pnpm audit --prod` limpio.
