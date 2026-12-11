@@ -177,7 +177,7 @@ export class BotTurnWorker implements OnModuleInit, OnModuleDestroy {
       // Si no se pudo re-diferir (p. ej. Redis intermitente), se re-agenda como
       // job nuevo para no perder el turno; si tampoco se puede, falla el job.
       if (!isBotTurnJobData(job.data)) throw error;
-      await this.scheduler.requeue(job.data, NO_SESSION_RETRY_MS);
+      await this.scheduler.requeue(job.data, job.id ?? '', NO_SESSION_RETRY_MS);
     }
     throw new DelayedError();
   }

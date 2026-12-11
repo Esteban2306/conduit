@@ -12,6 +12,7 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 - Bot: se elimina `rerunRequested` (estado en memoria que otra instancia no vería). Si el turno vence mientras la conversación se procesa, se vuelve a agendar a los 2 s y cada pasada lee de la base todo lo pendiente; cierra la ventana en que un mensaje podía quedar sin respuesta al soltar el lock. Un mensaje que llega durante un turno se responde ~2 s después de terminar (antes, inmediatamente).
 - Bot: reanudar el bot desde el panel agenda el turno en vez de ejecutarlo en la instancia que recibió la petición HTTP.
 - Bot: turnos como jobs diferidos de BullMQ (cola `conduit-bot-turns`) detrás de `BOT_TURNS_QUEUE_ENABLED` (apagado por defecto; con el flag apagado no se crea cola ni worker y el comportamiento es el actual). Nueva variable `BOT_TURNS_CONCURRENCY`. Un puntero por chat en Redis (clave con HMAC, sin teléfono) decide cuál es el último turno; reemplazados y cancelados se descartan; un puntero huérfano se reclama; si Redis falla se usa el temporizador en memoria. Un reinicio ya no pierde la espera. Rollback: apagar el flag.
+- Bot (cola de turnos): pruebas de caos con fallos inyectados (Redis y cola caídos, ack perdido) y concurrencia; corrige turnos duplicados cuando el respaldo local reemplaza a un job vivo, punteros huérfanos tras un ack perdido y `requeue` con compare-and-set (ya no pisa un reset ni resucita un cancel).
 - Sin migraciones.
 
 ## 0.1.2

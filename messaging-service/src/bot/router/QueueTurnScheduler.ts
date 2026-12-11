@@ -41,6 +41,14 @@ else
   return 0
 end`;
 
+const COMPARE_AND_SET = `
+if redis.call('get', KEYS[1]) == ARGV[1] then
+  redis.call('set', KEYS[1], ARGV[2], 'PX', ARGV[3])
+  return 1
+else
+  return 0
+end`;
+
 const COMPARE_AND_PEXPIRE = `
 if redis.call('get', KEYS[1]) == ARGV[1] then
   return redis.call('pexpire', KEYS[1], ARGV[2])
@@ -258,17 +266,39 @@ export class QueueTurnScheduler implements TurnScheduler, OnModuleDestroy {
 
   /**
    * Re-agenda un job existente conservando su puntero (el worker no conoce la
-   * clave del chat). Úsalo cuando `moveToDelayed` falla: sin esto el turno se
-   * perdería hasta la próxima recuperación.
+   * clave del chat). El puntero solo se mueve si sigue siendo de `oldJobId`:
+   * si mientras tanto llegó un reset o un cancel, ese gana y el job nuevo se
+   * quita (no resucita un turno cancelado ni descarta un lote más reciente).
+   * Devuelve true si el turno quedó re-agendado.
    */
-  async requeue(data: BotTurnJobData, delayMs: number): Promise<void> {
+  async requeue(
+    data: BotTurnJobData,
+    oldJobId: string,
+    delayMs: number,
+  ): Promise<boolean> {
     const delay = Math.ceil(delayMs);
     const jobId = botTurnJobId(randomUUID());
-    const client = this.redis.getClient();
-    await withTimeout(
-      client.set(data.ptr, jobId, 'PX', delay + POINTER_TTL_AFTER_MS),
-    );
     await withTimeout(this.queue.add('turn', data, { jobId, delay }));
+    try {
+      const moved = await withTimeout(
+        this.redis
+          .getClient()
+          .eval(
+            COMPARE_AND_SET,
+            1,
+            data.ptr,
+            oldJobId,
+            jobId,
+            String(delay + POINTER_TTL_AFTER_MS),
+          ),
+      );
+      if (moved === 1) return true;
+    } catch (error) {
+      await this.removeJob(jobId);
+      throw error;
+    }
+    await this.removeJob(jobId);
+    return false;
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -279,13 +309,17 @@ export class QueueTurnScheduler implements TurnScheduler, OnModuleDestroy {
     key: string,
     ref: TurnRef,
     delayMs: number,
-    mode: ScheduleMode,
+    requestedMode: ScheduleMode,
   ): Promise<void> {
     let addedJobId: string | null = null;
     const epoch = this.cancelEpoch.get(key) ?? 0;
+    let mode = requestedMode;
+    const ptr = this.pointerKey(key);
     try {
       if (mode === 'ifIdle' && (await this.fallback.hasPending(key))) return;
-      const ptr = this.pointerKey(key);
+      // Un turno cancelado en memoria (Redis caído al cancelar) sigue en el
+      // puntero pero ya no cuenta: el chat está libre y se reemplaza.
+      if (mode === 'ifIdle' && this.cancelledLocally.has(ptr)) mode = 'reset';
       const jobId = botTurnJobId(randomUUID());
       const delay = Math.ceil(delayMs);
       const longTtl = delay + POINTER_TTL_AFTER_MS;
@@ -316,6 +350,7 @@ export class QueueTurnScheduler implements TurnScheduler, OnModuleDestroy {
             }`,
           ),
         );
+        this.cancelledLocally.delete(ptr);
         return;
       }
 
@@ -327,13 +362,21 @@ export class QueueTurnScheduler implements TurnScheduler, OnModuleDestroy {
         client.multi().get(ptr).set(ptr, jobId, 'PX', longTtl).exec(),
       );
       this.assertNoErrors(result);
+      // El puntero ya es de un job posterior al cancel: la marca local sobra
+      // (y por milisegundos iguales podría descartar este job legítimo).
+      this.cancelledLocally.delete(ptr);
       this.fallback.cancel(key);
       const old = result?.[0]?.[1];
       if (typeof old === 'string' && old !== jobId) await this.removeJob(old);
     } catch (error) {
       // El job recién añadido no es el del puntero: se quita para que el
       // respaldo local no duplique el turno.
-      if (addedJobId) await this.removeJob(addedJobId);
+      if (addedJobId) {
+        await this.removeJob(addedJobId);
+        // Si el MULTI llegó a aplicarse y solo se perdió la respuesta, el
+        // puntero apunta al job que acabamos de quitar: se libera si es nuestro.
+        await this.consume(ptr, addedJobId).catch(() => undefined);
+      }
       this.logger.warn(
         `Redis no disponible para agendar el turno; se usa el temporizador local: ${
           error instanceof Error ? error.message : String(error)
@@ -341,6 +384,12 @@ export class QueueTurnScheduler implements TurnScheduler, OnModuleDestroy {
       );
       // Si hubo un cancel mientras tanto, el respaldo no debe resucitar el turno.
       if ((this.cancelEpoch.get(key) ?? 0) === epoch) {
+        // Un reset sustituye al turno anterior: si ese job sigue en la cola
+        // (no pudimos mover el puntero), se marca para que se descarte y solo
+        // corra el temporizador local. Con ifIdle no sabemos si hay algo
+        // pendiente: se prefiere un turno duplicado (el segundo no encuentra
+        // nada pendiente en la base) a perder uno.
+        if (mode === 'reset') this.cancelledLocally.set(ptr, Date.now());
         this.fallback.schedule(key, ref, delayMs, mode);
       }
     }

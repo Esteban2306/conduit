@@ -10,6 +10,7 @@ type AddCall = {
   name: string;
   data: BotTurnJobData;
   opts: { jobId: string; delay: number };
+  timestamp?: number;
 };
 
 const fakeQueue = {
@@ -35,6 +36,7 @@ class FakeRedis {
   ttl = new Map<string, number>();
   down = false;
   failMultiSet = false;
+  lostReply = false;
   private guard<T>(value: T): Promise<T> {
     return this.down
       ? Promise.reject(new Error('redis caído'))
@@ -57,11 +59,17 @@ class FakeRedis {
         _n: number,
         k: string,
         id: string,
-        ms?: string,
+        arg2?: string,
+        arg3?: string,
       ) => {
         if (this.store.get(k) !== id) return this.guard(0);
+        if (script.includes("'set'")) {
+          this.store.set(k, String(arg2));
+          this.ttl.set(k, Number(arg3));
+          return this.guard(1);
+        }
         if (script.includes('pexpire')) {
-          this.ttl.set(k, Number(ms));
+          this.ttl.set(k, Number(arg2));
           return this.guard(1);
         }
         this.store.delete(k);
@@ -88,7 +96,13 @@ class FakeRedis {
             }),
             chain
           ),
-          exec: () => this.guard(ops.map((op) => op())),
+          exec: () => {
+            if (this.down) return this.guard(null);
+            const result = ops.map((op) => op());
+            // El MULTI se aplicó pero la respuesta se perdió (timeout de red).
+            if (this.lostReply) return Promise.reject(new Error('timeout'));
+            return Promise.resolve(result);
+          },
         };
         return chain;
       },
@@ -110,7 +124,12 @@ function build(opts: { runner?: boolean } = {}) {
   fakeQueue.add.mockImplementation(
     (name: string, data: BotTurnJobData, opts: AddCall['opts']) => {
       if (fakeQueue.failAdd) return Promise.reject(new Error('cola caída'));
-      fakeQueue.jobs.set(opts.jobId, { name, data, opts });
+      fakeQueue.jobs.set(opts.jobId, {
+        name,
+        data,
+        opts,
+        timestamp: Date.now(),
+      });
       return Promise.resolve();
     },
   );
@@ -563,7 +582,9 @@ describe('QueueTurnScheduler: punteros huérfanos y cancelaciones (segunda revis
     scheduler.schedule('k', REF, 1_000, 'reset');
     await scheduler.hasPending('k');
     const [job] = [...fakeQueue.jobs.values()];
-    await scheduler.requeue(job.data, 5_000);
+    await expect(
+      scheduler.requeue(job.data, job.opts.jobId, 5_000),
+    ).resolves.toBe(true);
     const jobs = [...fakeQueue.jobs.values()];
     expect(jobs).toHaveLength(2);
     expect(redis.store.get(job.data.ptr)).toBe(jobs[1].opts.jobId);
@@ -634,5 +655,214 @@ describe('BotTurnWorker: descartes que liberan el puntero y defer robusto', () =
     await worker.process(job, 'tok');
     expect(run).not.toHaveBeenCalled();
     expect(redis.store.size).toBe(0);
+  });
+});
+
+/** PRNG determinista para que un fallo del caos se pueda reproducir con su semilla. */
+function mulberry32(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe('QueueTurnScheduler: caos y concurrencia', () => {
+  afterEach(() => jest.useRealTimers());
+
+  const KEY = 'conn|573001234567';
+
+  async function tick(times = 1) {
+    for (let i = 0; i < times; i++) await jest.advanceTimersByTimeAsync(0);
+  }
+
+  /** Ejecuta, como lo haría BullMQ al vencer, todos los jobs que sigan en la cola. */
+  async function drain(scheduler: QueueTurnScheduler) {
+    const worker = new BotTurnWorker(new ConfigService({}), scheduler, {
+      hasSession: () => true,
+    } as never);
+    for (const job of [...fakeQueue.jobs.values()]) {
+      await worker
+        .process(
+          {
+            id: job.opts.jobId,
+            data: job.data,
+            timestamp: job.timestamp ?? Date.now(),
+            moveToDelayed: jest.fn().mockResolvedValue(undefined),
+          } as never,
+          'tok',
+        )
+        .catch((error: unknown) => {
+          if (!(error instanceof DelayedError)) throw error;
+        });
+    }
+  }
+
+  async function simulate(seed: number, steps: number) {
+    jest.useFakeTimers();
+    const rand = mulberry32(seed);
+    const { scheduler, redis, fallbackRun } = build();
+    let last: 'reset' | 'ifIdle' | 'cancel' | null = null;
+    const trace: string[] = [];
+    for (let i = 0; i < steps; i++) {
+      redis.down = rand() < 0.3;
+      fakeQueue.failAdd = rand() < 0.15;
+      fakeQueue.failRemove = rand() < 0.2;
+      redis.failMultiSet = rand() < 0.1;
+      redis.lostReply = rand() < 0.1;
+      const roll = rand();
+      const faults = `${redis.down ? 'redis-down ' : ''}${fakeQueue.failAdd ? 'add-falla ' : ''}${fakeQueue.failRemove ? 'remove-falla ' : ''}${redis.failMultiSet ? 'multi-falla' : ''}`;
+      last = roll < 0.45 ? 'reset' : roll < 0.7 ? 'ifIdle' : 'cancel';
+      trace.push(`${i}: ${last} [${faults.trim()}]`);
+      if (last === 'cancel') scheduler.cancel(KEY);
+      else scheduler.schedule(KEY, REF, 1_000, last);
+      await tick(Math.floor(rand() * 3));
+    }
+    // Se restablece todo y se deja que las operaciones en vuelo terminen.
+    redis.down = false;
+    fakeQueue.failAdd = false;
+    fakeQueue.failRemove = false;
+    redis.failMultiSet = false;
+    redis.lostReply = false;
+    await scheduler.hasPending(KEY);
+    await jest.advanceTimersByTimeAsync(5_000); // temporizadores de respaldo
+    await drain(scheduler);
+    await jest.advanceTimersByTimeAsync(5_000);
+    if (process.env.CHAOS_SEED === String(seed))
+      console.log(
+        trace.join('\n') +
+          `\nPUNTEROS: ${JSON.stringify([...redis.store].map(([k, v]) => [v, redis.ttl.get(k), fakeQueue.jobs.has(v)]))}`,
+      );
+    return { runs: fallbackRun.mock.calls.length, last, redis, scheduler };
+  }
+
+  it('1000 secuencias aleatorias con caídas de Redis y de la cola: nunca más de un turno; cancel final = ninguno; schedule final = uno', async () => {
+    const failures: string[] = [];
+    for (let seed = 1; seed <= 1000; seed++) {
+      const { runs, last } = await simulate(seed, 10);
+      jest.useRealTimers();
+      // Con ifIdle y Redis caído se prefiere un turno duplicado (el segundo no
+      // encuentra nada pendiente) a perder uno; con reset debe ser exactamente uno.
+      const maxRuns = last === 'ifIdle' ? 2 : 1;
+      if (runs > maxRuns)
+        failures.push(`semilla ${seed}: ${runs} turnos (último ${last})`);
+      else if (last === 'cancel' && runs !== 0)
+        failures.push(`semilla ${seed}: habló tras cancel`);
+      else if (last !== 'cancel' && runs < 1)
+        failures.push(`semilla ${seed}: turno perdido (último ${last})`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('un puntero huérfano no queda vivo tras terminar la secuencia', async () => {
+    const leaks: string[] = [];
+    for (let seed = 1000; seed < 1100; seed++) {
+      const { redis, scheduler } = await simulate(seed, 10);
+      // El siguiente uso del chat (hasPending/ifIdle) reclama los huérfanos.
+      await scheduler.hasPending(KEY);
+      jest.useRealTimers();
+      for (const [ptrKey] of redis.store) {
+        // Solo puede quedar un puntero provisional (TTL corto), que expira solo.
+        if ((redis.ttl.get(ptrKey) ?? 0) > 130_000)
+          leaks.push(`semilla ${seed}`);
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it('50 reset concurrentes del mismo chat dejan un único job vigente', async () => {
+    jest.useFakeTimers();
+    const { scheduler, redis } = build();
+    for (let i = 0; i < 50; i++) scheduler.schedule(KEY, REF, 1_000, 'reset');
+    await scheduler.hasPending(KEY);
+    expect(fakeQueue.jobs.size).toBe(1);
+    expect(redis.store.size).toBe(1);
+  });
+
+  it('reset e ifIdle concurrentes desde dos instancias comparten Redis y no duplican turno', async () => {
+    jest.useFakeTimers();
+    const a = build();
+    const b = new QueueTurnScheduler(
+      new ConfigService({}),
+      a.redis as never,
+      new MessageDebouncer(),
+    );
+    const runB = jest.fn().mockResolvedValue(undefined);
+    b.registerRunner(runB);
+    a.scheduler.schedule(KEY, REF, 1_000, 'ifIdle');
+    b.schedule(KEY, REF, 1_000, 'ifIdle');
+    await a.scheduler.hasPending(KEY);
+    await b.hasPending(KEY);
+    expect(fakeQueue.jobs.size).toBe(1);
+  });
+
+  it('un reinicio del proceso no pierde el turno agendado en la cola', async () => {
+    jest.useFakeTimers();
+    const first = build();
+    first.scheduler.schedule(KEY, REF, 1_000, 'reset');
+    await first.scheduler.hasPending(KEY);
+    // El proceso muere: se pierde la memoria (temporizadores, marcas locales) pero no Redis ni la cola.
+    const second = new QueueTurnScheduler(
+      new ConfigService({}),
+      first.redis as never,
+      new MessageDebouncer(),
+    );
+    const run = jest.fn().mockResolvedValue(undefined);
+    second.registerRunner(run);
+    await drain(second);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('un cancel aplicado en Redis sobrevive a un reinicio: el job viejo se descarta', async () => {
+    jest.useFakeTimers();
+    const first = build();
+    first.scheduler.schedule(KEY, REF, 1_000, 'reset');
+    await first.scheduler.hasPending(KEY);
+    first.scheduler.cancel(KEY);
+    await first.scheduler.hasPending(KEY);
+    const second = new QueueTurnScheduler(
+      new ConfigService({}),
+      first.redis as never,
+      new MessageDebouncer(),
+    );
+    const run = jest.fn().mockResolvedValue(undefined);
+    second.registerRunner(run);
+    await drain(second);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('requeue con compare-and-set', () => {
+  it('no pisa el puntero si llegó un reset mientras tanto: el job nuevo se quita', async () => {
+    const { scheduler, redis } = build();
+    scheduler.schedule('k', REF, 1_000, 'reset');
+    await scheduler.hasPending('k');
+    const [old] = [...fakeQueue.jobs.values()];
+    scheduler.schedule('k', REF, 1_000, 'reset'); // llega un mensaje nuevo
+    await scheduler.hasPending('k');
+    const current = [...redis.store.values()][0];
+    await expect(
+      scheduler.requeue(old.data, old.opts.jobId, 5_000),
+    ).resolves.toBe(false);
+    expect([...redis.store.values()][0]).toBe(current);
+    expect(fakeQueue.jobs.has(current)).toBe(true);
+    expect(fakeQueue.jobs.size).toBe(1);
+  });
+
+  it('no resucita un turno cancelado', async () => {
+    const { scheduler, redis } = build();
+    scheduler.schedule('k', REF, 1_000, 'reset');
+    await scheduler.hasPending('k');
+    const [old] = [...fakeQueue.jobs.values()];
+    scheduler.cancel('k');
+    await scheduler.hasPending('k');
+    await expect(
+      scheduler.requeue(old.data, old.opts.jobId, 5_000),
+    ).resolves.toBe(false);
+    expect(redis.store.size).toBe(0);
+    expect(fakeQueue.jobs.size).toBe(0);
   });
 });
