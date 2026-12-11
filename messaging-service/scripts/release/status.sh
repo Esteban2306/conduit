@@ -38,7 +38,7 @@ else
   echo "▲ Hay cambios sin versión. Para publicarlos:"
   echo "  1) bump de package.json a $NEXT y CHANGELOG, en un commit 'chore(release): $NEXT'"
   echo "  2) pnpm run release:check  →  PR  →  merge con CI verde"
-  echo "  3) pnpm run release:tag -- $NEXT --invariantes-ok"
+  echo "  3) pnpm run release:tag $NEXT --invariantes-ok"
 fi
 [ "$PKGV" != "$TAGV" ] && [ "$LEVEL" = none ] && echo "⚠ package.json ($PKGV) no coincide con el tag ($TAGV)."
 exit 0

@@ -16,7 +16,7 @@ Objetivo: producción siempre corre una versión **etiquetada y verificada**; el
 2. Antes de abrir el PR: `pnpm run release:check` (automático, ver `scripts/release/check.sh`).
 3. Pega `docs/release/CHECKLIST.md` en el PR y completa las secciones 2–3 (invariantes del bot, migraciones).
 4. Tú haces `git push origin <rama>` y abres el PR. Merge solo con CI en verde en el último commit.
-5. Tras el merge, en `main` actualizado: `pnpm run release:tag -- X.Y.Z --invariantes-ok` y `git push origin conduit-vX.Y.Z`. Al llegar el tag, `.github/workflows/release.yml` verifica que coincida con `package.json` y publica el GitHub Release con la sección del CHANGELOG (falla si no existe). No despliega.
+5. Tras el merge, en `main` actualizado: `pnpm run release:tag X.Y.Z --invariantes-ok` y `git push origin conduit-vX.Y.Z`. Al llegar el tag, `.github/workflows/release.yml` verifica que coincida con `package.json` y publica el GitHub Release con la sección del CHANGELOG (falla si no existe). No despliega.
 6. Actualiza `CHANGELOG.md` (sección de la versión y fecha).
 
 ## Regla de versión (cuándo sube y cuánto)
