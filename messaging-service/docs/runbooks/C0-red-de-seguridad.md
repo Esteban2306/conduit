@@ -7,8 +7,8 @@ Este documento es público: **no pegues aquí** claves, URLs de base, teléfonos
 
 | Punto | Estado |
 |---|---|
-| C0.1 Clave `INTEGRATION_ENCRYPTION_KEY` | Configurada en Railway. **Copia fuera de Railway: sin confirmar** (ver §1). |
-| C0.2 Respaldo y restauración de BD | Railway **sin plan Pro**: no hay backups programados ni PITR; solo existe un backup manual antiguo. **Restauración nunca probada** (ver §2-§3). |
+| C0.1 Clave `INTEGRATION_ENCRYPTION_KEY` | Hecho (11-dic-2026): formato válido (64 hex) y copia guardada fuera de Railway, con la huella verificada (§1). |
+| C0.2 Respaldo y restauración de BD | Hecho (11-dic-2026): `pg_dump` de la base `conduit` restaurado en una base copia (PostgreSQL 18); `migrate status` al día y conteos idénticos a producción (§3). Railway sigue **sin plan Pro**: sin backups programados ni PITR; el respaldo es manual (§2). |
 | C0.3 Id del tenant de producción | Verificado (solo lectura): un único tenant activo, id UUID (no `"default"`), sin filas huérfanas en `Conversation` ni `Message`. `DEFAULT_TENANT_ID` del servicio **no coincide** con ningún `Tenant.id`: revisar antes de C3.2 (§4). |
 | C0.4 CI mínimo | Hecho: `.github/workflows/ci.yml` (tsc, lint:ci, unit, build, migraciones, audit, gitleaks, Docker, integración). |
 | C0.5 `ANTHROPIC_CACHE_TTL` | Verificado en producción: `1h`. |
@@ -61,10 +61,10 @@ Frecuencia mínima: antes de cada migración y antes de cada despliegue que toqu
 
 ## 3. Prueba de restauración en base copia (C0.2)
 
-Nunca restaures sobre producción en esta prueba. Usa Postgres local desechable (misma versión mayor que Railway; comprueba con `psql "$PGURL" -c 'show server_version'`). El `pg_restore` del host debe ser de versión igual o mayor que la del servidor.
+Nunca restaures sobre producción en esta prueba. Usa Postgres local desechable (misma versión mayor que Railway: al 11-dic-2026 es PostgreSQL 18; comprueba con `psql "$PGURL" -c 'show server_version'`). El `pg_restore` del host debe ser de versión igual o mayor que la del servidor.
 
 ```bash
-docker run -d --name conduit-restore -e POSTGRES_PASSWORD=restore -p 127.0.0.1:55432:5432 postgres:16
+docker run -d --name conduit-restore -e POSTGRES_PASSWORD=restore -p 127.0.0.1:55432:5432 postgres:18
 until docker exec conduit-restore pg_isready -U postgres; do sleep 1; done
 docker exec conduit-restore createdb -U postgres conduit_copy
 pg_restore --no-owner --exit-on-error -d "postgresql://postgres:restore@localhost:55432/conduit_copy" ~/Backups/conduit/<archivo>.dump
@@ -115,9 +115,16 @@ Pendiente para C3.2: el servicio `conduit` define `DEFAULT_TENANT_ID` con un val
 
 ## 5. Criterio de aceptación de C0
 
-- [ ] Clave respaldada fuera de Railway y huella verificada.
-- [ ] Dump reciente hecho y restauración probada en base copia (fecha: ____ ).
+- [x] Clave respaldada fuera de Railway y huella verificada.
+- [x] Dump reciente hecho y restauración probada en base copia (11-dic-2026).
 - [x] Id del tenant confirmado (UUID, sin huérfanas; valor no anotado en este repo).
 - [x] CI en verde en el último commit de `main`.
 - [x] `ANTHROPIC_CACHE_TTL=1h` verificado en producción.
 - [ ] Decisión sobre Railway Pro (backups programados + PITR) o rutina de dump manual.
+
+## Resultado de la prueba de restauración (11-dic-2026)
+
+- Servidor Railway: PostgreSQL 18; `pg_dump` 18.1 y restauración en `postgres:18`, sin errores (`--exit-on-error`).
+- Conteos de la copia, idénticos a producción: `Tenant` 1, `Message` 29, `Conversation` 258, `BotConfig` 1, `WhatsAppConnection` 1, `WebhookEndpoint` 1, `WhatsAppSession` 0.
+- `prisma migrate status` sobre la copia: esquema al día.
+- Observación: en esa copia la única `WhatsAppConnection` está `DISCONNECTED` y `WhatsAppSession` está vacía. Confirmar de dónde recibe hoy WhatsApp el bot de producción antes de depender de esta tabla en C1.3 y C5.5.
