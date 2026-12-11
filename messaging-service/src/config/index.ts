@@ -21,6 +21,8 @@ export const configValidationSchema = Joi.object({
   REGISTRATION_TOKEN: Joi.string().min(24).optional(),
   LINE_AUTO_ADOPT: Joi.boolean().default(false),
   SPECIALISTS_ENABLED: Joi.boolean().default(false),
+  BOT_TURNS_QUEUE_ENABLED: Joi.boolean().default(false),
+  BOT_TURNS_CONCURRENCY: Joi.number().integer().min(1).max(200).default(20),
   SPECIALISTS_PASSPORT_TTL_MINUTES: Joi.number()
     .integer()
     .min(1)
@@ -180,6 +182,10 @@ export interface AppConfig {
     encryptionKey: string;
     signingSecret: string;
   };
+  botTurns: {
+    enabled: boolean;
+    concurrency: number;
+  };
   queue: {
     maxAttempts: number;
     backoffDelay: number;
@@ -283,6 +289,10 @@ export const configFactory = (): AppConfig => ({
   webhook: {
     encryptionKey: process.env.INTEGRATION_ENCRYPTION_KEY ?? '',
     signingSecret: process.env.WEBHOOK_SIGNING_SECRET ?? '',
+  },
+  botTurns: {
+    enabled: process.env.BOT_TURNS_QUEUE_ENABLED?.toLowerCase() === 'true',
+    concurrency: parseInt(process.env.BOT_TURNS_CONCURRENCY ?? '20', 10),
   },
   queue: {
     maxAttempts: parseInt(process.env.QUEUE_MAX_ATTEMPTS ?? '5', 10),
