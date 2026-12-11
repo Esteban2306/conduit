@@ -256,6 +256,16 @@ class Store {
           (c) => this.pendingOf(c.id).length > 0,
         ),
       ),
+      findConversationsWithTeamResume: later(() =>
+        [...this.conversations.values()].filter((c) =>
+          this.messages.some(
+            (m) =>
+              m.id === c.context.respuestaEquipo &&
+              m.conversationId === c.id &&
+              m.processedBy === 'human',
+          ),
+        ),
+      ),
       getConversationForAI: later((conversationId: string) => ({
         context: this.conversations.get(conversationId)?.context ?? {},
         currentStep: null,
@@ -1555,6 +1565,43 @@ describe('Aislamiento de chats (etapa 1)', () => {
     expect(after.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual(
       ['respuesta a: escribí justo antes del reinicio'],
     );
+  });
+
+  it('tras un reinicio con la respuesta del equipo pendiente, el bot retoma sin que la clienta escriba y una sola vez', async () => {
+    const store = new Store();
+    const before = world(store, (m) =>
+      m === TEAM_ANSWER_TURN
+        ? 'Perfecto, tu alisado queda en $250.000.'
+        : `respuesta a: ${m}`,
+    );
+    before.inbound(A, 'Les mando la foto de mi cabello');
+    await settle(DELAY_MS + 2_000);
+    store.conversationOf(A)!.context.esperaRespuestaEquipo =
+      new Date().toISOString();
+    before.ownerWrites(A, 'Para tu pelo valdría 250 mil');
+    await settle(2_000);
+    // Reinicio: se pierden los timers en memoria; el último mensaje es del equipo.
+    jest.clearAllTimers();
+
+    const after = world(store, (m) =>
+      m === TEAM_ANSWER_TURN
+        ? 'Perfecto, tu alisado queda en $250.000.'
+        : `respuesta a: ${m}`,
+    );
+    const recovered = await (
+      after.router as unknown as {
+        recoverPending: (c: string, b: string, t: string) => Promise<number>;
+      }
+    ).recoverPending(CONN, BOT, TENANT);
+    expect(recovered).toBe(1);
+    await settle(12 * 60_000);
+
+    expect(after.aiCalls).toEqual([TEAM_ANSWER_TURN]);
+    expect(after.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual(
+      ['Perfecto, tu alisado queda en $250.000.'],
+    );
+    await settle(20 * 60_000);
+    expect(after.aiCalls).toHaveLength(1);
   });
 
   it('un mensaje reenviado por WhatsApp con el mismo id se guarda y se responde una sola vez', async () => {

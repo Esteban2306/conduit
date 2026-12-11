@@ -319,12 +319,32 @@ export class BotRouter {
     const since = new Date(
       Date.now() - (botConfig.maxMessageAgeMinutes ?? 1440) * 60_000,
     );
-    const conversations =
+    const withPending =
       await this.conversationService.findConversationsWithPending(
         botConfig.id,
         connectionId,
         since,
       );
+    // La reanudación tras el equipo es un añadido: si falla, no debe tumbar
+    // la recuperación de los mensajes pendientes de siempre.
+    const withTeamResume = await this.conversationService
+      .findConversationsWithTeamResume(
+        botConfig.id,
+        connectionId,
+        since,
+        botConfig.humanTakeoverMinutes ?? 10,
+      )
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `No se pudo buscar reanudaciones tras el equipo en ${connectionId}: ${String(error)}`,
+        );
+        return [];
+      });
+    const conversations = [
+      ...new Map(
+        [...withPending, ...withTeamResume].map((c) => [c.id, c]),
+      ).values(),
+    ];
     const baseDelay = (botConfig.botResponseDelaySeconds ?? 15) * 1000;
 
     conversations.forEach((conversation, index) => {
@@ -350,7 +370,7 @@ export class BotRouter {
 
     if (conversations.length > 0) {
       this.logger.log(
-        `Recuperación en ${connectionId}: ${conversations.length} conversación(es) con mensajes sin responder.`,
+        `Recuperación en ${connectionId}: ${conversations.length} conversación(es) (${withPending.length} con mensajes sin responder, ${withTeamResume.length} por reanudar tras el equipo).`,
       );
     }
     return conversations.length;

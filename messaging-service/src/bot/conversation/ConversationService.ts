@@ -21,6 +21,7 @@ import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { PINNED_MEMORY_KEY, pinEntry } from './pinned-memory';
 import {
+  SILENT_RESUME_KEY,
   TEAM_ANSWER_KEY,
   TEAM_ANSWER_RESUME_MS,
 } from 'src/bot/router/team-reply';
@@ -479,6 +480,53 @@ export class ConversationService {
           WHERE o."conversationId" = c.id AND o.status::text IN ('PENDING', 'SENDING')
         )
       ORDER BY last."createdAt" ASC
+    `;
+  }
+
+  /**
+   * Conversaciones donde el equipo respondió una consulta y el bot debe
+   * retomar la conversación. El último mensaje es del equipo, por eso
+   * `findConversationsWithPending` no las encuentra. Un reinicio las perdía.
+   * Es una lista de candidatas: `teamAnswerToResume` decide si el bot
+   * realmente continúa.
+   */
+  async findConversationsWithTeamResume(
+    botConfigId: string,
+    connectionId: string,
+    since: Date,
+    waitMinutes: number,
+    now = Date.now(),
+  ): Promise<Array<{ id: string; phoneNumber: string }>> {
+    // Misma ventana que `teamAnswerToResume`: una respuesta más vieja ya no se retoma.
+    const windowStart = new Date(
+      Math.max(
+        since.getTime(),
+        now - waitMinutes * 60_000 - TEAM_ANSWER_RESUME_MS,
+      ),
+    );
+    return this.prisma.$queryRaw<Array<{ id: string; phoneNumber: string }>>`
+      SELECT c.id, c."phoneNumber"
+      FROM "Conversation" c
+      JOIN "BotMessage" m ON m.id = c.context->>(${TEAM_ANSWER_KEY}::text)
+      WHERE c."botConfigId" = ${botConfigId}
+        AND c."lastConnectionId" = ${connectionId}
+        AND m."conversationId" = c.id
+        AND m.direction = ${MessageDirection.OUTBOUND}
+        AND m."processedBy" = 'human'
+        AND m."createdAt" > ${windowStart}
+        AND COALESCE(c.context->>(${SILENT_RESUME_KEY}::text), '') <> m.id
+        AND NOT EXISTS (
+          SELECT 1 FROM "BotMessage" b
+          WHERE b."conversationId" = c.id
+            AND b.direction = ${MessageDirection.OUTBOUND}
+            AND b."processedBy" <> 'human'
+            AND b."createdAt" > m."createdAt"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "OutboundReply" o
+          WHERE o."conversationId" = c.id AND o.status::text IN ('PENDING', 'SENDING')
+        )
+      ORDER BY m."createdAt" ASC
     `;
   }
 
