@@ -4,6 +4,11 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+## 0.1.3
+
+- Bot: tras un reinicio o reconexión, `recoverPending` también retoma las conversaciones en las que el equipo ya respondió una consulta (antes solo buscaba las que terminaban con un mensaje de la clienta y esa reanudación se perdía). Misma ventana que `teamAnswerToResume`; si la consulta nueva falla, la recuperación existente sigue.
+- Sin migraciones.
+
 ## 0.1.2
 
 - Mantenimiento sin cambio funcional del bot: lint en cero (0 errores, 0 warnings; antes 583 errores y ~130 warnings), corregido desde la causa.
