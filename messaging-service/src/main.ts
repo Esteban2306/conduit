@@ -2,10 +2,25 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { GlobalExceptionFilter } from './shared/filters/global-exception.filter';
+
+function readPackageVersion(): string {
+  try {
+    const raw = readFileSync(
+      join(__dirname, '..', '..', 'package.json'),
+      'utf8',
+    );
+    return (JSON.parse(raw) as { version?: string }).version ?? 'desconocida';
+  } catch {
+    return 'desconocida';
+  }
+}
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -40,7 +55,7 @@ async function bootstrap() {
 
   app.useGlobalFilters(new GlobalExceptionFilter());
 
-  app.use((req: Request, res: any, next: any) => {
+  app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -88,5 +103,10 @@ async function bootstrap() {
   }
 
   await app.listen(process.env.PORT ?? 4123);
+  // La versión solo va al log (el /health es público y no la expone).
+  Logger.log(
+    `Conduit v${readPackageVersion()} · commit ${(process.env.RAILWAY_GIT_COMMIT_SHA ?? 'desconocido').slice(0, 7)}`,
+    'Bootstrap',
+  );
 }
 bootstrap();
