@@ -1,0 +1,114 @@
+# Runbook C0 · Red de seguridad
+
+Objetivo: poder deshacer antes de tocar colas, esquema o datos reales.
+Este documento es público: **no pegues aquí** claves, URLs de base, teléfonos ni nombres de clientes.
+
+## Estado (11-dic-2026)
+
+| Punto | Estado |
+|---|---|
+| C0.1 Clave `INTEGRATION_ENCRYPTION_KEY` | Configurada en Railway. **Copia fuera de Railway: sin confirmar** (ver §1). |
+| C0.2 Respaldo y restauración de BD | Railway **sin plan Pro**: no hay backups programados ni PITR; solo existe un backup manual antiguo. **Restauración nunca probada** (ver §2-§3). |
+| C0.3 Id del tenant de producción | Pendiente; consulta de solo lectura en §4, requiere confirmación explícita. |
+| C0.4 CI mínimo | Hecho: `.github/workflows/ci.yml` (tsc, lint:ci, unit, build, migraciones, audit, gitleaks, Docker, integración). |
+| C0.5 `ANTHROPIC_CACHE_TTL` | El usuario indica que ya está configurado en producción. El valor exacto `1h` no se ha mostrado en esta sesión. |
+
+## 1. Clave de cifrado de sesiones (C0.1)
+
+- Variable: `INTEGRATION_ENCRYPTION_KEY` (64 hex = 32 bytes, AES-256-GCM, sin derivación). Validada en `src/config/index.ts`.
+- Cifra la tabla `WhatsAppSession` y los secretos de integraciones.
+- Si falta o cambia: la conexión pasa a `ERROR` con alerta inmediata (`SessionDecryptError`); no se borra nada ni se crea sesión nueva. Restaurar la clave original lo recupera.
+- No hay rotación automatizada: **no cambiar la clave** sin un plan de recifrado.
+
+Respaldo (lo hace el usuario):
+1. Guarda el valor en un gestor de contraseñas, **fuera de Railway** y fuera del repo, con una nota de qué es.
+2. Verifica que la copia coincide sin exponer la clave, comparando la huella:
+   ```bash
+   railway variables --kv | grep '^INTEGRATION_ENCRYPTION_KEY=' | cut -d= -f2 | tr -d '\n' | shasum -a 256 | cut -c1-8
+   ```
+   Antes, confirma con `railway status` que el proyecto y el entorno enlazados son producción.
+   Anota esos 8 caracteres en la nota del gestor; repite el comando sobre la copia guardada y comprueba que coinciden. La huella no permite recuperar la clave.
+3. Un respaldo de la BD sin esta clave no sirve para las sesiones de WhatsApp: se guardan por separado, pero ambos deben existir.
+
+## 2. Respaldo de la base (C0.2)
+
+Situación: sin Pro, Railway no crea backups nuevos. Hasta decidir si se contrata Pro, el respaldo es un `pg_dump` manual hecho por el usuario.
+
+- Los dumps contienen datos de clientes. Guárdalos **fuera del repo** (p. ej. `~/Backups/conduit/`). Están en `.gitignore` (`*.dump`, `*.sql.gz`) como segunda barrera.
+- Usa la URL **pública** del Postgres de Railway, leída de la variable, sin pegarla en chat ni en archivos.
+
+```bash
+umask 077
+mkdir -p ~/Backups/conduit && chmod 700 ~/Backups/conduit
+export PGURL="$(railway variables --service <servicio-postgres> --kv | grep '^DATABASE_PUBLIC_URL=' | cut -d= -f2-)"
+pg_dump --format=custom --no-owner --file ~/Backups/conduit/conduit-$(date +%Y%m%d-%H%M).dump "$PGURL"
+ls -lh ~/Backups/conduit/
+```
+
+Deja `PGURL` definida solo mientras la necesites (la usa §3 para comprobar la versión) y ejecuta `unset PGURL` al terminar.
+La URL con contraseña es visible en `ps` mientras corre el comando: hazlo en tu máquina, no en un equipo compartido.
+
+(Si el nombre del servicio o la variable difieren, ajústalos; confirma el destino antes de ejecutar.)
+
+Frecuencia mínima: antes de cada migración y antes de cada despliegue que toque datos.
+
+## 3. Prueba de restauración en base copia (C0.2)
+
+Nunca restaures sobre producción en esta prueba. Usa Postgres local desechable (misma versión mayor que Railway; comprueba con `psql "$PGURL" -c 'show server_version'`). El `pg_restore` del host debe ser de versión igual o mayor que la del servidor.
+
+```bash
+docker run -d --name conduit-restore -e POSTGRES_PASSWORD=restore -p 127.0.0.1:55432:5432 postgres:16
+until docker exec conduit-restore pg_isready -U postgres; do sleep 1; done
+docker exec conduit-restore createdb -U postgres conduit_copy
+pg_restore --no-owner --exit-on-error -d "postgresql://postgres:restore@localhost:55432/conduit_copy" ~/Backups/conduit/<archivo>.dump
+```
+
+Comparación de conteos (ejecútala en la copia y, con confirmación, en producción; deben coincidir salvo escrituras recientes):
+
+```sql
+SELECT 'Tenant' t, count(*) FROM "Tenant"
+UNION ALL SELECT 'Message', count(*) FROM "Message"
+UNION ALL SELECT 'Conversation', count(*) FROM "Conversation"
+UNION ALL SELECT 'BotConfig', count(*) FROM "BotConfig"
+UNION ALL SELECT 'WhatsAppSession', count(*) FROM "WhatsAppSession"
+UNION ALL SELECT 'WhatsAppConnection', count(*) FROM "WhatsAppConnection"
+UNION ALL SELECT 'WebhookEndpoint', count(*) FROM "WebhookEndpoint";
+```
+
+Verificación de migraciones en la copia (estado esperado: al día):
+
+```bash
+cd messaging-service
+DATABASE_URL="postgresql://postgres:restore@localhost:55432/conduit_copy" pnpm exec prisma migrate status
+```
+
+Limpieza: `docker rm -f conduit-restore`.
+
+Criterio: restauración sin errores, `migrate status` al día y conteos coherentes. Anota fecha y resultado al pie.
+
+## 4. Id del tenant de producción (C0.3)
+
+El esquema usa `@default("default")` y `DEFAULT_TENANT_ID` también es `"default"`, pero `Tenant.id` es un UUID por defecto: puede que el tenant real **no** se llame así.
+
+Antes de consultar: mostrar host y nombre de la base y esperar confirmación explícita. Solo lectura:
+
+```sql
+SELECT id, slug, "isActive" FROM "Tenant";
+SELECT "tenantId", count(*) FROM "Message" GROUP BY 1;
+SELECT "tenantId", count(*) FROM "BotConfig" GROUP BY 1;
+SELECT "tenantId", count(*) FROM "Conversation" GROUP BY 1;
+-- huérfanas (tenantId sin fila en Tenant); esperado: 0 filas
+SELECT 'Conversation' t, c."tenantId", count(*) FROM "Conversation" c LEFT JOIN "Tenant" t ON t.id = c."tenantId" WHERE t.id IS NULL GROUP BY 2;
+SELECT 'Message' t, m."tenantId", count(*) FROM "Message" m LEFT JOIN "Tenant" t ON t.id = m."tenantId" WHERE t.id IS NULL GROUP BY 2;
+```
+
+Resultado esperado a anotar: id real del tenant y si algún `tenantId` de las tablas no coincide con una fila de `Tenant` (huérfanas). C3.2 no debe empezar sin esto.
+
+## 5. Criterio de aceptación de C0
+
+- [ ] Clave respaldada fuera de Railway y huella verificada.
+- [ ] Dump reciente hecho y restauración probada en base copia (fecha: ____ ).
+- [ ] Id del tenant confirmado (valor anotado en privado, no en este repo).
+- [x] CI en verde en el último commit de `main`.
+- [ ] `ANTHROPIC_CACHE_TTL=1h` mostrado por `railway variables | grep ANTHROPIC_CACHE_TTL`.
+- [ ] Decisión sobre Railway Pro (backups programados + PITR) o rutina de dump manual.
