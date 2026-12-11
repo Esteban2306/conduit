@@ -36,6 +36,7 @@ import { SpecialistVerificationService } from './specialists/admin/SpecialistVer
 import { SpecialistMetricsService } from './specialists/admin/SpecialistMetricsService';
 import { SpecialistVerificationController } from './specialists/admin/SpecialistVerification.controller';
 import { MessageDebouncer } from './router/MessageDebouncer';
+import { TURN_SCHEDULER } from './router/turn-scheduler';
 import { ReplyMetricsService } from './router/reply-metrics.service';
 import { ImagePrefetchService } from './router/ImagePrefetch.service';
 import { OpenRouterProvider } from './ai/providers/OpenRouterProvider';
@@ -126,6 +127,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
     SpecialistVerificationService,
     SpecialistMetricsService,
     MessageDebouncer,
+    { provide: TURN_SCHEDULER, useExisting: MessageDebouncer },
     ReplyMetricsService,
     ImagePrefetchService,
     ToolDefinitionService,

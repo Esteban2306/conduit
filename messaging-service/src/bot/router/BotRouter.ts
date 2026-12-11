@@ -1,5 +1,11 @@
 import { maskPhone } from 'src/shared/security/mask-phone';
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { WAMessage } from '@whiskeysockets/baileys';
@@ -9,11 +15,11 @@ import { randomUUID } from 'node:crypto';
 import { startLeaseHeartbeat } from 'src/bot/conversation/lease-heartbeat';
 import { ChannelBridge } from './channel-bridge';
 import { TurnProcessor } from './TurnProcessor';
-import { TurnContext } from './turn-types';
+import { TurnContext, TurnRef } from './turn-types';
 import { RETAINED_IMAGES } from './retained-images';
 import { extractContent, OWNER_ACTIVE_DISCARD_MS } from './turn-helpers';
 import { ImageBundle, ImageTurnService } from './ImageTurnService';
-import { MessageDebouncer } from './MessageDebouncer';
+import { TURN_SCHEDULER, type TurnScheduler } from './turn-scheduler';
 import {
   AudioTranscriptionService,
   transcribedContent,
@@ -37,10 +43,8 @@ import { isIgnorableAcknowledgement } from './acknowledgement';
 import {
   conversationAddress,
   isIgnorableJid,
-  isLidAddress,
-  phoneToJid,
 } from 'src/shared/whatsapp/jid.util';
-import { chatKey } from 'src/shared/whatsapp/chat-key';
+import { chatKey, sessionKeyFor } from 'src/shared/whatsapp/chat-key';
 import { MutedContactService } from 'src/bot/mute/MutedContact.service';
 import { maskError } from 'src/shared/security/mask-secrets';
 import {
@@ -74,7 +78,7 @@ export class BotRouter {
     private readonly channel: ChannelBridge,
     private readonly botConfigService: BotConfigService,
     private readonly conversationService: ConversationService,
-    private readonly debouncer: MessageDebouncer,
+    @Inject(TURN_SCHEDULER) private readonly debouncer: TurnScheduler,
     private readonly images: ImageTurnService,
     private readonly replyMetrics: ReplyMetricsService,
     private readonly systemPause: SystemPauseService,
@@ -85,7 +89,62 @@ export class BotRouter {
     @Optional()
     private readonly audioTranscription?: AudioTranscriptionService,
     @Optional() private readonly mutedContacts?: MutedContactService,
-  ) {}
+  ) {
+    this.debouncer.registerRunner((ref) => this.runTurn(ref));
+  }
+
+  /**
+   * Ejecuta un turno agendado: rehidrata la conversación y la configuración
+   * del bot desde la base (el agendado solo guarda ids). Si el bot se apagó o
+   * la conversación ya no existe mientras esperaba, el turno se descarta.
+   */
+  async runTurn(ref: TurnRef): Promise<void> {
+    let conversation: Awaited<ReturnType<ConversationService['findById']>>;
+    try {
+      conversation = await this.conversationService.findById(
+        ref.conversationId,
+      );
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        this.logger.warn(
+          `Turno descartado: la conversación ${ref.conversationId} ya no existe.`,
+        );
+        return;
+      }
+      throw error;
+    }
+    if (conversation.botConfigId !== ref.botConfigId) {
+      this.logger.warn(
+        `Turno descartado: la conversación ${ref.conversationId} no pertenece al bot ${ref.botConfigId}.`,
+      );
+      return;
+    }
+    const botConfig = await this.botConfigService.getConfigForRouting(
+      ref.botConfigId,
+      ref.tenantId,
+    );
+    if (!botConfig || botConfig.status !== BotStatus.ACTIVE) {
+      this.logger.debug(
+        `Turno descartado: el bot ${ref.botConfigId} no está activo.`,
+      );
+      return;
+    }
+    const sessionKey = sessionKeyFor(
+      ref.connectionId,
+      conversation.phoneNumber,
+    );
+    // Durante la rehidratación pudo llegar un mensaje nuevo: su lote ya tiene
+    // turno agendado y responder ahora contestaría a media frase.
+    if (this.debouncer.hasPending(sessionKey)) return;
+    await this.respond({
+      tenantId: ref.tenantId,
+      sessionKey,
+      phoneNumber: conversation.phoneNumber,
+      botConfig,
+      connectionId: ref.connectionId,
+      conversationId: ref.conversationId,
+    });
+  }
 
   /** La respuesta de un turno vive en TurnProcessor; aquí solo se enlaza el reintento. */
   private answerPending(turn: TurnContext): Promise<void> {
@@ -300,9 +359,19 @@ export class BotRouter {
     };
     this.debouncer.schedule(
       sessionKey,
+      this.refOf(turn),
       jittered((botConfig.botResponseDelaySeconds ?? 15) * 1000),
-      () => this.respond(turn),
+      'reset',
     );
+  }
+
+  private refOf(turn: TurnContext): TurnRef {
+    return {
+      conversationId: turn.conversationId,
+      connectionId: turn.connectionId,
+      botConfigId: turn.botConfig.id,
+      tenantId: turn.tenantId,
+    };
   }
 
   async recoverPending(
@@ -348,23 +417,17 @@ export class BotRouter {
     const baseDelay = (botConfig.botResponseDelaySeconds ?? 15) * 1000;
 
     conversations.forEach((conversation, index) => {
-      const jid = isLidAddress(conversation.phoneNumber)
-        ? conversation.phoneNumber
-        : phoneToJid(conversation.phoneNumber);
-      const sessionKey = chatKey(connectionId, jid);
-      if (this.debouncer.hasPending(sessionKey)) return;
+      const sessionKey = sessionKeyFor(connectionId, conversation.phoneNumber);
       this.debouncer.schedule(
         sessionKey,
+        {
+          conversationId: conversation.id,
+          connectionId,
+          botConfigId: botConfig.id,
+          tenantId,
+        },
         baseDelay + index * this.RECOVERY_STAGGER_MS,
-        () =>
-          this.respond({
-            tenantId,
-            sessionKey,
-            phoneNumber: conversation.phoneNumber,
-            botConfig,
-            connectionId,
-            conversationId: conversation.id,
-          }),
+        'ifIdle',
       );
     });
 
@@ -399,13 +462,12 @@ export class BotRouter {
     );
     if (!botConfig || botConfig.status !== BotStatus.ACTIVE) return;
 
-    const jid = isLidAddress(conversation.phoneNumber)
-      ? conversation.phoneNumber
-      : `${conversation.phoneNumber}@s.whatsapp.net`;
-
     void this.respond({
       tenantId,
-      sessionKey: chatKey(conversation.lastConnectionId, jid),
+      sessionKey: sessionKeyFor(
+        conversation.lastConnectionId,
+        conversation.phoneNumber,
+      ),
       phoneNumber: conversation.phoneNumber,
       botConfig,
       connectionId: conversation.lastConnectionId,
@@ -485,8 +547,12 @@ export class BotRouter {
    * (reemplazar su callback perdería los textos acumulados).
    */
   private scheduleRetry(turn: TurnContext, delayMs: number): void {
-    if (this.debouncer.hasPending(turn.sessionKey)) return;
-    this.debouncer.schedule(turn.sessionKey, delayMs, () => this.respond(turn));
+    this.debouncer.schedule(
+      turn.sessionKey,
+      this.refOf(turn),
+      delayMs,
+      'ifIdle',
+    );
   }
 
   /**

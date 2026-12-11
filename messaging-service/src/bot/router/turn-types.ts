@@ -17,6 +17,18 @@ export interface TurnContext {
   answeredUntil?: Date | null;
 }
 
+/**
+ * Referencia mínima y serializable a un turno pendiente: solo ids. Es lo que
+ * se programa (en memoria o en una cola); el turno se rehidrata desde la base
+ * al ejecutarse, así que no viaja ni el teléfono ni la configuración del bot.
+ */
+export interface TurnRef {
+  conversationId: string;
+  connectionId: string;
+  botConfigId: string;
+  tenantId: string;
+}
+
 /** Cómo debe salir una respuesta. */
 export interface ReplyOptions {
   /**

@@ -1,25 +1,42 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import type { ScheduleMode, TurnScheduler } from './turn-scheduler';
+import type { TurnRef } from './turn-types';
 
 interface ScheduledTurn {
   timer: NodeJS.Timeout;
-  onReady: () => Promise<void>;
+  ref: TurnRef;
 }
 
 @Injectable()
-export class MessageDebouncer implements OnModuleDestroy {
+export class MessageDebouncer implements TurnScheduler, OnModuleDestroy {
   private readonly logger = new Logger(MessageDebouncer.name);
   private readonly pending = new Map<string, ScheduledTurn>();
+  private runner: ((ref: TurnRef) => Promise<void>) | null = null;
 
-  schedule(key: string, delayMs: number, onReady: () => Promise<void>): void {
+  registerRunner(run: (ref: TurnRef) => Promise<void>): void {
+    this.runner = run;
+  }
+
+  schedule(
+    key: string,
+    ref: TurnRef,
+    delayMs: number,
+    mode: ScheduleMode = 'reset',
+  ): void {
     const existing = this.pending.get(key);
+    if (existing && mode === 'ifIdle') return;
     if (existing) clearTimeout(existing.timer);
 
     const entry: ScheduledTurn = {
-      onReady,
+      ref,
       timer: setTimeout(() => {
         if (this.pending.get(key) !== entry) return;
         this.pending.delete(key);
-        entry.onReady().catch((err: unknown) => {
+        if (!this.runner) {
+          this.logger.error(`Sin ejecutor de turnos registrado para ${key}`);
+          return;
+        }
+        this.runner(ref).catch((err: unknown) => {
           this.logger.error(
             `Error respondiendo ${key}: ${err instanceof Error ? err.message : String(err)}`,
           );
