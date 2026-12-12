@@ -1,5 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { RequireScope } from 'src/auth/api/api-key-scopes';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 import { ReplyMetricsService } from './reply-metrics.service';
 
@@ -9,6 +10,7 @@ import { ReplyMetricsService } from './reply-metrics.service';
  * Con varias instancias cada una responde sus propios contadores.
  */
 @UseGuards(ApiAuthGuard)
+@RequireScope('bot:admin')
 @ApiTags('Bot metrics')
 @Controller('bot/metrics')
 export class BotMetricsController {
