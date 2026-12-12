@@ -204,12 +204,18 @@ export class ConversationService {
     conversationId: string,
     since: Date,
     now = Date.now(),
-  ): Promise<{ lastHumanAt: Date | null; pausedUntil: Date | null }> {
+  ): Promise<{
+    lastHumanAt: Date | null;
+    pausedUntil: Date | null;
+    /** La pausa no es un traspaso del bot: la puso una persona (panel). */
+    pausedByTeam: boolean;
+  }> {
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { context: true },
     });
-    if (!conversation) return { lastHumanAt: null, pausedUntil: null };
+    if (!conversation)
+      return { lastHumanAt: null, pausedUntil: null, pausedByTeam: false };
 
     const context = (conversation.context ?? {}) as ConversationContext;
     const closedAt = closedAtOf(context);
@@ -232,10 +238,14 @@ export class ConversationService {
       if (!lastHumanAt || activityAt > lastHumanAt) lastHumanAt = activityAt;
     }
     const pausedUntil = parseIso(context.botPausedUntil);
+    const paused =
+      pausedUntil && pausedUntil.getTime() > now ? pausedUntil : null;
     return {
       lastHumanAt,
-      pausedUntil:
-        pausedUntil && pausedUntil.getTime() > now ? pausedUntil : null,
+      pausedUntil: paused,
+      // Mismo criterio que `applyPolicy`: con traspaso del bot activo el bot
+      // sigue atendiendo en modo callado; sin él, una pausa es del equipo.
+      pausedByTeam: paused !== null && typeof context.handoffAt !== 'string',
     };
   }
 
@@ -491,7 +501,13 @@ export class ConversationService {
     botConfigId: string,
     connectionId: string,
     since: Date,
+    now = new Date(),
+    takeoverMinutes = 10,
   ): Promise<Array<{ id: string; phoneNumber: string }>> {
+    const nowIso = now.toISOString();
+    const teamSince = new Date(
+      now.getTime() - takeoverMinutes * 60_000,
+    ).toISOString();
     return this.prisma.$queryRaw<Array<{ id: string; phoneNumber: string }>>`
       SELECT c.id, c."phoneNumber"
       FROM "Conversation" c
@@ -507,6 +523,13 @@ export class ConversationService {
         AND c."lastConnectionId" = ${connectionId}
         AND last.direction = ${MessageDirection.INBOUND}
         AND last."createdAt" > ${since}
+        -- Pausa puesta por una persona (sin traspaso del bot): el bot no contesta.
+        AND NOT (
+          COALESCE(c.context->>'botPausedUntil', '') > ${nowIso}
+          AND c.context->>'handoffAt' IS NULL
+        )
+        -- Equipo atendiendo sin texto (sticker, ubicación…): ventana de atención.
+        AND COALESCE(c.context->>'actividadEquipoEn', '') <= ${teamSince}
         AND NOT EXISTS (
           SELECT 1 FROM "OutboundReply" o
           WHERE o."conversationId" = c.id AND o.status::text IN ('PENDING', 'SENDING')

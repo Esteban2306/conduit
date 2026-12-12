@@ -53,8 +53,9 @@ export class HumanPresenceService {
   }
 
   /**
-   * `considerPause`: cuenta también la pausa del bot (handoff). El inicio del
-   * turno no la usa porque `applyPolicy` ya la trata con sus propios matices.
+   * `considerPause`: cuenta también la pausa que puso una persona (panel). Una
+   * pausa de traspaso del propio bot no cuenta (sigue en modo callado). El
+   * inicio del turno no la usa porque `applyPolicy` ya la trata.
    * Lanza si la base de datos falla: quien llama decide fallar cerrado.
    */
   async check(
@@ -79,7 +80,7 @@ export class HumanPresenceService {
       const end = state.lastHumanAt.getTime() + takeoverMs;
       if (end > now) return active('takeover', end, now);
     }
-    if (options.considerPause && state.pausedUntil) {
+    if (options.considerPause && state.pausedUntil && state.pausedByTeam) {
       const end = state.pausedUntil.getTime();
       if (end > now) return active('paused', end, now);
     }

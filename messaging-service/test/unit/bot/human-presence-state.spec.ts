@@ -34,6 +34,7 @@ describe('ConversationService.humanPresenceState', () => {
     await expect(service.humanPresenceState('c', since, NOW)).resolves.toEqual({
       lastHumanAt: null,
       pausedUntil: null,
+      pausedByTeam: false,
     });
   });
 
@@ -85,5 +86,18 @@ describe('ConversationService.humanPresenceState', () => {
     await expect(
       past.service.humanPresenceState('c', since, NOW),
     ).resolves.toMatchObject({ pausedUntil: null });
+  });
+
+  it('una pausa sin traspaso es del equipo; con traspaso del bot no', async () => {
+    const panel = build({ context: { botPausedUntil: iso(NOW + 60_000) } });
+    await expect(
+      panel.service.humanPresenceState('c', since, NOW),
+    ).resolves.toMatchObject({ pausedByTeam: true });
+    const handoff = build({
+      context: { botPausedUntil: iso(NOW + 60_000), handoffAt: iso(NOW) },
+    });
+    await expect(
+      handoff.service.humanPresenceState('c', since, NOW),
+    ).resolves.toMatchObject({ pausedByTeam: false });
   });
 });

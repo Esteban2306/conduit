@@ -440,6 +440,8 @@ export class BotRouter {
         botConfig.id,
         connectionId,
         since,
+        new Date(),
+        botConfig.humanTakeoverMinutes ?? 10,
       );
     // La reanudación tras el equipo es un añadido: si falla, no debe tumbar
     // la recuperación de los mensajes pendientes de siempre.

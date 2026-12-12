@@ -8,6 +8,7 @@ function build(
     sinceActiveMs?: number;
     lastHumanAt?: Date | null;
     pausedUntil?: Date | null;
+    pausedByTeam?: boolean;
     dbFails?: boolean;
   } = {},
 ) {
@@ -21,6 +22,7 @@ function build(
         : Promise.resolve({
             lastHumanAt: opts.lastHumanAt ?? null,
             pausedUntil: opts.pausedUntil ?? null,
+            pausedByTeam: opts.pausedByTeam ?? opts.pausedUntil != null,
           }),
     ),
     recordTeamActivity: jest.fn().mockResolvedValue(undefined),
@@ -108,6 +110,16 @@ describe('HumanPresenceService', () => {
     await expect(
       service.check(subject, { now: NOW, considerPause: true }),
     ).resolves.toMatchObject({ active: true, source: 'paused' });
+  });
+
+  it('una pausa de traspaso del propio bot no cuenta como equipo aunque se pida', async () => {
+    const { service, subject } = build({
+      pausedUntil: new Date(NOW + 60 * 60_000),
+      pausedByTeam: false,
+    });
+    await expect(
+      service.check(subject, { now: NOW, considerPause: true }),
+    ).resolves.toEqual({ active: false });
   });
 
   it('el reintento nunca baja de 6 s (suelo de 5 s + margen) para evitar bucles', async () => {

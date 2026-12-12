@@ -1141,11 +1141,14 @@ export class TurnProcessor {
   /** ¿El equipo atiende este chat ahora mismo? Un fallo al comprobarlo cuenta como que no. */
   private async teamIsPresent(turn: TurnContext): Promise<boolean> {
     try {
-      const presence = await this.presence.check({
-        conversationId: turn.conversationId,
-        sessionKey: turn.sessionKey,
-        botConfig: turn.botConfig,
-      });
+      const presence = await this.presence.check(
+        {
+          conversationId: turn.conversationId,
+          sessionKey: turn.sessionKey,
+          botConfig: turn.botConfig,
+        },
+        { considerPause: true },
+      );
       return presence.active;
     } catch {
       return false;
@@ -1182,11 +1185,14 @@ export class TurnProcessor {
       ? { source: 'tool', retryInMs: this.OWNER_DISCARD_RETRY_MS }
       : null;
     try {
-      const presence = await this.presence.check({
-        conversationId: r.turn.conversationId,
-        sessionKey: r.turn.sessionKey,
-        botConfig: r.turn.botConfig,
-      });
+      const presence = await this.presence.check(
+        {
+          conversationId: r.turn.conversationId,
+          sessionKey: r.turn.sessionKey,
+          botConfig: r.turn.botConfig,
+        },
+        { considerPause: true },
+      );
       if (presence.active) {
         block = { source: presence.source, retryInMs: presence.retryInMs };
       }
@@ -1820,11 +1826,14 @@ export class TurnProcessor {
   private async humanBlocksSend(turn: TurnContext): Promise<boolean> {
     let retryInMs: number;
     try {
-      const presence = await this.presence.check({
-        conversationId: turn.conversationId,
-        sessionKey: turn.sessionKey,
-        botConfig: turn.botConfig,
-      });
+      const presence = await this.presence.check(
+        {
+          conversationId: turn.conversationId,
+          sessionKey: turn.sessionKey,
+          botConfig: turn.botConfig,
+        },
+        { considerPause: true },
+      );
       if (!presence.active) return false;
       retryInMs = presence.retryInMs;
       botEvent(this.logger, 'takeover_reply_discarded', {
@@ -1857,11 +1866,14 @@ export class TurnProcessor {
       return 'unknown';
     }
     try {
-      const presence = await this.presence.check({
-        conversationId: r.turn.conversationId,
-        sessionKey: r.turn.sessionKey,
-        botConfig: r.turn.botConfig,
-      });
+      const presence = await this.presence.check(
+        {
+          conversationId: r.turn.conversationId,
+          sessionKey: r.turn.sessionKey,
+          botConfig: r.turn.botConfig,
+        },
+        { considerPause: true },
+      );
       if (!presence.active) return 'ok';
       this.replyMetrics.increment('takeoverToolBlocked');
       botEvent(this.logger, 'takeover_tool_blocked', {

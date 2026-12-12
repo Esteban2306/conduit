@@ -348,7 +348,17 @@ class Store {
           if (!lastHumanAt || activityAt > lastHumanAt)
             lastHumanAt = activityAt;
         }
-        return { lastHumanAt, pausedUntil: null };
+        const ctx = this.conversations.get(conversationId)?.context ?? {};
+        const until =
+          typeof ctx.botPausedUntil === 'string'
+            ? new Date(ctx.botPausedUntil)
+            : null;
+        const paused = until && until.getTime() > Date.now() ? until : null;
+        return {
+          lastHumanAt,
+          pausedUntil: paused,
+          pausedByTeam: paused !== null && typeof ctx.handoffAt !== 'string',
+        };
       }),
       recordTeamActivity: later((conversationId: string, at: Date) => {
         const conv = this.conversations.get(conversationId);
@@ -6357,6 +6367,46 @@ describe('Confirmación de efectos redactada por el servidor', () => {
     } finally {
       lost.mockRestore();
     }
+  });
+
+  it('una pausa puesta desde el panel a mitad del turno frena la herramienta y la respuesta', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    // El turno arranca; antes de la herramienta el administrador pausa el chat.
+    const pause = () => {
+      const conv = w.store.conversationOf(A)!;
+      conv.context = {
+        ...conv.context,
+        botPausedUntil: new Date(Date.now() + 60 * 60_000).toISOString(),
+        botPauseReason: 'Pausado desde el panel',
+      };
+    };
+    w.setToolScript(async (exec) => {
+      pause();
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+    });
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(0);
+    expect(w.sends).toHaveLength(0);
+  });
+
+  it('el propio traspaso del bot (con handoffAt) no cuenta como pausa del equipo', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    w.setToolScript(async (exec) => {
+      const conv = w.store.conversationOf(A)!;
+      conv.context = {
+        ...conv.context,
+        botPausedUntil: new Date(Date.now() + 60 * 60_000).toISOString(),
+        handoffAt: new Date().toISOString(),
+      };
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+    });
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.length).toBeGreaterThan(0);
   });
 
   it('si no se puede comprobar la presencia (base de datos caída) el bot falla cerrado: no ejecuta ni responde', async () => {
