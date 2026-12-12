@@ -98,6 +98,20 @@ describe('classifyHumanMessage', () => {
     ).toBe('none');
   });
 
+  it('una edición envuelta en un mensaje efímero tampoco es un mensaje nuevo', () => {
+    expect(
+      classifyHumanMessage(
+        msg({
+          ephemeralMessage: {
+            message: {
+              editedMessage: { message: { conversation: 'corregido' } },
+            },
+          },
+        }),
+      ).kind,
+    ).toBe('none');
+  });
+
   it('un mensaje vacío o desconocido no cuenta', () => {
     expect(classifyHumanMessage(msg(undefined)).kind).toBe('none');
     expect(classifyHumanMessage(msg({})).kind).toBe('none');

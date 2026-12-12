@@ -329,7 +329,9 @@ export class IntentHandler {
       const prefix = await this.greetingPrefix(turn, intent, set);
       if (prefix) text = `${prefix}\n\n${text}`;
     }
-    await turn.send(text);
+    // Si el equipo atiende el chat la plantilla no sale: no se da por entregada
+    // (ni el saludo, ni la promo) y el turno se reintenta cuando termine.
+    if ((await turn.send(text)) === false) return { handled: true };
     this.lastFired.set(fireKey, Date.now());
     this.markNoticesDelivered(
       turn.conversationId,

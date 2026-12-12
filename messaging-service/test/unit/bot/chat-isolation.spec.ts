@@ -82,6 +82,7 @@ class Store {
     }
   >();
   messages: StoredMessage[] = [];
+  presenceFails = false;
   private seq = 0;
 
   conversationOf(phone: string, bot?: string) {
@@ -328,6 +329,7 @@ class Store {
           conv.context = { ...conv.context, closedAt: since.toISOString() };
       }),
       humanPresenceState: later((conversationId: string, since: Date) => {
+        if (this.presenceFails) throw new Error('base de datos caída');
         const latest = this.messages
           .filter(
             (m) =>
@@ -708,8 +710,10 @@ function world(
   const toolDefinitionServiceDep = {
     getActiveToolsForBot: later(() => activeTools),
   } as never;
+  let toolExecutions = 0;
   const toolExecutorDep = {
     execute: later((req: { toolDefinitionId: string }) => {
+      toolExecutions++;
       const name = req.toolDefinitionId.replace(/^def-/, '');
       const r = toolResults[name] ?? { status: 'SUCCESS', httpStatus: 200 };
       return {
@@ -1066,8 +1070,12 @@ function world(
     aiInputs,
     inbound,
     inboundImage,
+    failPresence: (fails: boolean) => {
+      store.presenceFails = fails;
+    },
     ownerReads,
     ownerSends,
+    toolExecutions: () => toolExecutions,
     botAck,
     ownerWrites,
     ownerSendsPhoto,
@@ -1114,6 +1122,26 @@ describe('Aislamiento de chats (etapa 1)', () => {
 
     expect(w.aiCalls).toEqual(['hola\nquiero una cita']);
     expect(w.sends.filter((s) => s.to === A)).toHaveLength(1);
+  });
+
+  it('si el equipo entra justo antes de enviar, la respuesta lista no sale y se reintenta al terminar', async () => {
+    const w = world();
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // al terminar la IA
+      .mockReturnValue(1_000); // justo antes de publicar el envío
+    w.inbound(A, 'mensaje de A');
+    await settle(DELAY_MS + 2_000);
+    expect(w.sends.filter((s) => s.to === A)).toHaveLength(0);
+
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValue(Number.MAX_SAFE_INTEGER);
+    await settle(2 * 60_000);
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
   });
 
   it('una reacción del equipo no cancela ni pierde el turno de la clienta', async () => {
@@ -6163,11 +6191,116 @@ describe('Confirmación de efectos redactada por el servidor', () => {
       content: 'Para terminar, envíame el comprobante.',
       toolCallsExecuted: wrote,
     }));
-    jest.spyOn(w.tracker, 'isChatActive').mockReturnValue(true);
+    // El equipo entra al chat mientras la IA procesa: al empezar el turno no estaba.
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la herramienta
+      .mockReturnValue(1_000); // al terminar la IA
     w.inbound(A, 'sí, agéndala');
     await settle(DELAY_MS + 2_000);
 
     expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+  });
+
+  it('el equipo ya atiende cuando la IA pide una reserva: no se ejecuta, no se habla y se reintenta al terminar', async () => {
+    const w = booked(() => ({
+      content: 'Listo, ya quedó agendada.',
+      toolCallsExecuted: wrote,
+    }));
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValue(1_000); // el equipo entra mientras la IA procesa
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(0);
+    expect(w.sends).toHaveLength(0);
+
+    // Al terminar la atención, el turno se reintenta y entonces sí se agenda.
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValue(Number.MAX_SAFE_INTEGER);
+    await settle(2 * 60_000);
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.map((s) => s.content).join(' ')).toContain(CONFIRMATION);
+  });
+
+  it('con un efecto ya hecho y el equipo en el chat, la confirmación sale sin saludo ni texto del modelo', async () => {
+    const w = booked(() => ({
+      content: 'Hola, soy el asistente. ¡Aprovecha la promo!',
+      toolCallsExecuted: wrote,
+    }));
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER)
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER)
+      .mockReturnValue(1_000);
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+  });
+
+  it('escritura hecha sin confirmación del negocio y el equipo en el chat: no se habla, se avisa al equipo sin pausar y se reintenta', async () => {
+    const w = booked(
+      () => ({ content: 'Listo, quedó agendada.', toolCallsExecuted: wrote }),
+      null,
+    );
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la herramienta
+      .mockReturnValue(1_000); // el equipo entra mientras la IA termina
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends).toHaveLength(0);
+    // Aviso al equipo (no un traspaso): el bot sigue activo para la clienta.
+    expect(w.handoffNotify).toHaveBeenCalledTimes(1);
+    expect(w.handoffPerform).not.toHaveBeenCalled();
+    expect(JSON.stringify(w.handoffNotify.mock.calls[0][0])).toContain(
+      'crear_reserva_whatsapp',
+    );
+  });
+
+  it('un efecto ya hecho y otra herramienta bloqueada: sale la confirmación y se avisa al equipo de lo que faltó', async () => {
+    const w = booked(() => ({
+      content: 'Listo.',
+      toolCallsExecuted: wrote,
+    }));
+    w.setToolScript(async (exec) => {
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+    });
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la 1.ª herramienta
+      .mockReturnValue(1_000); // el equipo entra antes de la 2.ª
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+    expect(w.handoffNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it('si no se puede comprobar la presencia (base de datos caída) el bot falla cerrado: no ejecuta ni responde', async () => {
+    const w = booked(() => ({
+      content: 'Listo',
+      toolCallsExecuted: wrote,
+    }));
+    w.failPresence(true);
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(0);
+    expect(w.sends).toHaveLength(0);
+    expect(w.aiCalls).toHaveLength(0);
   });
 
   it('dueño activo sin efectos: se descarta como siempre', async () => {
@@ -6175,7 +6308,12 @@ describe('Confirmación de efectos redactada por el servidor', () => {
       () => ({ content: 'Hola', toolCallsExecuted: wrote }),
       null,
     );
-    jest.spyOn(w.tracker, 'isChatActive').mockReturnValue(true);
+    // El equipo entra al chat mientras la IA procesa: al empezar el turno no estaba.
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la herramienta
+      .mockReturnValue(1_000); // al terminar la IA
     w.inbound(A, 'sí, agéndala');
     await settle(DELAY_MS + 2_000);
 

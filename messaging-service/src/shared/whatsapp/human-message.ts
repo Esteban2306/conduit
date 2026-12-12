@@ -69,6 +69,18 @@ export function unwrapContent(message: WAMessage): Content | null {
   return content;
 }
 
+/** ¿Es una edición, aunque venga dentro de un contenedor (efímero…)? */
+function wrapsEdit(message: WAMessage): boolean {
+  let content = asContent(message.message);
+  for (let depth = 0; content && depth < 5; depth++) {
+    if (content.editedMessage) return true;
+    const wrapper = WRAPPERS.find((name) => asContent(content?.[name]));
+    if (!wrapper) return false;
+    content = asContent(asContent(content[wrapper])?.message);
+  }
+  return false;
+}
+
 export function classifyHumanMessage(
   message: WAMessage,
 ): HumanMessageClassification {
@@ -84,7 +96,7 @@ export function classifyHumanMessage(
 
   // Una edición lleva el texto nuevo dentro de `editedMessage`, pero quien edita
   // ya había escrito antes: no es un mensaje nuevo del equipo.
-  if (asContent(message.message)?.editedMessage) return none('edited');
+  if (wrapsEdit(message)) return none('edited');
 
   const text = TEXT_TYPES.find((type) => content[type] !== undefined);
   if (text) {

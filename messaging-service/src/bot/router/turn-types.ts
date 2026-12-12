@@ -37,4 +37,10 @@ export interface ReplyOptions {
    * cliente debe enterarse de lo que ya pasó.
    */
   mustDeliver?: boolean;
+  /**
+   * `respect` (por defecto): si el equipo atiende el chat, la respuesta no sale
+   * y el turno se reagenda. `effect`: es la confirmación de algo que el bot ya
+   * hizo (una reserva): la clienta debe enterarse aunque el equipo esté.
+   */
+  humanGate?: 'respect' | 'effect';
 }
