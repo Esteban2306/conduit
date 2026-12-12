@@ -20,6 +20,7 @@ import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { BotRouter } from 'src/bot/router/BotRouter';
 import { TurnProcessor } from 'src/bot/router/TurnProcessor';
+import { HumanPresenceService } from 'src/bot/presence/HumanPresence.service';
 import { SILENT_RESUME_KEY } from 'src/bot/router/team-reply';
 import { RetainedImages } from 'src/bot/router/retained-images';
 import { ChannelBridge } from 'src/bot/router/channel-bridge';
@@ -319,22 +320,20 @@ class Store {
         if (conv)
           conv.context = { ...conv.context, closedAt: since.toISOString() };
       }),
-      findLastHumanMessage: later(
-        (_bot: string, phone: string, cutoff: Date) => {
-          const conv = this.conversationOf(phone);
-          const latest = this.messages
-            .filter(
-              (m) =>
-                m.conversationId === conv?.id &&
-                m.processedBy === 'human' &&
-                m.createdAt >= cutoff.getTime(),
-            )
-            .sort((a, b) => b.createdAt - a.createdAt)[0];
-          return latest
-            ? { id: latest.id, createdAt: new Date(latest.createdAt) }
-            : null;
-        },
-      ),
+      humanPresenceState: later((conversationId: string, since: Date) => {
+        const latest = this.messages
+          .filter(
+            (m) =>
+              m.conversationId === conversationId &&
+              m.processedBy === 'human' &&
+              m.createdAt >= since.getTime(),
+          )
+          .sort((a, b) => b.createdAt - a.createdAt)[0];
+        return {
+          lastHumanAt: latest ? new Date(latest.createdAt) : null,
+          pausedUntil: null,
+        };
+      }),
       updateContext: later(
         (
           conversationId: string,
@@ -755,6 +754,7 @@ function world(
     prefetch,
     retained,
     claimGuardDep,
+    new HumanPresenceService(channel, conversations as never),
   );
   const router = new BotRouter(
     channel,

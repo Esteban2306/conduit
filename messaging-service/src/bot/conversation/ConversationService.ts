@@ -45,6 +45,15 @@ export function currentSummary(conversation: {
   return upTo && upTo > closedAt ? conversation.summary : null;
 }
 
+/** Última actividad del equipo en el chat que no dejó mensaje (sticker, ubicación…). */
+export const TEAM_ACTIVITY_KEY = 'actividadEquipoEn';
+
+function parseIso(value: unknown): Date | null {
+  if (typeof value !== 'string') return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 function closedAtOf(context: ConversationContext | null): Date | null {
   const value = context?.closedAt;
   if (typeof value !== 'string') return null;
@@ -185,33 +194,56 @@ export class ConversationService {
     return conversation;
   }
 
-  async findLastHumanMessage(
-    botConfigId: string,
-    phoneNumber: string,
+  /**
+   * Estado durable de presencia del equipo en una conversación: cuándo fue lo
+   * último que hizo una persona (mensaje humano o actividad sin texto) y hasta
+   * cuándo está pausado el bot. Respeta el reinicio de la conversación
+   * (`closedAt`): lo anterior ya no cuenta.
+   */
+  async humanPresenceState(
+    conversationId: string,
     since: Date,
-  ): Promise<{ id: string; createdAt: Date } | null> {
-    const conversation = await this.prisma.conversation.findFirst({
-      where: { botConfigId, phoneNumber },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, context: true },
+    now = Date.now(),
+  ): Promise<{ lastHumanAt: Date | null; pausedUntil: Date | null }> {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { context: true },
     });
-
-    if (!conversation) return null;
+    if (!conversation) return { lastHumanAt: null, pausedUntil: null };
 
     const context = (conversation.context ?? {}) as ConversationContext;
     const closedAt = closedAtOf(context);
+    const floor = closedAt && closedAt > since ? closedAt : since;
 
     const message = await this.prisma.botMessage.findFirst({
       where: {
-        conversationId: conversation.id,
+        conversationId,
         direction: 'OUTBOUND',
         processedBy: 'human',
-        createdAt: { gte: closedAt && closedAt > since ? closedAt : since },
+        createdAt: { gte: floor },
       },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, createdAt: true },
+      select: { createdAt: true },
     });
-    return message;
+    const activityAt = parseIso(context[TEAM_ACTIVITY_KEY]);
+
+    let lastHumanAt: Date | null = message?.createdAt ?? null;
+    if (activityAt && activityAt >= floor) {
+      if (!lastHumanAt || activityAt > lastHumanAt) lastHumanAt = activityAt;
+    }
+    const pausedUntil = parseIso(context.botPausedUntil);
+    return {
+      lastHumanAt,
+      pausedUntil:
+        pausedUntil && pausedUntil.getTime() > now ? pausedUntil : null,
+    };
+  }
+
+  /** Actividad del equipo sin texto que guardar (sticker, ubicación…): solo la marca. */
+  async recordTeamActivity(conversationId: string, at: Date): Promise<void> {
+    await this.updateContext(conversationId, {
+      contextPatch: { [TEAM_ACTIVITY_KEY]: at.toISOString() },
+    });
   }
 
   async teamAnswerToResume(

@@ -339,7 +339,7 @@ export class BotRouter {
             !(await this.processor.teamIsAway(
               botConfig,
               sessionKey,
-              phoneNumber,
+              conversation.id,
             ))
           ) {
             return { kind: 'SKIPPED' };

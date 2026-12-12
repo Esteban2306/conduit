@@ -671,6 +671,9 @@ function mulberry32(seed: number): () => number {
 }
 
 describe('QueueTurnScheduler: caos y concurrencia', () => {
+  // 1000 semillas: con los workers de jest en paralelo puede pasar de 5 s.
+  jest.setTimeout(60_000);
+
   afterEach(() => jest.useRealTimers());
 
   const KEY = 'conn|573001234567';

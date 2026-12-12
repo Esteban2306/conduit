@@ -44,7 +44,6 @@ import {
   asksForHairPhoto,
   photoRequestedRecently,
   awaitsTeamAnswer,
-  takeoverEndsAt,
 } from './team-reply';
 import {
   SPANISH_ONLY_INSTRUCTION,
@@ -111,6 +110,10 @@ import {
 } from 'src/bot/tools/tool-outcome';
 import { cutAtSentence, isBlank } from './reply-guard';
 import { ReplyMetricsService } from './reply-metrics.service';
+import {
+  HumanPresenceService,
+  Presence,
+} from 'src/bot/presence/HumanPresence.service';
 
 import { ReplyOptions, TurnContext } from './turn-types';
 import { TurnRun } from './turn-run';
@@ -130,6 +133,9 @@ interface GuardedReply {
   replaced: boolean;
   replacedBy?: 'CLAIM_FALLBACK';
 }
+
+/** Si no se puede comprobar si el equipo atiende, se espera y se reintenta. */
+const PRESENCE_CHECK_RETRY_MS = 30_000;
 
 @Injectable()
 export class TurnProcessor {
@@ -167,6 +173,7 @@ export class TurnProcessor {
     @Inject(RETAINED_IMAGES)
     private readonly retainedImages: RetainedImages<WAMessage>,
     private readonly claimGuard: ClaimGuardService,
+    private readonly presence: HumanPresenceService,
   ) {}
 
   /** El router lo llama al terminar el turno. */
@@ -194,33 +201,30 @@ export class TurnProcessor {
     );
   }
 
-  private ownerWindowMs(botConfig: {
-    botResponseDelaySeconds?: number | null;
-  }): number {
-    return ((botConfig.botResponseDelaySeconds ?? 15) + 5) * 1000;
-  }
-
+  /** El equipo no está atendiendo el chat (ni en memoria ni en la base de datos). */
   async teamIsAway(
     botConfig: {
-      id: string;
       botResponseDelaySeconds?: number | null;
       humanTakeoverMinutes?: number | null;
     },
     sessionKey: string,
-    phoneNumber: string,
+    conversationId: string,
   ): Promise<boolean> {
-    if (
-      this.channel.msSinceActive(sessionKey) < this.ownerWindowMs(botConfig)
-    ) {
+    try {
+      const presence = await this.presence.check({
+        conversationId,
+        sessionKey,
+        botConfig,
+      });
+      return !presence.active;
+    } catch (error) {
+      // Sin poder comprobarlo se asume que hay alguien: no se analiza la imagen.
+      this.replyMetrics.increment('presenceCheckFailed');
+      this.logger.warn(
+        `No se pudo comprobar la presencia del equipo: ${describeError(error)}`,
+      );
       return false;
     }
-    return (
-      (await this.humanTakeoverEndsAt(
-        botConfig.id,
-        phoneNumber,
-        botConfig.humanTakeoverMinutes ?? 10,
-      )) === null
-    );
   }
 
   private async waitsForTeamUntil(
@@ -274,29 +278,30 @@ export class TurnProcessor {
 
     r.waitMinutes = botConfig.humanTakeoverMinutes ?? 10;
 
-    const ownerWindowMs = this.ownerWindowMs(botConfig);
-    const sinceOwner = this.channel.msSinceActive(sessionKey);
-    if (sinceOwner < ownerWindowMs) {
-      this.logger.log(
-        `Dueño activo en ${sessionKey}. Se responde lo pendiente cuando deje el chat.`,
+    let presence: Presence;
+    try {
+      presence = await this.presence.check({
+        conversationId: turn.conversationId,
+        sessionKey,
+        botConfig,
+      });
+    } catch (error) {
+      // Falla cerrado: sin saber si el equipo atiende, el bot no habla. Lo
+      // pendiente sigue en la base de datos y el turno se reintenta.
+      this.replyMetrics.increment('presenceCheckFailed');
+      this.logger.warn(
+        `No se pudo comprobar la presencia del equipo en ${maskPhone(phoneNumber)}: ${describeError(error)}. Se reintenta.`,
       );
-      scheduleRetry(turn, ownerWindowMs - sinceOwner + 1000);
+      scheduleRetry(turn, PRESENCE_CHECK_RETRY_MS);
       return false;
     }
-
-    const takeoverEndsAt = await this.humanTakeoverEndsAt(
-      botConfig.id,
-      phoneNumber,
-      botConfig.humanTakeoverMinutes ?? 10,
-    );
-    if (takeoverEndsAt) {
+    if (presence.active) {
       this.logger.log(
-        `Takeover humano para ${maskPhone(phoneNumber)}. Bot en pausa; si nadie del equipo contesta, lo pendiente se responde a las ${takeoverEndsAt.toISOString()}.`,
+        presence.source === 'memory'
+          ? `Dueño activo en ${sessionKey}. Se responde lo pendiente cuando deje el chat.`
+          : `Takeover humano para ${maskPhone(phoneNumber)}. Bot en pausa; si nadie del equipo contesta, lo pendiente se responde a las ${presence.until.toISOString()}.`,
       );
-      scheduleRetry(
-        turn,
-        Math.max(takeoverEndsAt.getTime() - Date.now(), 0) + 1000,
-      );
+      scheduleRetry(turn, presence.retryInMs);
       return false;
     }
 
@@ -1936,26 +1941,6 @@ export class TurnProcessor {
     await this.conversationService.updateContext(conversationId, {
       contextPatch: personalChatPatch(text),
     });
-  }
-
-  private async humanTakeoverEndsAt(
-    botConfigId: string,
-    phoneNumber: string,
-    takeoverMinutes: number,
-  ): Promise<Date | null> {
-    const takeoverMs = takeoverMinutes * 60 * 1000;
-    const cutoff = new Date(Date.now() - takeoverMs);
-
-    const lastHumanMessage =
-      await this.conversationService.findLastHumanMessage(
-        botConfigId,
-        phoneNumber,
-        cutoff,
-      );
-
-    return lastHumanMessage
-      ? takeoverEndsAt(lastHumanMessage, takeoverMs)
-      : null;
   }
 
   /**

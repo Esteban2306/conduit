@@ -42,6 +42,7 @@ import { BotTurnWorker } from './router/BotTurnWorker';
 import { ConfigService } from '@nestjs/config';
 import { RedisService } from 'src/shared/redis';
 import { ReplyMetricsService } from './router/reply-metrics.service';
+import { HumanPresenceService } from './presence/HumanPresence.service';
 import { ImagePrefetchService } from './router/ImagePrefetch.service';
 import { OpenRouterProvider } from './ai/providers/OpenRouterProvider';
 import { PromptModule } from './prompt/Prompt.module';
@@ -163,6 +164,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
       inject: [ConfigService, QueueTurnScheduler, ChannelBridge],
     },
     ReplyMetricsService,
+    HumanPresenceService,
     ImagePrefetchService,
     ToolDefinitionService,
     ToolExecutorService,
