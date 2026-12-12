@@ -1138,6 +1138,20 @@ export class TurnProcessor {
     return r.runner.confirmations.some((c) => c.mode === 'ACTIVE');
   }
 
+  /** ¿El equipo atiende este chat ahora mismo? Un fallo al comprobarlo cuenta como que no. */
+  private async teamIsPresent(turn: TurnContext): Promise<boolean> {
+    try {
+      const presence = await this.presence.check({
+        conversationId: turn.conversationId,
+        sessionKey: turn.sessionKey,
+        botConfig: turn.botConfig,
+      });
+      return presence.active;
+    } catch {
+      return false;
+    }
+  }
+
   /** Avisa al equipo (sin pausar al bot: aviso y traspaso son responsabilidades separadas). */
   private alertTeam(r: TurnRun, reason: string): void {
     const { turn } = r;
@@ -1502,6 +1516,7 @@ export class TurnProcessor {
             reason: `Afirmación sin respaldo (${gate.violation.ruleKey})`,
             context: r.aiData.context,
             loadTools: () => Promise.resolve(r.allTools),
+            teamIsPresent: () => this.teamIsPresent(r.turn),
           });
           reply = handedOff.text;
         } else {
@@ -2008,6 +2023,7 @@ export class TurnProcessor {
         reason,
         context: input.context,
         loadTools: input.loadTools,
+        teamIsPresent: () => this.teamIsPresent(turn),
       });
       return keepReply && result.notified
         ? { content: input.content, replaced: false }

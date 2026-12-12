@@ -28,12 +28,20 @@ export interface HandoffRequest {
   loadTools: () => Promise<ResolvedTool[]>;
   /** Herramienta de traspaso preferida; si no, la que tenga `pausesBotMinutes`. */
   toolName?: string;
+  /**
+   * ¿El equipo ya atiende este chat? Si sí, el aviso sale igual pero el bot no
+   * se pausa: un traspaso tardío no debe volver a pausar 4 h un chat que una
+   * persona ya está atendiendo. Si no se pasa, se pausa como siempre.
+   */
+  teamIsPresent?: () => Promise<boolean>;
 }
 
 export interface HandoffResult {
   /** Alguien del equipo quedó avisado (herramienta del backend o contacto de escalamiento). */
   notified: boolean;
   alreadyHandedOff: boolean;
+  /** El equipo ya atendía el chat: se avisó pero no se pausó el bot. */
+  deferredToHuman?: boolean;
   /** Texto fijo para la clienta: promete una persona solo si el aviso se verificó. */
   text: string;
 }
@@ -95,6 +103,21 @@ export class HandoffService {
       if (tool) notified = await this.viaBackend(request, tool);
       if (!notified) notified = await this.viaContacts(request);
 
+      const teamPresent =
+        notified && request.teamIsPresent
+          ? await request.teamIsPresent().catch(() => false)
+          : false;
+      if (teamPresent) {
+        this.logger.warn(
+          `Traspaso avisado (${request.reason}) en ${request.conversationId}, pero el equipo ya atiende el chat: no se pausa el bot.`,
+        );
+        return {
+          notified: true,
+          alreadyHandedOff: false,
+          deferredToHuman: true,
+          text: await text(true),
+        };
+      }
       if (notified) {
         await this.conversationService.pauseBot(
           request.conversationId,
