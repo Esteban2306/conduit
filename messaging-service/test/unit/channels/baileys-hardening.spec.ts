@@ -248,7 +248,7 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
         reportDisconnect: limiter.reportDisconnect,
       } as never,
       { markChatActive: jest.fn() } as never,
-      { consume: jest.fn() } as never,
+      { consume: jest.fn(), wasSentByBot: jest.fn() } as never,
       { recordInbound: jest.fn(), findAddressByLid: jest.fn() } as never,
       { find: jest.fn() } as never,
       alerts as never,

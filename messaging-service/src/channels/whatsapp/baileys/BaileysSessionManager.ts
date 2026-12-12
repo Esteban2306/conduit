@@ -1,3 +1,4 @@
+import { ackMeansOwner } from 'src/shared/whatsapp/owner-signal';
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { sleep } from 'src/shared/utils/sleep';
 import { maskPhone } from 'src/shared/security/mask-phone';
@@ -435,12 +436,21 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       for (const update of updates) {
         if (update.key.fromMe && update.update.status === DELIVERY_ACK_STATUS) {
           const jid = update.key.remoteJidAlt ?? update.key.remoteJid;
-          const justReconnected =
-            state.lastReconnectAt && Date.now() - state.lastReconnectAt < 10000;
-          if (jid && !justReconnected)
+          const justReconnected = Boolean(
+            state.lastReconnectAt && Date.now() - state.lastReconnectAt < 10000,
+          );
+          const signal = ackMeansOwner(
+            { messageId: update.key.id, fromMe: true },
+            (id) => this.botSentRegistry.wasSentByBot(id),
+            justReconnected,
+          );
+          if (signal === 'own-bot') {
+            this.logger.debug('bot_event=own_ack_ignored source=delivery_ack');
+          } else if (signal === 'owner' && jid) {
             this.receiptTracker.markChatActive(
               this.chatKeyFor(connectionId, jid),
             );
+          }
         }
       }
     });
@@ -475,8 +485,11 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
             if (message.key.fromMe) {
               const messageId = message.key.id;
+              // `consume` cubre el eco inmediato; `wasSentByBot` el que llega tarde
+              // (reconexión, modo offline) cuando el TTL corto ya venció.
               const isSelfOriginated = messageId
-                ? this.botSentRegistry.consume(messageId)
+                ? this.botSentRegistry.consume(messageId) ||
+                  this.botSentRegistry.wasSentByBot(messageId)
                 : false;
 
               if (!isSelfOriginated && state.botConfigId) {
@@ -560,6 +573,12 @@ export class BaileysSessionManager implements OnApplicationShutdown {
             : update.receipt.readTimestamp.toNumber();
         if (Date.now() - readTimestamp * 1000 > this.RECEIPT_MAX_AGE_MS)
           continue;
+
+        // Que la clienta lea un mensaje del bot no es presencia de la dueña.
+        if (update.key.id && this.botSentRegistry.wasSentByBot(update.key.id)) {
+          this.logger.debug('bot_event=own_ack_ignored source=read_receipt');
+          continue;
+        }
 
         const jid = update.key.remoteJidAlt ?? update.key.remoteJid;
         if (jid)

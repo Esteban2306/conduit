@@ -790,7 +790,11 @@ function world(
     },
     receiptTracker: tracker,
     botRouter: router,
-    botSentRegistry: { consume: () => false, register: jest.fn() },
+    botSentRegistry: {
+      consume: () => false,
+      wasSentByBot: (id: string) => botSentIds.has(id),
+      register: jest.fn(),
+    },
     contacts: {
       recordInbound: later(() => undefined),
       findAddressByLid: later(() => null),
@@ -858,6 +862,18 @@ function world(
       ],
     });
     return id;
+  };
+  const botSentIds = new Set<string>();
+  /** Ack de entrega de un mensaje que envió el propio bot (no es la dueña). */
+  const botAck = (phone: string) => {
+    const id = `BOT${++seq}`;
+    botSentIds.add(id);
+    ev.emit('messages.update', [
+      {
+        key: { remoteJid: `${phone}@s.whatsapp.net`, fromMe: true, id },
+        update: { status: 3 },
+      },
+    ]);
   };
   const ownerReads = (phone: string) =>
     ev.emit('messages.update', [
@@ -1015,6 +1031,7 @@ function world(
     inbound,
     inboundImage,
     ownerReads,
+    botAck,
     ownerWrites,
     ownerSendsPhoto,
     clientTyping,
@@ -1060,6 +1077,17 @@ describe('Aislamiento de chats (etapa 1)', () => {
 
     expect(w.aiCalls).toEqual(['hola\nquiero una cita']);
     expect(w.sends.filter((s) => s.to === A)).toHaveLength(1);
+  });
+
+  it('el ack de un envío del propio bot no cuenta como dueña activa: la clienta se atiende a tiempo', async () => {
+    const w = world();
+    w.botAck(A);
+    w.inbound(A, 'mensaje de A');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
   });
 
   it('el spa activo en A (evento de Baileys) frena solo a A; B no se ve afectado y A se atiende después', async () => {
