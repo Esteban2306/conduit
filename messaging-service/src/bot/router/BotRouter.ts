@@ -1,3 +1,8 @@
+import {
+  classifyHumanMessage,
+  HumanMessageClassification,
+} from 'src/shared/whatsapp/human-message';
+import { botEvent } from './bot-event';
 import { maskPhone } from 'src/shared/security/mask-phone';
 import {
   Inject,
@@ -599,14 +604,78 @@ export class BotRouter {
     return saved.created ? phoneNumber : null;
   }
 
+  /**
+   * El equipo atiende el chat pero no dejó texto (sticker, ubicación, video…).
+   * No se guarda un mensaje saliente: eso daría por respondida a la clienta y
+   * su pregunta no se contestaría nunca. Se registra la actividad (la pausa de
+   * atención del bot corre desde ahí) y se reagenda lo pendiente para cuando
+   * termine; si el equipo sigue, `passGates` vuelve a diferirlo.
+   */
+  private async registerTeamActivity(
+    sessionKey: string,
+    phoneNumber: string,
+    connectionId: string,
+    botConfigId: string,
+    tenantId: string,
+    contentType: string,
+  ): Promise<void> {
+    const botConfig = await this.botConfigService.getConfigForRouting(
+      botConfigId,
+      tenantId,
+    );
+    if (!botConfig) return;
+    const conversation = await this.conversationService.findActiveByPhone(
+      botConfig.id,
+      phoneNumber,
+    );
+    if (!conversation) return;
+
+    await this.conversationService.recordTeamActivity(
+      conversation.id,
+      new Date(),
+    );
+    await this.processor.discardOutdatedReplies(conversation.id, phoneNumber);
+    this.replyMetrics.increment('humanNonTextTakeover');
+    botEvent(this.logger, 'human_nontext_takeover', {
+      conv: conversation.id,
+      chat: phoneNumber,
+      type: contentType,
+    });
+    this.scheduleRetry(
+      {
+        tenantId,
+        sessionKey,
+        phoneNumber,
+        botConfig,
+        connectionId,
+        conversationId: conversation.id,
+      },
+      Math.max(
+        (botConfig.humanTakeoverMinutes ?? 10) * 60_000,
+        OWNER_ACTIVE_DISCARD_MS,
+      ) + 1000,
+    );
+  }
+
   async registerHumanMessage(
     message: WAMessage,
     botConfigId: string,
     connectionId: string,
     tenantId: string,
+    classification: HumanMessageClassification = classifyHumanMessage(message),
   ): Promise<void> {
     const jid = message.key.remoteJidAlt ?? message.key.remoteJid;
     if (!jid || isIgnorableJid(jid)) return;
+
+    // Reacciones, borrados, ediciones y votos no son «el equipo atiende»: no
+    // deben cancelar el turno de la clienta (antes lo borraban).
+    if (classification.kind === 'none') {
+      this.replyMetrics.increment('humanSignalIgnored');
+      this.logger.debug(
+        `Señal del equipo sin efecto (${classification.contentType}) en ${maskChat(conversationAddress(jid))}`,
+      );
+      return;
+    }
 
     const sessionKey = chatKey(connectionId, jid);
     this.debouncer.cancel(sessionKey);
@@ -616,7 +685,19 @@ export class BotRouter {
     const phoneNumber = conversationAddress(jid);
     const extracted = extractContent(message);
     const text = extracted.text ?? (extracted.hasImage ? '[imagen]' : null);
-    if (!text) return;
+    if (!text) {
+      if (classification.kind === 'activity') {
+        await this.registerTeamActivity(
+          sessionKey,
+          phoneNumber,
+          connectionId,
+          botConfigId,
+          tenantId,
+          classification.contentType,
+        );
+      }
+      return;
+    }
 
     const botConfig = await this.botConfigService.getConfigForRouting(
       botConfigId,
@@ -631,6 +712,9 @@ export class BotRouter {
     );
 
     if (!conversation) return;
+
+    // Lo que el bot tenía listo y sin enviar ya no corresponde: el equipo habló.
+    await this.processor.discardOutdatedReplies(conversation.id, phoneNumber);
 
     const saved = await this.conversationService.saveHumanOutbound(
       conversation.id,

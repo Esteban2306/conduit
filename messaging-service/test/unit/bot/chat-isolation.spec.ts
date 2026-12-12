@@ -90,6 +90,13 @@ class Store {
     );
   }
 
+  humanTexts(phone: string): string[] {
+    const conv = this.conversationOf(phone);
+    return this.messages
+      .filter((m) => m.conversationId === conv?.id && m.processedBy === 'human')
+      .map((m) => m.content);
+  }
+
   inboundTexts(phone: string, bot?: string): string[] {
     const conv = this.conversationOf(phone, bot);
     return this.messages
@@ -329,10 +336,24 @@ class Store {
               m.createdAt >= since.getTime(),
           )
           .sort((a, b) => b.createdAt - a.createdAt)[0];
-        return {
-          lastHumanAt: latest ? new Date(latest.createdAt) : null,
-          pausedUntil: null,
-        };
+        const activity =
+          this.conversations.get(conversationId)?.context?.actividadEquipoEn;
+        const activityAt =
+          typeof activity === 'string' ? new Date(activity) : null;
+        let lastHumanAt = latest ? new Date(latest.createdAt) : null;
+        if (activityAt && activityAt.getTime() >= since.getTime()) {
+          if (!lastHumanAt || activityAt > lastHumanAt)
+            lastHumanAt = activityAt;
+        }
+        return { lastHumanAt, pausedUntil: null };
+      }),
+      recordTeamActivity: later((conversationId: string, at: Date) => {
+        const conv = this.conversations.get(conversationId);
+        if (conv)
+          conv.context = {
+            ...conv.context,
+            actividadEquipoEn: at.toISOString(),
+          };
       }),
       updateContext: later(
         (
@@ -901,6 +922,21 @@ function world(
         },
       ],
     });
+  const ownerSends = (phone: string, content: Record<string, unknown>) =>
+    ev.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: {
+            remoteJid: `${phone}@s.whatsapp.net`,
+            fromMe: true,
+            id: `OWN${++seq}`,
+          },
+          messageTimestamp: Math.floor(Date.now() / 1000),
+          message: content,
+        },
+      ],
+    });
   const ownerSendsPhoto = (phone: string) =>
     ev.emit('messages.upsert', {
       type: 'notify',
@@ -1031,6 +1067,7 @@ function world(
     inbound,
     inboundImage,
     ownerReads,
+    ownerSends,
     botAck,
     ownerWrites,
     ownerSendsPhoto,
@@ -1077,6 +1114,43 @@ describe('Aislamiento de chats (etapa 1)', () => {
 
     expect(w.aiCalls).toEqual(['hola\nquiero una cita']);
     expect(w.sends.filter((s) => s.to === A)).toHaveLength(1);
+  });
+
+  it('una reacción del equipo no cancela ni pierde el turno de la clienta', async () => {
+    const w = world();
+    w.inbound(A, 'mensaje de A');
+    await settle(2_000);
+    w.ownerSends(A, { reactionMessage: { text: '👍' } });
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
+  });
+
+  it('un sticker del equipo frena al bot sin guardar un mensaje: lo pendiente se responde al terminar la atención', async () => {
+    const w = world();
+    w.inbound(A, 'mensaje de A');
+    await settle(2_000);
+    w.ownerSends(A, { stickerMessage: {} });
+    await settle(DELAY_MS + 2_000);
+    // El equipo atiende: el bot calla y no se inventa un mensaje humano.
+    expect(w.sends.filter((s) => s.to === A)).toHaveLength(0);
+    expect(w.store.humanTexts(A)).toEqual([]);
+
+    await settle(12 * 60_000);
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
+  });
+
+  it('un sticker dentro de un mensaje efímero también cuenta como atención', async () => {
+    const w = world();
+    w.inbound(A, 'mensaje de A');
+    await settle(2_000);
+    w.ownerSends(A, { ephemeralMessage: { message: { stickerMessage: {} } } });
+    await settle(DELAY_MS + 2_000);
+    expect(w.sends.filter((s) => s.to === A)).toHaveLength(0);
   });
 
   it('el ack de un envío del propio bot no cuenta como dueña activa: la clienta se atiende a tiempo', async () => {

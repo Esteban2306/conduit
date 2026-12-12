@@ -1,4 +1,5 @@
 import { ackMeansOwner } from 'src/shared/whatsapp/owner-signal';
+import { classifyHumanMessage } from 'src/shared/whatsapp/human-message';
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { sleep } from 'src/shared/utils/sleep';
 import { maskPhone } from 'src/shared/security/mask-phone';
@@ -494,7 +495,9 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
               if (!isSelfOriginated && state.botConfigId) {
                 const jid = message.key.remoteJidAlt ?? message.key.remoteJid;
-                if (jid)
+                const classification = classifyHumanMessage(message);
+                // Una reacción o un borrado no significa que la dueña atienda.
+                if (jid && classification.marksActive)
                   this.receiptTracker.markChatActive(
                     this.chatKeyFor(connectionId, jid),
                   );
@@ -504,6 +507,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
                     state.botConfigId,
                     connectionId,
                     state.tenantId,
+                    classification,
                   )
                   .catch(() => {});
               }
