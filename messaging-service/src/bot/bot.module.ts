@@ -42,6 +42,7 @@ import { BotTurnWorker } from './router/BotTurnWorker';
 import { ConfigService } from '@nestjs/config';
 import { RedisService } from 'src/shared/redis';
 import { ReplyMetricsService } from './router/reply-metrics.service';
+import { BotMetricsController } from './router/BotMetrics.controller';
 import { HumanPresenceService } from './presence/HumanPresence.service';
 import { ImagePrefetchService } from './router/ImagePrefetch.service';
 import { OpenRouterProvider } from './ai/providers/OpenRouterProvider';
@@ -83,6 +84,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
     WebhookModule,
   ],
   controllers: [
+    BotMetricsController,
     AiModelController,
     ToolDefinitionController,
     ConversationAdminController,
