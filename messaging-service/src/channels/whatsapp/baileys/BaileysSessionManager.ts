@@ -145,6 +145,38 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       void this.renewLeases();
     }, this.LEASE_RENEW_MS);
     this.leaseTimer.unref();
+
+    // Red de seguridad: reagenda lo que quedó sin responder aunque se haya
+    // perdido su puntero. Apagado por defecto (PENDING_SWEEPER_ENABLED).
+    if (process.env.PENDING_SWEEPER_ENABLED?.toLowerCase() === 'true') {
+      this.sweepTimer = setInterval(() => {
+        void this.sweepPending();
+      }, this.SWEEP_INTERVAL_MS);
+      this.sweepTimer.unref();
+    }
+  }
+
+  private sweepTimer?: NodeJS.Timeout;
+  private readonly SWEEP_INTERVAL_MS = 60_000;
+  private sweeping = false;
+
+  private async sweepPending(): Promise<void> {
+    if (this.sweeping || !this.botRouter) return;
+    this.sweeping = true;
+    try {
+      for (const [connectionId, state] of this.states) {
+        if (!state.connected || state.stopped || !state.botConfigId) continue;
+        await this.botRouter
+          .sweepPending(connectionId, state.botConfigId, state.tenantId)
+          .catch((error: unknown) => {
+            this.logger.warn(
+              `Barrido de pendientes falló en ${connectionId}: ${this.errorMessage(error)}`,
+            );
+          });
+      }
+    } finally {
+      this.sweeping = false;
+    }
   }
 
   /**
@@ -153,6 +185,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
    */
   async onApplicationShutdown(): Promise<void> {
     clearInterval(this.leaseTimer);
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
     for (const timer of this.leaseRetryTimers.values()) clearTimeout(timer);
     this.leaseRetryTimers.clear();
 

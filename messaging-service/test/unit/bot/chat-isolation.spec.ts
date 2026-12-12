@@ -1698,6 +1698,43 @@ describe('Aislamiento de chats (etapa 1)', () => {
     );
   });
 
+  it('el barrido rescata un turno cuyo puntero se perdió, y limita a 3 reagendados por hora por conversación', async () => {
+    const store = new Store();
+    const before = world(store);
+    before.inbound(A, 'se me perdió el puntero');
+    await settle(10);
+    jest.clearAllTimers(); // el turno agendado desaparece (Redis/reinicio)
+
+    const after = world(store);
+    const sweep = () =>
+      (
+        after.router as unknown as {
+          sweepPending: (c: string, b: string, t: string) => Promise<number>;
+        }
+      ).sweepPending(CONN, BOT, TENANT);
+    expect(await sweep()).toBe(1);
+    await settle(DELAY_MS + 2_000);
+    expect(after.sends.filter((x) => x.to === A)).toHaveLength(1);
+
+    // Respondida: el barrido ya no encuentra nada.
+    expect(await sweep()).toBe(0);
+
+    // Un chat que el bot decide no contestar (silenciada) no se insiste.
+    const quiet = world(new Store());
+    quiet.inbound(B, 'hola');
+    await settle(10);
+    jest.clearAllTimers();
+    const quietSweep = () =>
+      (
+        quiet.router as unknown as {
+          sweepPending: (c: string, b: string, t: string) => Promise<number>;
+        }
+      ).sweepPending(CONN, BOT, TENANT);
+    const results: number[] = [];
+    for (let i = 0; i < 5; i++) results.push(await quietSweep());
+    expect(results).toEqual([1, 1, 1, 0, 0]);
+  });
+
   it('tras un reinicio con la respuesta del equipo pendiente, el bot retoma sin que la clienta escriba y una sola vez', async () => {
     const store = new Store();
     const before = world(store, (m) =>

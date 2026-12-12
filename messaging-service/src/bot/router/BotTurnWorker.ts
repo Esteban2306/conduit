@@ -110,7 +110,7 @@ export class BotTurnWorker implements OnModuleInit, OnModuleDestroy {
 
     // Un turno que lleva horas re-difiriéndose (la conexión no vuelve) no
     // debe vivir para siempre ni mantener el puntero: lo recupera
-    // `recoverPending` cuando la conexión se restablezca.
+    // el barrido (`sweepPending`) o `recoverPending` al reconectar.
     if (Date.now() - job.timestamp > MAX_JOB_AGE_MS) {
       this.logger.warn(`Turno ${jobId} demasiado antiguo: se descarta.`);
       await this.scheduler.consume(data.ptr, jobId).catch(() => undefined);

@@ -18,6 +18,7 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 - Bot (mensajes del equipo): reacciones, borrados, ediciones y votos ya no cancelan el turno de la clienta; stickers, videos, ubicaciones, contactos y encuestas del equipo cuentan como atención (se registra `actividadEquipoEn` sin crear un mensaje saliente, para no dar por respondida a la clienta) y reagendan lo pendiente. Efecto visible: la ventana mínima de espera por actividad del equipo pasa de ~20 a 30 s.
 - Bot (traspaso): si el equipo ya atiende el chat, un traspaso tardío avisa igual (la notificación al equipo nunca se bloquea) pero no vuelve a pausar el bot. `notifyTeam` (alerta de foto) sigue sin pausar.
 - Bot (reserva del turno): si se pierde el lock de la conversación (otra instancia, o la base sin renovar en 120 s) no se ejecutan herramientas con efectos ni se envían respuestas nuevas; solo sale la confirmación de lo ya hecho. Contadores `leaseLost` / `leaseLostWithEffects`.
+- Bot (barrido de pendientes): cada 60 s, si `PENDING_SWEEPER_ENABLED=true` (apagado por defecto), se reagendan (`ifIdle`) las conversaciones conectadas con mensajes sin responder derivados de la base, aunque se haya perdido el puntero de Redis. Máximo 3 reagendados por hora por conversación y se salta la que ya se está procesando.
 - Sin migraciones.
 
 ## 0.1.2

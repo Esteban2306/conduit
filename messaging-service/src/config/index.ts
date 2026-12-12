@@ -22,6 +22,7 @@ export const configValidationSchema = Joi.object({
   LINE_AUTO_ADOPT: Joi.boolean().default(false),
   SPECIALISTS_ENABLED: Joi.boolean().default(false),
   BOT_TURNS_QUEUE_ENABLED: Joi.boolean().default(false),
+  PENDING_SWEEPER_ENABLED: Joi.boolean().default(false),
   BOT_TURNS_CONCURRENCY: Joi.number().integer().min(1).max(200).default(20),
   SPECIALISTS_PASSPORT_TTL_MINUTES: Joi.number()
     .integer()

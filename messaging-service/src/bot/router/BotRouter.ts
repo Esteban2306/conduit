@@ -72,6 +72,8 @@ export interface IncomingMessageDto {
 
 /** Cada cuánto se renueva el lock del turno (el plazo es de 120 s). */
 const LOCK_RENEW_MS = 30_000;
+const SWEEP_WINDOW_MS = 60 * 60_000;
+const SWEEP_MAX_PER_WINDOW = 3;
 /** Espera antes de reintentar cuando el turno vence con la conversación ocupada. */
 const BUSY_RETRY_MS = 2_000;
 /** Espera breve antes de responder tras reanudar el bot desde el panel. */
@@ -388,10 +390,41 @@ export class BotRouter {
     };
   }
 
+  /**
+   * Barrido periódico: reagenda (ifIdle) las conversaciones con mensajes sin
+   * responder que ningún puntero ni turno en curso cubre. Deriva todo de la
+   * base, así que un puntero perdido (Redis, reinicio) no deja a nadie sin
+   * respuesta. Tope por conversación para no insistir en chats que el bot
+   * decide no contestar (pausa, equipo presente, silenciada).
+   */
+  sweepPending(
+    connectionId: string,
+    botConfigId: string,
+    tenantId: string,
+  ): Promise<number> {
+    const now = Date.now();
+    for (const [id, entry] of this.sweepCounts) {
+      if (now - entry.since > SWEEP_WINDOW_MS) this.sweepCounts.delete(id);
+    }
+    return this.recoverPending(connectionId, botConfigId, tenantId, (c) => {
+      if (this.processingConversations.has(c.id)) return false;
+      const entry = this.sweepCounts.get(c.id) ?? { n: 0, since: now };
+      if (entry.n >= SWEEP_MAX_PER_WINDOW) return false;
+      this.sweepCounts.set(c.id, { n: entry.n + 1, since: entry.since });
+      return true;
+    });
+  }
+
+  private readonly sweepCounts = new Map<
+    string,
+    { n: number; since: number }
+  >();
+
   async recoverPending(
     connectionId: string,
     botConfigId: string,
     tenantId: string,
+    accept: (conversation: { id: string }) => boolean = () => true,
   ): Promise<number> {
     const botConfig = await this.botConfigService.getConfigForRouting(
       botConfigId,
@@ -427,7 +460,7 @@ export class BotRouter {
       ...new Map(
         [...withPending, ...withTeamResume].map((c) => [c.id, c]),
       ).values(),
-    ];
+    ].filter(accept);
     const baseDelay = (botConfig.botResponseDelaySeconds ?? 15) * 1000;
 
     conversations.forEach((conversation, index) => {
