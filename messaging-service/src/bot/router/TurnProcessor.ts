@@ -1847,6 +1847,15 @@ export class TurnProcessor {
 
   /** Para las herramientas con efectos: ¿se puede ejecutar o el equipo ya atiende? */
   private async guardEffect(r: TurnRun): Promise<'ok' | 'human' | 'unknown'> {
+    // Sin reserva otra instancia puede estar contestando: nada de efectos nuevos.
+    if (r.turn.lease?.isLost()) {
+      this.replyMetrics.increment('leaseLost');
+      botEvent(this.logger, 'lease_lost_tool_blocked', {
+        conv: r.turn.conversationId,
+        chat: r.turn.phoneNumber,
+      });
+      return 'unknown';
+    }
     try {
       const presence = await this.presence.check({
         conversationId: r.turn.conversationId,
@@ -1877,6 +1886,19 @@ export class TurnProcessor {
     imageVerified?: boolean,
     options: ReplyOptions = {},
   ): Promise<boolean> {
+    // Con la reserva perdida solo sale lo ya comprometido (confirmación de algo
+    // hecho); lo demás lo contestará quien tenga ahora la conversación.
+    if (turn.lease?.isLost()) {
+      this.replyMetrics.increment(
+        options.mustDeliver ? 'leaseLostWithEffects' : 'leaseLost',
+      );
+      botEvent(this.logger, 'lease_lost_send', {
+        conv: turn.conversationId,
+        chat: turn.phoneNumber,
+        mustDeliver: options.mustDeliver === true,
+      });
+      if (!options.mustDeliver) return false;
+    }
     if (isBlank(content)) {
       this.replyMetrics.increment('blockedEmpty');
       this.logger.error(

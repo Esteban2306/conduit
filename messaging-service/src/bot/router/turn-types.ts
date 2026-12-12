@@ -1,3 +1,4 @@
+import type { LeaseState } from 'src/bot/conversation/lease-heartbeat';
 import type { RoutingBotConfig } from 'src/bot/config/BotConfigService';
 
 /** Tipos compartidos entre BotRouter (entrada del turno) y TurnProcessor (respuesta). */
@@ -15,6 +16,8 @@ export interface TurnContext {
    * escribió algo más y la respuesta quedó desactualizada.
    */
   answeredUntil?: Date | null;
+  /** Reserva del turno: si se perdió, otra instancia puede estar contestando. */
+  lease?: LeaseState;
 }
 
 /**

@@ -17,7 +17,10 @@ import { WAMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { randomUUID } from 'node:crypto';
-import { startLeaseHeartbeat } from 'src/bot/conversation/lease-heartbeat';
+import {
+  LeaseState,
+  startLeaseHeartbeat,
+} from 'src/bot/conversation/lease-heartbeat';
 import { ChannelBridge } from './channel-bridge';
 import { TurnProcessor } from './TurnProcessor';
 import { TurnContext, TurnRef } from './turn-types';
@@ -529,6 +532,8 @@ export class BotRouter {
 
       // El turno puede durar más que el plazo del lock (varias pasadas, esperas
       // de escritura): se renueva mientras trabajamos.
+      const lease = new LeaseState();
+      turn.lease = lease;
       const stopHeartbeat = startLeaseHeartbeat(
         () => this.conversationService.renewLock(id, owner),
         LOCK_RENEW_MS,
@@ -536,6 +541,7 @@ export class BotRouter {
           this.logger.error(
             `Se perdió el lock de la conversación ${id}: otra instancia la está procesando.`,
           ),
+        lease,
       );
       try {
         await this.answerPending(turn);

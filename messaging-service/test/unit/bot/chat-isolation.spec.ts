@@ -1,3 +1,4 @@
+import { LeaseState } from 'src/bot/conversation/lease-heartbeat';
 import {
   DEFAULT_AI_UNAVAILABLE_AGAIN_TEXT,
   DEFAULT_AI_UNAVAILABLE_TEXT,
@@ -6287,6 +6288,38 @@ describe('Confirmación de efectos redactada por el servidor', () => {
     expect(w.toolExecutions()).toBe(1);
     expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
     expect(w.handoffNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it('con la reserva perdida no se ejecutan herramientas con efectos ni se responde', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    const lost = jest
+      .spyOn(LeaseState.prototype, 'isLost')
+      .mockReturnValue(true);
+    try {
+      w.inbound(A, 'sí, agéndala');
+      await settle(DELAY_MS + 2_000);
+      expect(w.toolExecutions()).toBe(0);
+      expect(w.sends).toHaveLength(0);
+    } finally {
+      lost.mockRestore();
+    }
+  });
+
+  it('con la reserva perdida después de un efecto, la confirmación ya comprometida sí sale', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    const lost = jest
+      .spyOn(LeaseState.prototype, 'isLost')
+      .mockReturnValueOnce(false) // antes de la herramienta
+      .mockReturnValue(true); // se pierde mientras termina
+    try {
+      w.inbound(A, 'sí, agéndala');
+      await settle(DELAY_MS + 2_000);
+      expect(w.toolExecutions()).toBe(1);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toContain(CONFIRMATION);
+    } finally {
+      lost.mockRestore();
+    }
   });
 
   it('si no se puede comprobar la presencia (base de datos caída) el bot falla cerrado: no ejecuta ni responde', async () => {
