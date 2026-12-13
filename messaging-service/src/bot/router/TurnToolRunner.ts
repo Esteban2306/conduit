@@ -63,6 +63,12 @@ export interface TurnToolRunnerInput {
   tenantId: string;
   botConfig: { id: string };
   connectionId: string;
+  /**
+   * Se consulta antes de cada herramienta con efectos. Si no devuelve 'ok' la
+   * herramienta no se ejecuta: el equipo atiende el chat ('human') o no se pudo
+   * comprobar ('unknown', se falla cerrado).
+   */
+  guardEffect?: () => Promise<'ok' | 'human' | 'unknown'>;
 }
 
 /**
@@ -78,6 +84,8 @@ export class TurnToolRunner {
   readonly recorded: RecordedOutcome[] = [];
   readonly toolTraces: ToolTrace[] = [];
   modelHandoff = false;
+  /** Por qué se cortaron las herramientas con efectos de este turno, si se cortaron. */
+  halted: 'human' | 'unknown' | null = null;
   imageConsumed = false;
   firstContactNotice: string | null = null;
   /** Confirmaciones de efectos exitosos de este turno, sin duplicados, en orden de ejecución. */
@@ -160,6 +168,30 @@ export class TurnToolRunner {
           message: blocked,
         },
       };
+    }
+
+    if (this.input.guardEffect && !this.input.readOnlyTools.has(req.name)) {
+      // Ya se cortó este turno: sin otra consulta, las demás escrituras también.
+      const verdict = this.halted ?? (await this.input.guardEffect());
+      if (verdict !== 'ok') {
+        this.halted = verdict;
+        // Se registra como esperado y sin tocar las rachas de fallo: una racha
+        // acabaría en un traspaso y el bot se pausaría a sí mismo.
+        this.record(req.name, {
+          kind: 'EXPECTED',
+          httpStatus: null,
+          code: 'HUMAN_ACTIVE',
+        });
+        return {
+          ok: false,
+          content: {
+            error: true,
+            status: 'HUMAN_ACTIVE',
+            message:
+              'Una persona del equipo está atendiendo este chat: la acción no se ejecutó. No afirmes que se hizo.',
+          },
+        };
+      }
     }
 
     let attachedImage: AttachedImage | undefined;

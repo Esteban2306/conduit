@@ -11,5 +11,7 @@ export interface ConversationContext {
   lastIntent?: string;
   retryCount?: number;
   facts?: unknown;
+  /** Última actividad del equipo en el chat sin mensaje (sticker, ubicación…), ISO. */
+  actividadEquipoEn?: string;
   [key: string]: unknown;
 }

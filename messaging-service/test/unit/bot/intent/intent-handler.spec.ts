@@ -570,6 +570,26 @@ describe('IntentHandler · saludo y cortesía', () => {
     expect(w.sent).toHaveLength(1);
   });
 
+  it('si el equipo atiende y la plantilla no sale, no cuenta como entregada: se envía cuando se pueda', async () => {
+    const w = build({ mode: { courtesy: 'ACTIVE' } });
+    const attempts: string[] = [];
+    const discarded = w.turn('gracias', {
+      send: (text) => {
+        attempts.push(text);
+        return Promise.resolve(false);
+      },
+    });
+    // El turno termina como atendido, pero nada se marca ni se enfría.
+    expect(await w.handler.handle(discarded)).toEqual({ handled: true });
+    expect(attempts).toHaveLength(1);
+
+    // Al reintentar (ya sin el equipo) la plantilla sale: el enfriamiento no se gastó.
+    expect(await w.handler.handle(w.turn('gracias'))).toEqual({
+      handled: true,
+    });
+    expect(w.sent).toHaveLength(1);
+  });
+
   it('con una pregunta abierta del bot, "gracias" va a la IA', async () => {
     const w = build({});
     expect(

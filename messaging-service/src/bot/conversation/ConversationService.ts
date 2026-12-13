@@ -21,6 +21,7 @@ import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { PINNED_MEMORY_KEY, pinEntry } from './pinned-memory';
 import {
+  SILENT_RESUME_KEY,
   TEAM_ANSWER_KEY,
   TEAM_ANSWER_RESUME_MS,
 } from 'src/bot/router/team-reply';
@@ -42,6 +43,15 @@ export function currentSummary(conversation: {
       ? new Date(context.resumenHasta)
       : null;
   return upTo && upTo > closedAt ? conversation.summary : null;
+}
+
+/** Última actividad del equipo en el chat que no dejó mensaje (sticker, ubicación…). */
+export const TEAM_ACTIVITY_KEY = 'actividadEquipoEn';
+
+function parseIso(value: unknown): Date | null {
+  if (typeof value !== 'string') return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function closedAtOf(context: ConversationContext | null): Date | null {
@@ -184,33 +194,66 @@ export class ConversationService {
     return conversation;
   }
 
-  async findLastHumanMessage(
-    botConfigId: string,
-    phoneNumber: string,
+  /**
+   * Estado durable de presencia del equipo en una conversación: cuándo fue lo
+   * último que hizo una persona (mensaje humano o actividad sin texto) y hasta
+   * cuándo está pausado el bot. Respeta el reinicio de la conversación
+   * (`closedAt`): lo anterior ya no cuenta.
+   */
+  async humanPresenceState(
+    conversationId: string,
     since: Date,
-  ): Promise<{ id: string; createdAt: Date } | null> {
-    const conversation = await this.prisma.conversation.findFirst({
-      where: { botConfigId, phoneNumber },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, context: true },
+    now = Date.now(),
+  ): Promise<{
+    lastHumanAt: Date | null;
+    pausedUntil: Date | null;
+    /** La pausa no es un traspaso del bot: la puso una persona (panel). */
+    pausedByTeam: boolean;
+  }> {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { context: true },
     });
-
-    if (!conversation) return null;
+    if (!conversation)
+      return { lastHumanAt: null, pausedUntil: null, pausedByTeam: false };
 
     const context = (conversation.context ?? {}) as ConversationContext;
     const closedAt = closedAtOf(context);
+    const floor = closedAt && closedAt > since ? closedAt : since;
 
     const message = await this.prisma.botMessage.findFirst({
       where: {
-        conversationId: conversation.id,
+        conversationId,
         direction: 'OUTBOUND',
         processedBy: 'human',
-        createdAt: { gte: closedAt && closedAt > since ? closedAt : since },
+        createdAt: { gte: floor },
       },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, createdAt: true },
+      select: { createdAt: true },
     });
-    return message;
+    const activityAt = parseIso(context[TEAM_ACTIVITY_KEY]);
+
+    let lastHumanAt: Date | null = message?.createdAt ?? null;
+    if (activityAt && activityAt >= floor) {
+      if (!lastHumanAt || activityAt > lastHumanAt) lastHumanAt = activityAt;
+    }
+    const pausedUntil = parseIso(context.botPausedUntil);
+    const paused =
+      pausedUntil && pausedUntil.getTime() > now ? pausedUntil : null;
+    return {
+      lastHumanAt,
+      pausedUntil: paused,
+      // Mismo criterio que `applyPolicy`: con traspaso del bot activo el bot
+      // sigue atendiendo en modo callado; sin él, una pausa es del equipo.
+      pausedByTeam: paused !== null && typeof context.handoffAt !== 'string',
+    };
+  }
+
+  /** Actividad del equipo sin texto que guardar (sticker, ubicación…): solo la marca. */
+  async recordTeamActivity(conversationId: string, at: Date): Promise<void> {
+    await this.updateContext(conversationId, {
+      contextPatch: { [TEAM_ACTIVITY_KEY]: at.toISOString() },
+    });
   }
 
   async teamAnswerToResume(
@@ -458,7 +501,13 @@ export class ConversationService {
     botConfigId: string,
     connectionId: string,
     since: Date,
+    now = new Date(),
+    takeoverMinutes = 10,
   ): Promise<Array<{ id: string; phoneNumber: string }>> {
+    const nowIso = now.toISOString();
+    const teamSince = new Date(
+      now.getTime() - takeoverMinutes * 60_000,
+    ).toISOString();
     return this.prisma.$queryRaw<Array<{ id: string; phoneNumber: string }>>`
       SELECT c.id, c."phoneNumber"
       FROM "Conversation" c
@@ -474,11 +523,65 @@ export class ConversationService {
         AND c."lastConnectionId" = ${connectionId}
         AND last.direction = ${MessageDirection.INBOUND}
         AND last."createdAt" > ${since}
+        -- Pausa puesta por una persona (sin traspaso del bot): el bot no contesta.
+        AND NOT (
+          COALESCE(c.context->>'botPausedUntil', '') > ${nowIso}
+          AND c.context->>'handoffAt' IS NULL
+        )
+        -- Equipo atendiendo sin texto (sticker, ubicación…): ventana de atención.
+        AND COALESCE(c.context->>'actividadEquipoEn', '') <= ${teamSince}
         AND NOT EXISTS (
           SELECT 1 FROM "OutboundReply" o
           WHERE o."conversationId" = c.id AND o.status::text IN ('PENDING', 'SENDING')
         )
       ORDER BY last."createdAt" ASC
+    `;
+  }
+
+  /**
+   * Conversaciones donde el equipo respondió una consulta y el bot debe
+   * retomar la conversación. El último mensaje es del equipo, por eso
+   * `findConversationsWithPending` no las encuentra. Un reinicio las perdía.
+   * Es una lista de candidatas: `teamAnswerToResume` decide si el bot
+   * realmente continúa.
+   */
+  async findConversationsWithTeamResume(
+    botConfigId: string,
+    connectionId: string,
+    since: Date,
+    waitMinutes: number,
+    now = Date.now(),
+  ): Promise<Array<{ id: string; phoneNumber: string }>> {
+    // Misma ventana que `teamAnswerToResume`: una respuesta más vieja ya no se retoma.
+    const windowStart = new Date(
+      Math.max(
+        since.getTime(),
+        now - waitMinutes * 60_000 - TEAM_ANSWER_RESUME_MS,
+      ),
+    );
+    return this.prisma.$queryRaw<Array<{ id: string; phoneNumber: string }>>`
+      SELECT c.id, c."phoneNumber"
+      FROM "Conversation" c
+      JOIN "BotMessage" m ON m.id = c.context->>(${TEAM_ANSWER_KEY}::text)
+      WHERE c."botConfigId" = ${botConfigId}
+        AND c."lastConnectionId" = ${connectionId}
+        AND m."conversationId" = c.id
+        AND m.direction = ${MessageDirection.OUTBOUND}
+        AND m."processedBy" = 'human'
+        AND m."createdAt" > ${windowStart}
+        AND COALESCE(c.context->>(${SILENT_RESUME_KEY}::text), '') <> m.id
+        AND NOT EXISTS (
+          SELECT 1 FROM "BotMessage" b
+          WHERE b."conversationId" = c.id
+            AND b.direction = ${MessageDirection.OUTBOUND}
+            AND b."processedBy" <> 'human'
+            AND b."createdAt" > m."createdAt"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "OutboundReply" o
+          WHERE o."conversationId" = c.id AND o.status::text IN ('PENDING', 'SENDING')
+        )
+      ORDER BY m."createdAt" ASC
     `;
   }
 
@@ -1054,7 +1157,10 @@ export class ConversationService {
         status,
         summary: null,
         updatedAt: new Date(),
-        lockedUntil: null,
+        // El lock del turno no es asunto del cierre: poner `lockedUntil` en
+        // NULL sin tocar `processing` dejaba la conversación muda para siempre
+        // si el dueño del turno moría antes de soltarlo (NULL < NOW() no es
+        // verdadero, así que `acquireLock` nunca volvía a entrar).
       },
     });
 

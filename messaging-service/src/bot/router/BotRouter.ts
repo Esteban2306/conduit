@@ -1,19 +1,33 @@
+import {
+  classifyHumanMessage,
+  HumanMessageClassification,
+} from 'src/shared/whatsapp/human-message';
+import { botEvent } from './bot-event';
 import { maskPhone } from 'src/shared/security/mask-phone';
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { BotConfigService } from 'src/bot/config/BotConfigService';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 import { WAMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { randomUUID } from 'node:crypto';
-import { startLeaseHeartbeat } from 'src/bot/conversation/lease-heartbeat';
+import {
+  LeaseState,
+  startLeaseHeartbeat,
+} from 'src/bot/conversation/lease-heartbeat';
 import { ChannelBridge } from './channel-bridge';
 import { TurnProcessor } from './TurnProcessor';
-import { TurnContext } from './turn-types';
+import { TurnContext, TurnRef } from './turn-types';
 import { RETAINED_IMAGES } from './retained-images';
 import { extractContent, OWNER_ACTIVE_DISCARD_MS } from './turn-helpers';
 import { ImageBundle, ImageTurnService } from './ImageTurnService';
-import { MessageDebouncer } from './MessageDebouncer';
+import { TURN_SCHEDULER, type TurnScheduler } from './turn-scheduler';
 import {
   AudioTranscriptionService,
   transcribedContent,
@@ -37,10 +51,8 @@ import { isIgnorableAcknowledgement } from './acknowledgement';
 import {
   conversationAddress,
   isIgnorableJid,
-  isLidAddress,
-  phoneToJid,
 } from 'src/shared/whatsapp/jid.util';
-import { chatKey } from 'src/shared/whatsapp/chat-key';
+import { chatKey, sessionKeyFor } from 'src/shared/whatsapp/chat-key';
 import { MutedContactService } from 'src/bot/mute/MutedContact.service';
 import { maskError } from 'src/shared/security/mask-secrets';
 import {
@@ -60,21 +72,29 @@ export interface IncomingMessageDto {
 
 /** Cada cuánto se renueva el lock del turno (el plazo es de 120 s). */
 const LOCK_RENEW_MS = 30_000;
+const SWEEP_WINDOW_MS = 60 * 60_000;
+const SWEEP_MAX_PER_WINDOW = 3;
+/** Espera antes de reintentar cuando el turno vence con la conversación ocupada. */
+const BUSY_RETRY_MS = 2_000;
+/** Espera breve antes de responder tras reanudar el bot desde el panel. */
+const RESUME_DELAY_MS = 1_000;
 
 @Injectable()
 export class BotRouter {
   private readonly logger = new Logger(BotRouter.name);
 
+  /**
+   * Atajo local para no gastar una consulta cuando esta misma instancia ya
+   * está en el turno. La exclusión real es el lock en la base.
+   */
   private readonly processingConversations = new Set<string>();
-  /** Conversaciones que recibieron mensajes mientras se procesaban. */
-  private readonly rerunRequested = new Set<string>();
   private readonly RECOVERY_STAGGER_MS = 3000;
 
   constructor(
     private readonly channel: ChannelBridge,
     private readonly botConfigService: BotConfigService,
     private readonly conversationService: ConversationService,
-    private readonly debouncer: MessageDebouncer,
+    @Inject(TURN_SCHEDULER) private readonly debouncer: TurnScheduler,
     private readonly images: ImageTurnService,
     private readonly replyMetrics: ReplyMetricsService,
     private readonly systemPause: SystemPauseService,
@@ -85,7 +105,62 @@ export class BotRouter {
     @Optional()
     private readonly audioTranscription?: AudioTranscriptionService,
     @Optional() private readonly mutedContacts?: MutedContactService,
-  ) {}
+  ) {
+    this.debouncer.registerRunner((ref) => this.runTurn(ref));
+  }
+
+  /**
+   * Ejecuta un turno agendado: rehidrata la conversación y la configuración
+   * del bot desde la base (el agendado solo guarda ids). Si el bot se apagó o
+   * la conversación ya no existe mientras esperaba, el turno se descarta.
+   */
+  async runTurn(ref: TurnRef): Promise<void> {
+    let conversation: Awaited<ReturnType<ConversationService['findById']>>;
+    try {
+      conversation = await this.conversationService.findById(
+        ref.conversationId,
+      );
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        this.logger.warn(
+          `Turno descartado: la conversación ${ref.conversationId} ya no existe.`,
+        );
+        return;
+      }
+      throw error;
+    }
+    if (conversation.botConfigId !== ref.botConfigId) {
+      this.logger.warn(
+        `Turno descartado: la conversación ${ref.conversationId} no pertenece al bot ${ref.botConfigId}.`,
+      );
+      return;
+    }
+    const botConfig = await this.botConfigService.getConfigForRouting(
+      ref.botConfigId,
+      ref.tenantId,
+    );
+    if (!botConfig || botConfig.status !== BotStatus.ACTIVE) {
+      this.logger.debug(
+        `Turno descartado: el bot ${ref.botConfigId} no está activo.`,
+      );
+      return;
+    }
+    const sessionKey = sessionKeyFor(
+      ref.connectionId,
+      conversation.phoneNumber,
+    );
+    // Durante la rehidratación pudo llegar un mensaje nuevo: su lote ya tiene
+    // turno agendado y responder ahora contestaría a media frase.
+    if (await this.debouncer.hasPending(sessionKey)) return;
+    await this.respond({
+      tenantId: ref.tenantId,
+      sessionKey,
+      phoneNumber: conversation.phoneNumber,
+      botConfig,
+      connectionId: ref.connectionId,
+      conversationId: ref.conversationId,
+    });
+  }
 
   /** La respuesta de un turno vive en TurnProcessor; aquí solo se enlaza el reintento. */
   private answerPending(turn: TurnContext): Promise<void> {
@@ -222,7 +297,7 @@ export class BotRouter {
       ignorable = isIgnorableAcknowledgement(
         text,
         lastBotMessage,
-        this.debouncer.hasPending(sessionKey),
+        await this.debouncer.hasPending(sessionKey),
         isTaskDone(conversation.context as Record<string, unknown>),
       );
     }
@@ -274,7 +349,7 @@ export class BotRouter {
             !(await this.processor.teamIsAway(
               botConfig,
               sessionKey,
-              phoneNumber,
+              conversation.id,
             ))
           ) {
             return { kind: 'SKIPPED' };
@@ -300,15 +375,56 @@ export class BotRouter {
     };
     this.debouncer.schedule(
       sessionKey,
+      this.refOf(turn),
       jittered((botConfig.botResponseDelaySeconds ?? 15) * 1000),
-      () => this.respond(turn),
+      'reset',
     );
   }
+
+  private refOf(turn: TurnContext): TurnRef {
+    return {
+      conversationId: turn.conversationId,
+      connectionId: turn.connectionId,
+      botConfigId: turn.botConfig.id,
+      tenantId: turn.tenantId,
+    };
+  }
+
+  /**
+   * Barrido periódico: reagenda (ifIdle) las conversaciones con mensajes sin
+   * responder que ningún puntero ni turno en curso cubre. Deriva todo de la
+   * base, así que un puntero perdido (Redis, reinicio) no deja a nadie sin
+   * respuesta. Tope por conversación para no insistir en chats que el bot
+   * decide no contestar (pausa, equipo presente, silenciada).
+   */
+  sweepPending(
+    connectionId: string,
+    botConfigId: string,
+    tenantId: string,
+  ): Promise<number> {
+    const now = Date.now();
+    for (const [id, entry] of this.sweepCounts) {
+      if (now - entry.since > SWEEP_WINDOW_MS) this.sweepCounts.delete(id);
+    }
+    return this.recoverPending(connectionId, botConfigId, tenantId, (c) => {
+      if (this.processingConversations.has(c.id)) return false;
+      const entry = this.sweepCounts.get(c.id) ?? { n: 0, since: now };
+      if (entry.n >= SWEEP_MAX_PER_WINDOW) return false;
+      this.sweepCounts.set(c.id, { n: entry.n + 1, since: entry.since });
+      return true;
+    });
+  }
+
+  private readonly sweepCounts = new Map<
+    string,
+    { n: number; since: number }
+  >();
 
   async recoverPending(
     connectionId: string,
     botConfigId: string,
     tenantId: string,
+    accept: (conversation: { id: string }) => boolean = () => true,
   ): Promise<number> {
     const botConfig = await this.botConfigService.getConfigForRouting(
       botConfigId,
@@ -319,38 +435,54 @@ export class BotRouter {
     const since = new Date(
       Date.now() - (botConfig.maxMessageAgeMinutes ?? 1440) * 60_000,
     );
-    const conversations =
+    const withPending =
       await this.conversationService.findConversationsWithPending(
         botConfig.id,
         connectionId,
         since,
+        new Date(),
+        botConfig.humanTakeoverMinutes ?? 10,
       );
+    // La reanudación tras el equipo es un añadido: si falla, no debe tumbar
+    // la recuperación de los mensajes pendientes de siempre.
+    const withTeamResume = await this.conversationService
+      .findConversationsWithTeamResume(
+        botConfig.id,
+        connectionId,
+        since,
+        botConfig.humanTakeoverMinutes ?? 10,
+      )
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `No se pudo buscar reanudaciones tras el equipo en ${connectionId}: ${String(error)}`,
+        );
+        return [];
+      });
+    const conversations = [
+      ...new Map(
+        [...withPending, ...withTeamResume].map((c) => [c.id, c]),
+      ).values(),
+    ].filter(accept);
     const baseDelay = (botConfig.botResponseDelaySeconds ?? 15) * 1000;
 
     conversations.forEach((conversation, index) => {
-      const jid = isLidAddress(conversation.phoneNumber)
-        ? conversation.phoneNumber
-        : phoneToJid(conversation.phoneNumber);
-      const sessionKey = chatKey(connectionId, jid);
-      if (this.debouncer.hasPending(sessionKey)) return;
+      const sessionKey = sessionKeyFor(connectionId, conversation.phoneNumber);
       this.debouncer.schedule(
         sessionKey,
+        {
+          conversationId: conversation.id,
+          connectionId,
+          botConfigId: botConfig.id,
+          tenantId,
+        },
         baseDelay + index * this.RECOVERY_STAGGER_MS,
-        () =>
-          this.respond({
-            tenantId,
-            sessionKey,
-            phoneNumber: conversation.phoneNumber,
-            botConfig,
-            connectionId,
-            conversationId: conversation.id,
-          }),
+        'ifIdle',
       );
     });
 
     if (conversations.length > 0) {
       this.logger.log(
-        `Recuperación en ${connectionId}: ${conversations.length} conversación(es) con mensajes sin responder.`,
+        `Recuperación en ${connectionId}: ${conversations.length} conversación(es) (${withPending.length} con mensajes sin responder, ${withTeamResume.length} por reanudar tras el equipo).`,
       );
     }
     return conversations.length;
@@ -379,24 +511,29 @@ export class BotRouter {
     );
     if (!botConfig || botConfig.status !== BotStatus.ACTIVE) return;
 
-    const jid = isLidAddress(conversation.phoneNumber)
-      ? conversation.phoneNumber
-      : `${conversation.phoneNumber}@s.whatsapp.net`;
-
-    void this.respond({
-      tenantId,
-      sessionKey: chatKey(conversation.lastConnectionId, jid),
-      phoneNumber: conversation.phoneNumber,
-      botConfig,
-      connectionId: conversation.lastConnectionId,
-      conversationId,
-    });
+    // Se agenda en vez de ejecutarse aquí: esta petición HTTP puede haber caído
+    // en una instancia que no tiene el socket de la conexión.
+    this.debouncer.schedule(
+      sessionKeyFor(conversation.lastConnectionId, conversation.phoneNumber),
+      {
+        conversationId,
+        connectionId: conversation.lastConnectionId,
+        botConfigId: botConfig.id,
+        tenantId,
+      },
+      RESUME_DELAY_MS,
+      // 'reset': la reanudación debe atenderse aunque hubiera un reintento largo
+      // (p. ej. esperando al equipo) que la pausa ya dejó sin sentido.
+      'reset',
+    );
   }
 
   /**
-   * Un solo turno de IA a la vez por conversación. Si llegan mensajes
-   * mientras se procesa, se marca una nueva pasada en vez de descartarlos;
-   * al terminar, el bot responde lo que quedó pendiente.
+   * Un solo turno de IA a la vez por conversación. Si el turno vence mientras
+   * la conversación se procesa, se vuelve a agendar en unos segundos en vez de
+   * descartarlo: cada pasada lee de la base todo lo pendiente, así que lo que
+   * llegó durante la anterior se responde en la siguiente. No hay estado en
+   * memoria que perder ni que otra instancia deba ver.
    */
   private async respond(turn: TurnContext): Promise<void> {
     const id = turn.conversationId;
@@ -409,10 +546,10 @@ export class BotRouter {
     }
 
     if (this.processingConversations.has(id)) {
-      this.rerunRequested.add(id);
       this.logger.debug(
-        `Conversación ${id} en proceso: se responderá lo nuevo al terminar.`,
+        `Conversación ${id} en proceso: se vuelve a agendar para responder lo nuevo.`,
       );
+      this.scheduleRetry(turn, BUSY_RETRY_MS);
       return;
     }
 
@@ -430,6 +567,8 @@ export class BotRouter {
 
       // El turno puede durar más que el plazo del lock (varias pasadas, esperas
       // de escritura): se renueva mientras trabajamos.
+      const lease = new LeaseState();
+      turn.lease = lease;
       const stopHeartbeat = startLeaseHeartbeat(
         () => this.conversationService.renewLock(id, owner),
         LOCK_RENEW_MS,
@@ -437,18 +576,10 @@ export class BotRouter {
           this.logger.error(
             `Se perdió el lock de la conversación ${id}: otra instancia la está procesando.`,
           ),
+        lease,
       );
       try {
-        do {
-          this.rerunRequested.delete(id);
-          await this.answerPending(turn);
-          // Si el cliente aún está juntando mensajes, su lote dispara la
-          // siguiente pasada cuando termine la espera: repetir ya mismo
-          // contestaría a media frase.
-        } while (
-          this.rerunRequested.has(id) &&
-          !this.debouncer.hasPending(turn.sessionKey)
-        );
+        await this.answerPending(turn);
       } finally {
         stopHeartbeat();
         this.processor.clearReadGate(id);
@@ -465,8 +596,12 @@ export class BotRouter {
    * (reemplazar su callback perdería los textos acumulados).
    */
   private scheduleRetry(turn: TurnContext, delayMs: number): void {
-    if (this.debouncer.hasPending(turn.sessionKey)) return;
-    this.debouncer.schedule(turn.sessionKey, delayMs, () => this.respond(turn));
+    this.debouncer.schedule(
+      turn.sessionKey,
+      this.refOf(turn),
+      delayMs,
+      'ifIdle',
+    );
   }
 
   /**
@@ -510,14 +645,78 @@ export class BotRouter {
     return saved.created ? phoneNumber : null;
   }
 
+  /**
+   * El equipo atiende el chat pero no dejó texto (sticker, ubicación, video…).
+   * No se guarda un mensaje saliente: eso daría por respondida a la clienta y
+   * su pregunta no se contestaría nunca. Se registra la actividad (la pausa de
+   * atención del bot corre desde ahí) y se reagenda lo pendiente para cuando
+   * termine; si el equipo sigue, `passGates` vuelve a diferirlo.
+   */
+  private async registerTeamActivity(
+    sessionKey: string,
+    phoneNumber: string,
+    connectionId: string,
+    botConfigId: string,
+    tenantId: string,
+    contentType: string,
+  ): Promise<void> {
+    const botConfig = await this.botConfigService.getConfigForRouting(
+      botConfigId,
+      tenantId,
+    );
+    if (!botConfig) return;
+    const conversation = await this.conversationService.findActiveByPhone(
+      botConfig.id,
+      phoneNumber,
+    );
+    if (!conversation) return;
+
+    await this.conversationService.recordTeamActivity(
+      conversation.id,
+      new Date(),
+    );
+    await this.processor.discardOutdatedReplies(conversation.id, phoneNumber);
+    this.replyMetrics.increment('humanNonTextTakeover');
+    botEvent(this.logger, 'human_nontext_takeover', {
+      conv: conversation.id,
+      chat: phoneNumber,
+      type: contentType,
+    });
+    this.scheduleRetry(
+      {
+        tenantId,
+        sessionKey,
+        phoneNumber,
+        botConfig,
+        connectionId,
+        conversationId: conversation.id,
+      },
+      Math.max(
+        (botConfig.humanTakeoverMinutes ?? 10) * 60_000,
+        OWNER_ACTIVE_DISCARD_MS,
+      ) + 1000,
+    );
+  }
+
   async registerHumanMessage(
     message: WAMessage,
     botConfigId: string,
     connectionId: string,
     tenantId: string,
+    classification: HumanMessageClassification = classifyHumanMessage(message),
   ): Promise<void> {
     const jid = message.key.remoteJidAlt ?? message.key.remoteJid;
     if (!jid || isIgnorableJid(jid)) return;
+
+    // Reacciones, borrados, ediciones y votos no son «el equipo atiende»: no
+    // deben cancelar el turno de la clienta (antes lo borraban).
+    if (classification.kind === 'none') {
+      this.replyMetrics.increment('humanSignalIgnored');
+      this.logger.debug(
+        `Señal del equipo sin efecto (${classification.contentType}) en ${maskChat(conversationAddress(jid))}`,
+      );
+      return;
+    }
 
     const sessionKey = chatKey(connectionId, jid);
     this.debouncer.cancel(sessionKey);
@@ -527,7 +726,19 @@ export class BotRouter {
     const phoneNumber = conversationAddress(jid);
     const extracted = extractContent(message);
     const text = extracted.text ?? (extracted.hasImage ? '[imagen]' : null);
-    if (!text) return;
+    if (!text) {
+      if (classification.kind === 'activity') {
+        await this.registerTeamActivity(
+          sessionKey,
+          phoneNumber,
+          connectionId,
+          botConfigId,
+          tenantId,
+          classification.contentType,
+        );
+      }
+      return;
+    }
 
     const botConfig = await this.botConfigService.getConfigForRouting(
       botConfigId,
@@ -542,6 +753,9 @@ export class BotRouter {
     );
 
     if (!conversation) return;
+
+    // Lo que el bot tenía listo y sin enviar ya no corresponde: el equipo habló.
+    await this.processor.discardOutdatedReplies(conversation.id, phoneNumber);
 
     const saved = await this.conversationService.saveHumanOutbound(
       conversation.id,

@@ -32,7 +32,23 @@ export type ReplyCounter =
   | 'toolLoopExhausted'
   | 'audioTranscribed'
   | 'audioTooLong'
-  | 'audioUntranscribed';
+  | 'audioUntranscribed'
+  | 'takeoverReplyDiscarded'
+  | 'takeoverToolBlocked'
+  | 'takeoverEffectDelivered'
+  | 'takeoverEffectAlerted'
+  | 'takeoverHandoffDeferred'
+  | 'presenceCheckFailed'
+  | 'leaseLost'
+  | 'leaseLostWithEffects'
+  | 'humanNonTextTakeover'
+  | 'humanSignalIgnored'
+  | 'ownAckIgnored'
+  | 'ownerAckSignal'
+  | 'sweeperRun'
+  | 'sweeperRecovered'
+  | 'sweeperEscalated'
+  | 'sweeperGaveUp';
 
 @Injectable()
 export class ReplyMetricsService {
@@ -70,6 +86,22 @@ export class ReplyMetricsService {
     audioTranscribed: 0,
     audioTooLong: 0,
     audioUntranscribed: 0,
+    takeoverReplyDiscarded: 0,
+    takeoverToolBlocked: 0,
+    takeoverEffectDelivered: 0,
+    takeoverEffectAlerted: 0,
+    takeoverHandoffDeferred: 0,
+    presenceCheckFailed: 0,
+    leaseLost: 0,
+    leaseLostWithEffects: 0,
+    humanNonTextTakeover: 0,
+    humanSignalIgnored: 0,
+    ownAckIgnored: 0,
+    ownerAckSignal: 0,
+    sweeperRun: 0,
+    sweeperRecovered: 0,
+    sweeperEscalated: 0,
+    sweeperGaveUp: 0,
   };
 
   increment(counter: ReplyCounter): void {

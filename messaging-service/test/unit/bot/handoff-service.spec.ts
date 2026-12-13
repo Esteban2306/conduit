@@ -134,6 +134,50 @@ describe('HandoffService.perform', () => {
     expect(w.executed[0]).toMatchObject({ toolDefinitionId: 'def-h' });
   });
 
+  it('si el equipo ya atiende el chat avisa igual pero no pausa el bot', async () => {
+    const w = build();
+    const out = await w.service.perform(
+      w.request({ teamIsPresent: () => Promise.resolve(true) }),
+    );
+    expect(out).toMatchObject({ notified: true, deferredToHuman: true });
+    expect(w.executed).toHaveLength(1); // el aviso por el backend sí salió
+    expect(w.paused).toEqual([]);
+    expect(w.contexts).toEqual([]);
+  });
+
+  it('si no se puede saber si el equipo atiende, se pausa como siempre', async () => {
+    const w = build();
+    const out = await w.service.perform(
+      w.request({
+        teamIsPresent: () => Promise.reject(new Error('base caída')),
+      }),
+    );
+    expect(out).toMatchObject({ notified: true, alreadyHandedOff: false });
+    expect(w.paused).toHaveLength(1);
+  });
+
+  it('sin aviso verificado no se promete nada aunque el equipo esté (nada que diferir)', async () => {
+    const w = build({
+      backend: { status: 'SUCCESS', body: { teamNotified: false } },
+      contacts: false,
+    });
+    const teamIsPresent = jest.fn(() => Promise.resolve(true));
+    const out = await w.service.perform(w.request({ teamIsPresent }));
+    expect(out.notified).toBe(false);
+    expect(teamIsPresent).not.toHaveBeenCalled();
+    expect(w.paused).toEqual([]);
+  });
+
+  it('notifyTeam (alerta de foto) nunca pausa ni consulta si el equipo está', async () => {
+    const w = build();
+    const teamIsPresent = jest.fn(() => Promise.resolve(true));
+    await expect(
+      w.service.notifyTeam(w.request({ teamIsPresent })),
+    ).resolves.toBe(true);
+    expect(teamIsPresent).not.toHaveBeenCalled();
+    expect(w.paused).toEqual([]);
+  });
+
   it('el backend confirma el aviso: pausa el bot con los minutos de la herramienta y promete una persona', async () => {
     const w = build();
     const out = await w.service.perform(w.request());

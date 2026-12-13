@@ -1,3 +1,5 @@
+import { ackMeansOwner } from 'src/shared/whatsapp/owner-signal';
+import { classifyHumanMessage } from 'src/shared/whatsapp/human-message';
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { sleep } from 'src/shared/utils/sleep';
 import { maskPhone } from 'src/shared/security/mask-phone';
@@ -143,6 +145,38 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       void this.renewLeases();
     }, this.LEASE_RENEW_MS);
     this.leaseTimer.unref();
+
+    // Red de seguridad: reagenda lo que quedó sin responder aunque se haya
+    // perdido su puntero. Apagado por defecto (PENDING_SWEEPER_ENABLED).
+    if (process.env.PENDING_SWEEPER_ENABLED?.toLowerCase() === 'true') {
+      this.sweepTimer = setInterval(() => {
+        void this.sweepPending();
+      }, this.SWEEP_INTERVAL_MS);
+      this.sweepTimer.unref();
+    }
+  }
+
+  private sweepTimer?: NodeJS.Timeout;
+  private readonly SWEEP_INTERVAL_MS = 60_000;
+  private sweeping = false;
+
+  private async sweepPending(): Promise<void> {
+    if (this.sweeping || !this.botRouter) return;
+    this.sweeping = true;
+    try {
+      for (const [connectionId, state] of this.states) {
+        if (!state.connected || state.stopped || !state.botConfigId) continue;
+        await this.botRouter
+          .sweepPending(connectionId, state.botConfigId, state.tenantId)
+          .catch((error: unknown) => {
+            this.logger.warn(
+              `Barrido de pendientes falló en ${connectionId}: ${this.errorMessage(error)}`,
+            );
+          });
+      }
+    } finally {
+      this.sweeping = false;
+    }
   }
 
   /**
@@ -151,6 +185,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
    */
   async onApplicationShutdown(): Promise<void> {
     clearInterval(this.leaseTimer);
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
     for (const timer of this.leaseRetryTimers.values()) clearTimeout(timer);
     this.leaseRetryTimers.clear();
 
@@ -435,12 +470,21 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       for (const update of updates) {
         if (update.key.fromMe && update.update.status === DELIVERY_ACK_STATUS) {
           const jid = update.key.remoteJidAlt ?? update.key.remoteJid;
-          const justReconnected =
-            state.lastReconnectAt && Date.now() - state.lastReconnectAt < 10000;
-          if (jid && !justReconnected)
+          const justReconnected = Boolean(
+            state.lastReconnectAt && Date.now() - state.lastReconnectAt < 10000,
+          );
+          const signal = ackMeansOwner(
+            { messageId: update.key.id, fromMe: true },
+            (id) => this.botSentRegistry.wasSentByBot(id),
+            justReconnected,
+          );
+          if (signal === 'own-bot') {
+            this.logger.debug('bot_event=own_ack_ignored source=delivery_ack');
+          } else if (signal === 'owner' && jid) {
             this.receiptTracker.markChatActive(
               this.chatKeyFor(connectionId, jid),
             );
+          }
         }
       }
     });
@@ -475,13 +519,18 @@ export class BaileysSessionManager implements OnApplicationShutdown {
 
             if (message.key.fromMe) {
               const messageId = message.key.id;
+              // `consume` cubre el eco inmediato; `wasSentByBot` el que llega tarde
+              // (reconexión, modo offline) cuando el TTL corto ya venció.
               const isSelfOriginated = messageId
-                ? this.botSentRegistry.consume(messageId)
+                ? this.botSentRegistry.consume(messageId) ||
+                  this.botSentRegistry.wasSentByBot(messageId)
                 : false;
 
               if (!isSelfOriginated && state.botConfigId) {
                 const jid = message.key.remoteJidAlt ?? message.key.remoteJid;
-                if (jid)
+                const classification = classifyHumanMessage(message);
+                // Una reacción o un borrado no significa que la dueña atienda.
+                if (jid && classification.marksActive)
                   this.receiptTracker.markChatActive(
                     this.chatKeyFor(connectionId, jid),
                   );
@@ -491,6 +540,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
                     state.botConfigId,
                     connectionId,
                     state.tenantId,
+                    classification,
                   )
                   .catch(() => {});
               }
@@ -560,6 +610,12 @@ export class BaileysSessionManager implements OnApplicationShutdown {
             : update.receipt.readTimestamp.toNumber();
         if (Date.now() - readTimestamp * 1000 > this.RECEIPT_MAX_AGE_MS)
           continue;
+
+        // Que la clienta lea un mensaje del bot no es presencia de la dueña.
+        if (update.key.id && this.botSentRegistry.wasSentByBot(update.key.id)) {
+          this.logger.debug('bot_event=own_ack_ignored source=read_receipt');
+          continue;
+        }
 
         const jid = update.key.remoteJidAlt ?? update.key.remoteJid;
         if (jid)

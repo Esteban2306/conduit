@@ -15,7 +15,15 @@ export interface IntentTurn {
   context: Record<string, unknown>;
   lastBotMessage: { content: string; at: Date } | null;
   loadTools: () => Promise<ResolvedTool[]>;
-  send: (text: string) => Promise<void>;
+  /**
+   * Envía el texto. Devuelve false si no salió (el equipo atiende el chat): la
+   * plantilla no cuenta como entregada y el turno se reintenta después.
+   * `effect: true` marca un texto que confirma algo ya hecho (baja, abuso…).
+   */
+  send: (
+    text: string,
+    options?: { effect?: boolean },
+  ) => Promise<boolean | void>;
 }
 
 /** El turno sigue a la IA con prompt y herramientas reducidos. */

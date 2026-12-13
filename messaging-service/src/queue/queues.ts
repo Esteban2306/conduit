@@ -7,7 +7,13 @@ export const QUEUE_NAMES = {
   MESSAGES_SCHEDULED: 'conduit-messages-scheduled',
   DEAD_LETTER: 'conduit-dead-letter',
   WEBHOOKS: 'conduit-webhooks',
+  BOT_TURNS: 'conduit-bot-turns',
 } as const;
+
+/** Id de un job de turno del bot. Sin `:` (BullMQ lo reserva) y sin datos del cliente. */
+export function botTurnJobId(uuid: string): string {
+  return `bt-${uuid}`;
+}
 
 export interface MessageJobPayload {
   messageId: string;

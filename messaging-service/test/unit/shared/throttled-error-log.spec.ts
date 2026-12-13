@@ -50,18 +50,26 @@ describe('ThrottledErrorLog', () => {
   });
 });
 
+const REF = {
+  conversationId: 'c',
+  connectionId: 'k',
+  botConfigId: 'b',
+  tenantId: 't',
+};
+
 describe('MessageDebouncer.onModuleDestroy', () => {
-  it('cancela los turnos pendientes para que no disparen tras el apagado', () => {
+  it('cancela los turnos pendientes para que no disparen tras el apagado', async () => {
     jest.useFakeTimers();
     const debouncer = new MessageDebouncer();
     const onReady = jest.fn().mockResolvedValue(undefined);
+    debouncer.registerRunner(onReady);
 
-    debouncer.schedule('conv', 1_000, onReady);
+    debouncer.schedule('conv', REF, 1_000, 'reset');
     debouncer.onModuleDestroy();
     jest.advanceTimersByTime(5_000);
 
     expect(onReady).not.toHaveBeenCalled();
-    expect(debouncer.hasPending('conv')).toBe(false);
+    await expect(debouncer.hasPending('conv')).resolves.toBe(false);
     jest.useRealTimers();
   });
 });

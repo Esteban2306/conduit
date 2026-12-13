@@ -6,17 +6,52 @@
  * `renew` devuelve false cuando otro dueño ya tiene el lock; en ese caso se
  * avisa una vez con `onLost` y se deja de renovar.
  */
+/**
+ * Estado de la reserva visible para quien trabaja bajo ella (herramientas y
+ * envíos). Se considera perdida si otro dueño la tomó o si no se pudo renovar
+ * en todo su plazo (la base caída también la deja expirar).
+ */
+export class LeaseState {
+  private taken = false;
+  private lastRenewAt: number;
+
+  constructor(
+    private readonly leaseMs = 120_000,
+    now = Date.now(),
+  ) {
+    this.lastRenewAt = now;
+  }
+
+  renewed(now = Date.now()): void {
+    this.lastRenewAt = now;
+  }
+
+  takenByOther(): void {
+    this.taken = true;
+  }
+
+  isLost(now = Date.now()): boolean {
+    return this.taken || now - this.lastRenewAt >= this.leaseMs;
+  }
+}
+
 export function startLeaseHeartbeat(
   renew: () => Promise<boolean>,
   intervalMs: number,
   onLost: () => void,
+  lease?: LeaseState,
 ): () => void {
   let stopped = false;
   const timer = setInterval(() => {
     renew()
       .then((held) => {
-        if (held || stopped) return;
+        if (held) {
+          lease?.renewed();
+          return;
+        }
+        if (stopped) return;
         stopped = true;
+        lease?.takenByOther();
         clearInterval(timer);
         onLost();
       })

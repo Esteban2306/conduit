@@ -16,7 +16,6 @@ import {
   isTooSimilar,
   systemBlocksOf,
   claimsCompleted,
-  OWNER_ACTIVE_DISCARD_MS,
   TEAM_RESUME_MIN_TOKENS,
   ACTION_PROPOSAL,
   slotConfirmedInstruction,
@@ -44,7 +43,6 @@ import {
   asksForHairPhoto,
   photoRequestedRecently,
   awaitsTeamAnswer,
-  takeoverEndsAt,
 } from './team-reply';
 import {
   SPANISH_ONLY_INSTRUCTION,
@@ -111,6 +109,11 @@ import {
 } from 'src/bot/tools/tool-outcome';
 import { cutAtSentence, isBlank } from './reply-guard';
 import { ReplyMetricsService } from './reply-metrics.service';
+import { botEvent } from './bot-event';
+import {
+  HumanPresenceService,
+  Presence,
+} from 'src/bot/presence/HumanPresence.service';
 
 import { ReplyOptions, TurnContext } from './turn-types';
 import { TurnRun } from './turn-run';
@@ -131,12 +134,20 @@ interface GuardedReply {
   replacedBy?: 'CLAIM_FALLBACK';
 }
 
+/** Si no se puede comprobar si el equipo atiende, se espera y se reintenta. */
+const PRESENCE_CHECK_RETRY_MS = 30_000;
+
 @Injectable()
 export class TurnProcessor {
   private readonly logger = new Logger('BotRouter');
 
   /** Lecturas en curso por conversación: la respuesta espera a que termine «leído». */
   private readonly readGates = new Map<string, Promise<void>>();
+  /** Cómo reagendar el turno en curso de cada conversación (lo registra answerPending). */
+  private readonly retries = new Map<
+    string,
+    (turn: TurnContext, delayMs: number) => void
+  >();
   private readonly TYPING_RETRY_MS = 6000;
   /** Tope de espera por un cliente que sigue escribiendo antes de enviarle la respuesta ya lista. */
   private readonly TYPING_HOLD_MAX_MS = 45_000;
@@ -167,11 +178,13 @@ export class TurnProcessor {
     @Inject(RETAINED_IMAGES)
     private readonly retainedImages: RetainedImages<WAMessage>,
     private readonly claimGuard: ClaimGuardService,
+    private readonly presence: HumanPresenceService,
   ) {}
 
   /** El router lo llama al terminar el turno. */
   clearReadGate(conversationId: string): void {
     this.readGates.delete(conversationId);
+    this.retries.delete(conversationId);
   }
 
   /**
@@ -194,33 +207,30 @@ export class TurnProcessor {
     );
   }
 
-  private ownerWindowMs(botConfig: {
-    botResponseDelaySeconds?: number | null;
-  }): number {
-    return ((botConfig.botResponseDelaySeconds ?? 15) + 5) * 1000;
-  }
-
+  /** El equipo no está atendiendo el chat (ni en memoria ni en la base de datos). */
   async teamIsAway(
     botConfig: {
-      id: string;
       botResponseDelaySeconds?: number | null;
       humanTakeoverMinutes?: number | null;
     },
     sessionKey: string,
-    phoneNumber: string,
+    conversationId: string,
   ): Promise<boolean> {
-    if (
-      this.channel.msSinceActive(sessionKey) < this.ownerWindowMs(botConfig)
-    ) {
+    try {
+      const presence = await this.presence.check({
+        conversationId,
+        sessionKey,
+        botConfig,
+      });
+      return !presence.active;
+    } catch (error) {
+      // Sin poder comprobarlo se asume que hay alguien: no se analiza la imagen.
+      this.replyMetrics.increment('presenceCheckFailed');
+      this.logger.warn(
+        `No se pudo comprobar la presencia del equipo: ${describeError(error)}`,
+      );
       return false;
     }
-    return (
-      (await this.humanTakeoverEndsAt(
-        botConfig.id,
-        phoneNumber,
-        botConfig.humanTakeoverMinutes ?? 10,
-      )) === null
-    );
   }
 
   private async waitsForTeamUntil(
@@ -255,6 +265,7 @@ export class TurnProcessor {
     scheduleRetry: (turn: TurnContext, delayMs: number) => void,
   ): Promise<void> {
     const r = new TurnRun(turn, scheduleRetry);
+    this.retries.set(turn.conversationId, scheduleRetry);
     if (!(await this.passGates(r))) return;
     if (!(await this.loadTurn(r))) return;
     if (!(await this.applyPolicy(r))) return;
@@ -274,29 +285,30 @@ export class TurnProcessor {
 
     r.waitMinutes = botConfig.humanTakeoverMinutes ?? 10;
 
-    const ownerWindowMs = this.ownerWindowMs(botConfig);
-    const sinceOwner = this.channel.msSinceActive(sessionKey);
-    if (sinceOwner < ownerWindowMs) {
-      this.logger.log(
-        `Dueño activo en ${sessionKey}. Se responde lo pendiente cuando deje el chat.`,
+    let presence: Presence;
+    try {
+      presence = await this.presence.check({
+        conversationId: turn.conversationId,
+        sessionKey,
+        botConfig,
+      });
+    } catch (error) {
+      // Falla cerrado: sin saber si el equipo atiende, el bot no habla. Lo
+      // pendiente sigue en la base de datos y el turno se reintenta.
+      this.replyMetrics.increment('presenceCheckFailed');
+      this.logger.warn(
+        `No se pudo comprobar la presencia del equipo en ${maskPhone(phoneNumber)}: ${describeError(error)}. Se reintenta.`,
       );
-      scheduleRetry(turn, ownerWindowMs - sinceOwner + 1000);
+      scheduleRetry(turn, PRESENCE_CHECK_RETRY_MS);
       return false;
     }
-
-    const takeoverEndsAt = await this.humanTakeoverEndsAt(
-      botConfig.id,
-      phoneNumber,
-      botConfig.humanTakeoverMinutes ?? 10,
-    );
-    if (takeoverEndsAt) {
+    if (presence.active) {
       this.logger.log(
-        `Takeover humano para ${maskPhone(phoneNumber)}. Bot en pausa; si nadie del equipo contesta, lo pendiente se responde a las ${takeoverEndsAt.toISOString()}.`,
+        presence.source === 'memory'
+          ? `Dueño activo en ${sessionKey}. Se responde lo pendiente cuando deje el chat.`
+          : `Takeover humano para ${maskPhone(phoneNumber)}. Bot en pausa; si nadie del equipo contesta, lo pendiente se responde a las ${presence.until.toISOString()}.`,
       );
-      scheduleRetry(
-        turn,
-        Math.max(takeoverEndsAt.getTime() - Date.now(), 0) + 1000,
-      );
+      scheduleRetry(turn, presence.retryInMs);
       return false;
     }
 
@@ -457,16 +469,18 @@ export class TurnProcessor {
             lastBotMessage: r.freshStart ? null : r.lastBotMessage,
             loadTools: () =>
               this.toolDefinitionService.getActiveToolsForBot(botConfig.id),
-            send: async (reply) => {
+            send: async (reply, options) => {
               this.publishResponseRequest(
                 conversationId,
                 botConfig.id,
                 r.intentText,
                 false,
               );
-              // Reglas e intenciones fijas (baja, abuso…) ya dejaron su efecto.
-              await this.sendReply(turn, reply, 0, undefined, {
+              // Las reglas fijas (baja, abuso…) ya dejaron su efecto: su
+              // confirmación sale aunque el equipo atienda. Las plantillas no.
+              return this.sendReply(turn, reply, 0, undefined, {
                 mustDeliver: true,
+                humanGate: options?.effect ? 'effect' : 'respect',
               });
             },
           });
@@ -702,6 +716,7 @@ export class TurnProcessor {
         tenantId,
         botConfig,
         connectionId,
+        guardEffect: () => this.guardEffect(r),
       },
     );
     r.turnStartedAt = Date.now();
@@ -1123,42 +1138,186 @@ export class TurnProcessor {
     return r.runner.confirmations.some((c) => c.mode === 'ACTIVE');
   }
 
-  private async deliverReply(r: TurnRun): Promise<void> {
-    const { slim } = r;
-    const { sessionKey, phoneNumber, botConfig, conversationId } = r.turn;
-    const { turn } = r;
-    const { scheduleRetry } = r;
-
-    const effects = r.runner.confirmations.filter((c) => c.mode === 'ACTIVE');
-    const ownerBusy = this.channel.isChatActive(
-      sessionKey,
-      OWNER_ACTIVE_DISCARD_MS,
-    );
-    // Un efecto ya ocurrido no se descarta ni se reintenta (el reintento podría
-    // repetirlo y la confirmación del negocio se perdería): sale solo esa
-    // confirmación, sin el texto del modelo.
-    if (ownerBusy && effects.length === 0) {
-      this.logger.log(
-        `Dueño activo mientras la IA procesaba. Respuesta descartada; se reintenta después.`,
+  /** ¿El equipo atiende este chat ahora mismo? Un fallo al comprobarlo cuenta como que no. */
+  private async teamIsPresent(turn: TurnContext): Promise<boolean> {
+    try {
+      const presence = await this.presence.check(
+        {
+          conversationId: turn.conversationId,
+          sessionKey: turn.sessionKey,
+          botConfig: turn.botConfig,
+        },
+        { considerPause: true },
       );
-      scheduleRetry(turn, this.OWNER_DISCARD_RETRY_MS);
+      return presence.active;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Avisa al equipo (sin pausar al bot: aviso y traspaso son responsabilidades separadas). */
+  private alertTeam(r: TurnRun, reason: string): void {
+    const { turn } = r;
+    void this.handoffService
+      .notifyTeam({
+        tenantId: turn.tenantId,
+        botConfigId: turn.botConfig.id,
+        conversationId: turn.conversationId,
+        connectionId: turn.connectionId,
+        phoneNumber: turn.phoneNumber,
+        turnId: r.turnId,
+        reason,
+        context: r.aiData.context,
+        loadTools: () => Promise.resolve(r.allTools),
+      })
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `No se pudo avisar al equipo en ${maskChat(turn.phoneNumber)}: ${describeError(error)}`,
+        ),
+      );
+  }
+
+  /** Pasada la IA: ¿hay que ceder el chat al equipo? Devuelve cuánto esperar, o null. */
+  private async humanBlockAfterModel(
+    r: TurnRun,
+  ): Promise<{ source: string; retryInMs: number } | null> {
+    let block: { source: string; retryInMs: number } | null = r.runner.halted
+      ? { source: 'tool', retryInMs: this.OWNER_DISCARD_RETRY_MS }
+      : null;
+    try {
+      const presence = await this.presence.check(
+        {
+          conversationId: r.turn.conversationId,
+          sessionKey: r.turn.sessionKey,
+          botConfig: r.turn.botConfig,
+        },
+        { considerPause: true },
+      );
+      if (presence.active) {
+        block = { source: presence.source, retryInMs: presence.retryInMs };
+      }
+    } catch (error) {
+      this.replyMetrics.increment('presenceCheckFailed');
+      this.logger.warn(
+        `No se pudo comprobar la presencia del equipo tras la IA: ${describeError(error)}`,
+      );
+      block ??= { source: 'unknown', retryInMs: PRESENCE_CHECK_RETRY_MS };
+    }
+    return block;
+  }
+
+  /**
+   * El equipo atiende el chat y la IA ya terminó. Qué se hace depende de si el
+   * turno dejó efectos (una reserva) o no:
+   *  1. Efecto con confirmación del negocio: sale solo esa confirmación, sin
+   *     saludo, promoción ni texto del modelo. La clienta debe enterarse.
+   *  2. Escritura exitosa sin confirmación: no se habla; se avisa al equipo de
+   *     lo que el bot hizo y lo pendiente se reintenta cuando termine.
+   *  3. Traspaso del modelo: no sale su texto (la persona ya está en el chat);
+   *     la pausa se mantiene.
+   *  4. Nada que conservar: se descarta la respuesta y se reagenda.
+   */
+  private async deliverUnderHuman(
+    r: TurnRun,
+    block: { source: string; retryInMs: number },
+    effects: Array<{ mode: string }>,
+  ): Promise<void> {
+    const { turn } = r;
+    const { conversationId, phoneNumber } = turn;
+    const wrote = r.runner.recorded.some(
+      (rec) => !rec.readOnly && rec.outcome.kind === 'SUCCESS',
+    );
+    botEvent(this.logger, 'takeover_mid_turn', {
+      conv: conversationId,
+      chat: phoneNumber,
+      source: block.source,
+      effects: effects.length,
+      wrote,
+      handoff: r.runner.modelHandoff,
+    });
+
+    if (effects.length > 0) {
+      this.replyMetrics.increment('takeoverEffectDelivered');
+      await this.sendReply(
+        turn,
+        composeWithEffects(
+          '',
+          r.runner.confirmations.filter((c) => c.mode === 'ACTIVE'),
+        ),
+        r.aiResult.tokensUsed,
+        r.imageVerified,
+        { mustDeliver: true, humanGate: 'effect' },
+      );
+      if (r.runner.imageConsumed) {
+        this.retainedImages.consume(conversationId);
+        this.imagePrefetch.discard(conversationId);
+      }
+      // Una herramienta posterior quedó sin ejecutar y la confirmación deja lo
+      // pendiente como respondido: el equipo debe saberlo.
+      if (r.runner.halted) {
+        this.alertTeam(
+          r,
+          'Mientras atendías el chat, el bot no pudo completar parte de lo que la clienta pidió. Revisa su última petición.',
+        );
+      }
       return;
     }
 
-    const guarded: GuardedReply = ownerBusy
-      ? { content: '', replaced: false }
-      : await this.guardReply({
-          turn,
-          content: r.aiResult.content,
-          recorded: r.runner.recorded,
-          modelHandoff: r.runner.modelHandoff,
-          context: r.aiData.context,
-          turnId: r.turnId,
-          loadTools: () => Promise.resolve(r.allTools),
-          retry: (instruction) =>
-            r.generate({ appendInstruction: instruction }),
-          allowClaimRetry: !r.consistencyRetried && !r.runner.budget.expired(),
-        });
+    // El traspaso del modelo es una herramienta de escritura más: se evalúa
+    // antes para no mezclarlo con «el bot hizo algo» (handoff y aviso van
+    // por separado y ya se avisó al equipo al traspasar).
+    if (r.runner.modelHandoff) {
+      this.replyMetrics.increment('takeoverHandoffDeferred');
+      return;
+    }
+
+    if (wrote) {
+      this.replyMetrics.increment('takeoverEffectAlerted');
+      const done = r.runner.recorded
+        .filter((rec) => !rec.readOnly && rec.outcome.kind === 'SUCCESS')
+        .map((rec) => rec.tool)
+        .join(', ');
+      this.alertTeam(
+        r,
+        `Mientras atendías el chat, el bot ejecutó: ${done}. Confírmaselo a la clienta.`,
+      );
+      r.scheduleRetry(turn, block.retryInMs);
+      return;
+    }
+
+    this.replyMetrics.increment('takeoverReplyDiscarded');
+    this.logger.log(
+      `El equipo atiende ${maskChat(phoneNumber)} (${block.source}) mientras la IA procesaba. Respuesta descartada; se reintenta después.`,
+    );
+    r.scheduleRetry(turn, block.retryInMs);
+  }
+
+  private async deliverReply(r: TurnRun): Promise<void> {
+    const { slim } = r;
+    const { phoneNumber, botConfig, conversationId } = r.turn;
+    const { turn } = r;
+
+    const effects = r.runner.confirmations.filter((c) => c.mode === 'ACTIVE');
+    // La IA tarda decenas de segundos: el equipo pudo entrar al chat mientras
+    // tanto. Se consulta la presencia completa (memoria y base de datos), no
+    // solo la actividad reciente en memoria.
+    const humanBlock = await this.humanBlockAfterModel(r);
+    if (humanBlock) {
+      await this.deliverUnderHuman(r, humanBlock, effects);
+      return;
+    }
+
+    const guarded: GuardedReply = await this.guardReply({
+      turn,
+      content: r.aiResult.content,
+      recorded: r.runner.recorded,
+      modelHandoff: r.runner.modelHandoff,
+      context: r.aiData.context,
+      turnId: r.turnId,
+      loadTools: () => Promise.resolve(r.allTools),
+      retry: (instruction) => r.generate({ appendInstruction: instruction }),
+      allowClaimRetry: !r.consistencyRetried && !r.runner.budget.expired(),
+    });
     if (
       JSON.stringify(r.runner.streaks) !==
       JSON.stringify(r.aiData.context[FAILURE_STREAKS_KEY] ?? {})
@@ -1363,6 +1522,7 @@ export class TurnProcessor {
             reason: `Afirmación sin respaldo (${gate.violation.ruleKey})`,
             context: r.aiData.context,
             loadTools: () => Promise.resolve(r.allTools),
+            teamIsPresent: () => this.teamIsPresent(r.turn),
           });
           reply = handedOff.text;
         } else {
@@ -1432,6 +1592,15 @@ export class TurnProcessor {
       r.runner.recorded.some(
         (rec) => !rec.readOnly && rec.outcome.kind === 'SUCCESS',
       );
+    // Algo ya hecho (reserva, abono) no se descarta si el equipo entra justo
+    // ahora: reintentar volvería a correr la IA y podría repetirlo. Un traspaso
+    // del modelo sí cede el chat.
+    const alreadyDone =
+      effects.length > 0 ||
+      (!r.runner.modelHandoff &&
+        r.runner.recorded.some(
+          (rec) => !rec.readOnly && rec.outcome.kind === 'SUCCESS',
+        ));
     const sent = await this.sendReply(
       turn,
       reply,
@@ -1439,6 +1608,7 @@ export class TurnProcessor {
       r.imageVerified,
       {
         mustDeliver,
+        humanGate: alreadyDone ? 'effect' : 'respect',
       },
     );
     if (sent && asksForHairPhoto(reply)) {
@@ -1523,13 +1693,15 @@ export class TurnProcessor {
         : 0;
     const inWindow = now - windowStart < this.AI_FALLBACK_COOLDOWN_MS;
 
-    await this.sendReply(
+    const sent = await this.sendReply(
       turn,
       await this.handoffService.aiUnavailableText(turn.botConfig.id, inWindow),
       0,
       undefined,
       { mustDeliver: true },
     );
+    // No salió (el equipo atiende): el aviso no se gasta; el turno se reintenta.
+    if (!sent) return;
 
     const teamNotified = inWindow && context.aiFallbackNotified === true;
     if (!teamNotified) {
@@ -1575,16 +1747,18 @@ export class TurnProcessor {
     this.logger.warn(
       `Tope de ${this.MAX_REPLIES_PER_CONTACT_HOUR} respuestas/hora alcanzado con ${maskPhone(turn.phoneNumber)}: bot en pausa 1 h.`,
     );
-    await this.conversationService.updateContext(turn.conversationId, {
-      contextPatch: { abuseNoticeAt: new Date().toISOString() },
-    });
-    await this.sendReply(
+    const sent = await this.sendReply(
       turn,
       'Hemos recibido muchos mensajes seguidos. Para atenderte mejor, una persona del equipo continuará la conversación en breve. 🙏',
       0,
       undefined,
       { mustDeliver: true },
     );
+    // El equipo ya atiende: ni se gasta el aviso ni se pausa; se reintenta.
+    if (!sent) return true;
+    await this.conversationService.updateContext(turn.conversationId, {
+      contextPatch: { abuseNoticeAt: new Date().toISOString() },
+    });
     await this.conversationService.pauseBot(
       turn.conversationId,
       60,
@@ -1644,6 +1818,79 @@ export class TurnProcessor {
    * caso nada se guarda ni se envía, los mensajes siguen pendientes y la
    * siguiente pasada los contesta todos juntos con lo más reciente.
    */
+  /**
+   * ¿El equipo atiende este chat justo ahora? Si sí, no se envía y se reagenda
+   * para cuando termine. Si no se puede comprobar, se falla cerrado: lo
+   * pendiente sigue en la base de datos y se reintenta.
+   */
+  private async humanBlocksSend(turn: TurnContext): Promise<boolean> {
+    let retryInMs: number;
+    try {
+      const presence = await this.presence.check(
+        {
+          conversationId: turn.conversationId,
+          sessionKey: turn.sessionKey,
+          botConfig: turn.botConfig,
+        },
+        { considerPause: true },
+      );
+      if (!presence.active) return false;
+      retryInMs = presence.retryInMs;
+      botEvent(this.logger, 'takeover_reply_discarded', {
+        conv: turn.conversationId,
+        chat: turn.phoneNumber,
+        source: presence.source,
+        retryInMs,
+      });
+    } catch (error) {
+      this.replyMetrics.increment('presenceCheckFailed');
+      this.logger.warn(
+        `No se pudo comprobar la presencia del equipo antes de enviar a ${maskPhone(turn.phoneNumber)}: ${describeError(error)}`,
+      );
+      retryInMs = PRESENCE_CHECK_RETRY_MS;
+    }
+    this.replyMetrics.increment('takeoverReplyDiscarded');
+    this.retries.get(turn.conversationId)?.(turn, retryInMs);
+    return true;
+  }
+
+  /** Para las herramientas con efectos: ¿se puede ejecutar o el equipo ya atiende? */
+  private async guardEffect(r: TurnRun): Promise<'ok' | 'human' | 'unknown'> {
+    // Sin reserva otra instancia puede estar contestando: nada de efectos nuevos.
+    if (r.turn.lease?.isLost()) {
+      this.replyMetrics.increment('leaseLost');
+      botEvent(this.logger, 'lease_lost_tool_blocked', {
+        conv: r.turn.conversationId,
+        chat: r.turn.phoneNumber,
+      });
+      return 'unknown';
+    }
+    try {
+      const presence = await this.presence.check(
+        {
+          conversationId: r.turn.conversationId,
+          sessionKey: r.turn.sessionKey,
+          botConfig: r.turn.botConfig,
+        },
+        { considerPause: true },
+      );
+      if (!presence.active) return 'ok';
+      this.replyMetrics.increment('takeoverToolBlocked');
+      botEvent(this.logger, 'takeover_tool_blocked', {
+        conv: r.turn.conversationId,
+        chat: r.turn.phoneNumber,
+        source: presence.source,
+      });
+      return 'human';
+    } catch (error) {
+      this.replyMetrics.increment('presenceCheckFailed');
+      this.logger.warn(
+        `No se pudo comprobar la presencia del equipo antes de una herramienta: ${describeError(error)}`,
+      );
+      return 'unknown';
+    }
+  }
+
   private async sendReply(
     turn: TurnContext,
     content: string,
@@ -1651,6 +1898,19 @@ export class TurnProcessor {
     imageVerified?: boolean,
     options: ReplyOptions = {},
   ): Promise<boolean> {
+    // Con la reserva perdida solo sale lo ya comprometido (confirmación de algo
+    // hecho); lo demás lo contestará quien tenga ahora la conversación.
+    if (turn.lease?.isLost()) {
+      this.replyMetrics.increment(
+        options.mustDeliver ? 'leaseLostWithEffects' : 'leaseLost',
+      );
+      botEvent(this.logger, 'lease_lost_send', {
+        conv: turn.conversationId,
+        chat: turn.phoneNumber,
+        mustDeliver: options.mustDeliver === true,
+      });
+      if (!options.mustDeliver) return false;
+    }
     if (isBlank(content)) {
       this.replyMetrics.increment('blockedEmpty');
       this.logger.error(
@@ -1666,6 +1926,14 @@ export class TurnProcessor {
         `Respuesta a ${maskPhone(turn.phoneNumber)} descartada: el cliente escribió de nuevo mientras se preparaba.`,
       );
       return false;
+    }
+
+    // Última puerta antes de salir: pasaron la IA y la espera de «escribiendo»,
+    // y el equipo pudo entrar al chat. Solo la confirmación de un efecto ya
+    // hecho sale igual.
+    if (options.humanGate !== 'effect') {
+      const blocked = await this.humanBlocksSend(turn);
+      if (blocked) return false;
     }
 
     await this.eventBus.publishAsync(EVENT_TYPES.CHANNEL_SEND_REQUESTED, {
@@ -1789,6 +2057,7 @@ export class TurnProcessor {
         reason,
         context: input.context,
         loadTools: input.loadTools,
+        teamIsPresent: () => this.teamIsPresent(turn),
       });
       return keepReply && result.notified
         ? { content: input.content, replaced: false }
@@ -1936,26 +2205,6 @@ export class TurnProcessor {
     await this.conversationService.updateContext(conversationId, {
       contextPatch: personalChatPatch(text),
     });
-  }
-
-  private async humanTakeoverEndsAt(
-    botConfigId: string,
-    phoneNumber: string,
-    takeoverMinutes: number,
-  ): Promise<Date | null> {
-    const takeoverMs = takeoverMinutes * 60 * 1000;
-    const cutoff = new Date(Date.now() - takeoverMs);
-
-    const lastHumanMessage =
-      await this.conversationService.findLastHumanMessage(
-        botConfigId,
-        phoneNumber,
-        cutoff,
-      );
-
-    return lastHumanMessage
-      ? takeoverEndsAt(lastHumanMessage, takeoverMs)
-      : null;
   }
 
   /**

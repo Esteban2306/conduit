@@ -1,3 +1,4 @@
+import { LeaseState } from 'src/bot/conversation/lease-heartbeat';
 import {
   DEFAULT_AI_UNAVAILABLE_AGAIN_TEXT,
   DEFAULT_AI_UNAVAILABLE_TEXT,
@@ -20,6 +21,7 @@ import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { BotStatus } from '@prisma/client';
 import { BotRouter } from 'src/bot/router/BotRouter';
 import { TurnProcessor } from 'src/bot/router/TurnProcessor';
+import { HumanPresenceService } from 'src/bot/presence/HumanPresence.service';
 import { SILENT_RESUME_KEY } from 'src/bot/router/team-reply';
 import { RetainedImages } from 'src/bot/router/retained-images';
 import { ChannelBridge } from 'src/bot/router/channel-bridge';
@@ -81,12 +83,20 @@ class Store {
     }
   >();
   messages: StoredMessage[] = [];
+  presenceFails = false;
   private seq = 0;
 
   conversationOf(phone: string, bot?: string) {
     return [...this.conversations.values()].find(
       (c) => c.phoneNumber === phone && (!bot || c.botConfigId === bot),
     );
+  }
+
+  humanTexts(phone: string): string[] {
+    const conv = this.conversationOf(phone);
+    return this.messages
+      .filter((m) => m.conversationId === conv?.id && m.processedBy === 'human')
+      .map((m) => m.content);
   }
 
   inboundTexts(phone: string, bot?: string): string[] {
@@ -256,6 +266,16 @@ class Store {
           (c) => this.pendingOf(c.id).length > 0,
         ),
       ),
+      findConversationsWithTeamResume: later(() =>
+        [...this.conversations.values()].filter((c) =>
+          this.messages.some(
+            (m) =>
+              m.id === c.context.respuestaEquipo &&
+              m.conversationId === c.id &&
+              m.processedBy === 'human',
+          ),
+        ),
+      ),
       getConversationForAI: later((conversationId: string) => ({
         context: this.conversations.get(conversationId)?.context ?? {},
         currentStep: null,
@@ -309,22 +329,45 @@ class Store {
         if (conv)
           conv.context = { ...conv.context, closedAt: since.toISOString() };
       }),
-      findLastHumanMessage: later(
-        (_bot: string, phone: string, cutoff: Date) => {
-          const conv = this.conversationOf(phone);
-          const latest = this.messages
-            .filter(
-              (m) =>
-                m.conversationId === conv?.id &&
-                m.processedBy === 'human' &&
-                m.createdAt >= cutoff.getTime(),
-            )
-            .sort((a, b) => b.createdAt - a.createdAt)[0];
-          return latest
-            ? { id: latest.id, createdAt: new Date(latest.createdAt) }
+      humanPresenceState: later((conversationId: string, since: Date) => {
+        if (this.presenceFails) throw new Error('base de datos caída');
+        const latest = this.messages
+          .filter(
+            (m) =>
+              m.conversationId === conversationId &&
+              m.processedBy === 'human' &&
+              m.createdAt >= since.getTime(),
+          )
+          .sort((a, b) => b.createdAt - a.createdAt)[0];
+        const activity =
+          this.conversations.get(conversationId)?.context?.actividadEquipoEn;
+        const activityAt =
+          typeof activity === 'string' ? new Date(activity) : null;
+        let lastHumanAt = latest ? new Date(latest.createdAt) : null;
+        if (activityAt && activityAt.getTime() >= since.getTime()) {
+          if (!lastHumanAt || activityAt > lastHumanAt)
+            lastHumanAt = activityAt;
+        }
+        const ctx = this.conversations.get(conversationId)?.context ?? {};
+        const until =
+          typeof ctx.botPausedUntil === 'string'
+            ? new Date(ctx.botPausedUntil)
             : null;
-        },
-      ),
+        const paused = until && until.getTime() > Date.now() ? until : null;
+        return {
+          lastHumanAt,
+          pausedUntil: paused,
+          pausedByTeam: paused !== null && typeof ctx.handoffAt !== 'string',
+        };
+      }),
+      recordTeamActivity: later((conversationId: string, at: Date) => {
+        const conv = this.conversations.get(conversationId);
+        if (conv)
+          conv.context = {
+            ...conv.context,
+            actividadEquipoEn: at.toISOString(),
+          };
+      }),
       updateContext: later(
         (
           conversationId: string,
@@ -678,8 +721,10 @@ function world(
   const toolDefinitionServiceDep = {
     getActiveToolsForBot: later(() => activeTools),
   } as never;
+  let toolExecutions = 0;
   const toolExecutorDep = {
     execute: later((req: { toolDefinitionId: string }) => {
+      toolExecutions++;
       const name = req.toolDefinitionId.replace(/^def-/, '');
       const r = toolResults[name] ?? { status: 'SUCCESS', httpStatus: 200 };
       return {
@@ -745,6 +790,7 @@ function world(
     prefetch,
     retained,
     claimGuardDep,
+    new HumanPresenceService(channel, conversations as never),
   );
   const router = new BotRouter(
     channel,
@@ -780,7 +826,11 @@ function world(
     },
     receiptTracker: tracker,
     botRouter: router,
-    botSentRegistry: { consume: () => false, register: jest.fn() },
+    botSentRegistry: {
+      consume: () => false,
+      wasSentByBot: (id: string) => botSentIds.has(id),
+      register: jest.fn(),
+    },
     contacts: {
       recordInbound: later(() => undefined),
       findAddressByLid: later(() => null),
@@ -849,6 +899,18 @@ function world(
     });
     return id;
   };
+  const botSentIds = new Set<string>();
+  /** Ack de entrega de un mensaje que envió el propio bot (no es la dueña). */
+  const botAck = (phone: string) => {
+    const id = `BOT${++seq}`;
+    botSentIds.add(id);
+    ev.emit('messages.update', [
+      {
+        key: { remoteJid: `${phone}@s.whatsapp.net`, fromMe: true, id },
+        update: { status: 3 },
+      },
+    ]);
+  };
   const ownerReads = (phone: string) =>
     ev.emit('messages.update', [
       {
@@ -872,6 +934,21 @@ function world(
           },
           messageTimestamp: Math.floor(Date.now() / 1000),
           message: { conversation: text },
+        },
+      ],
+    });
+  const ownerSends = (phone: string, content: Record<string, unknown>) =>
+    ev.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        {
+          key: {
+            remoteJid: `${phone}@s.whatsapp.net`,
+            fromMe: true,
+            id: `OWN${++seq}`,
+          },
+          messageTimestamp: Math.floor(Date.now() / 1000),
+          message: content,
         },
       ],
     });
@@ -1004,7 +1081,13 @@ function world(
     aiInputs,
     inbound,
     inboundImage,
+    failPresence: (fails: boolean) => {
+      store.presenceFails = fails;
+    },
     ownerReads,
+    ownerSends,
+    toolExecutions: () => toolExecutions,
+    botAck,
     ownerWrites,
     ownerSendsPhoto,
     clientTyping,
@@ -1050,6 +1133,74 @@ describe('Aislamiento de chats (etapa 1)', () => {
 
     expect(w.aiCalls).toEqual(['hola\nquiero una cita']);
     expect(w.sends.filter((s) => s.to === A)).toHaveLength(1);
+  });
+
+  it('si el equipo entra justo antes de enviar, la respuesta lista no sale y se reintenta al terminar', async () => {
+    const w = world();
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // al terminar la IA
+      .mockReturnValue(1_000); // justo antes de publicar el envío
+    w.inbound(A, 'mensaje de A');
+    await settle(DELAY_MS + 2_000);
+    expect(w.sends.filter((s) => s.to === A)).toHaveLength(0);
+
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValue(Number.MAX_SAFE_INTEGER);
+    await settle(2 * 60_000);
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
+  });
+
+  it('una reacción del equipo no cancela ni pierde el turno de la clienta', async () => {
+    const w = world();
+    w.inbound(A, 'mensaje de A');
+    await settle(2_000);
+    w.ownerSends(A, { reactionMessage: { text: '👍' } });
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
+  });
+
+  it('un sticker del equipo frena al bot sin guardar un mensaje: lo pendiente se responde al terminar la atención', async () => {
+    const w = world();
+    w.inbound(A, 'mensaje de A');
+    await settle(2_000);
+    w.ownerSends(A, { stickerMessage: {} });
+    await settle(DELAY_MS + 2_000);
+    // El equipo atiende: el bot calla y no se inventa un mensaje humano.
+    expect(w.sends.filter((s) => s.to === A)).toHaveLength(0);
+    expect(w.store.humanTexts(A)).toEqual([]);
+
+    await settle(12 * 60_000);
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
+  });
+
+  it('un sticker dentro de un mensaje efímero también cuenta como atención', async () => {
+    const w = world();
+    w.inbound(A, 'mensaje de A');
+    await settle(2_000);
+    w.ownerSends(A, { ephemeralMessage: { message: { stickerMessage: {} } } });
+    await settle(DELAY_MS + 2_000);
+    expect(w.sends.filter((s) => s.to === A)).toHaveLength(0);
+  });
+
+  it('el ack de un envío del propio bot no cuenta como dueña activa: la clienta se atiende a tiempo', async () => {
+    const w = world();
+    w.botAck(A);
+    w.inbound(A, 'mensaje de A');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual([
+      'respuesta a: mensaje de A',
+    ]);
   });
 
   it('el spa activo en A (evento de Baileys) frena solo a A; B no se ve afectado y A se atiende después', async () => {
@@ -1555,6 +1706,80 @@ describe('Aislamiento de chats (etapa 1)', () => {
     expect(after.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual(
       ['respuesta a: escribí justo antes del reinicio'],
     );
+  });
+
+  it('el barrido rescata un turno cuyo puntero se perdió, y limita a 3 reagendados por hora por conversación', async () => {
+    const store = new Store();
+    const before = world(store);
+    before.inbound(A, 'se me perdió el puntero');
+    await settle(10);
+    jest.clearAllTimers(); // el turno agendado desaparece (Redis/reinicio)
+
+    const after = world(store);
+    const sweep = () =>
+      (
+        after.router as unknown as {
+          sweepPending: (c: string, b: string, t: string) => Promise<number>;
+        }
+      ).sweepPending(CONN, BOT, TENANT);
+    expect(await sweep()).toBe(1);
+    await settle(DELAY_MS + 2_000);
+    expect(after.sends.filter((x) => x.to === A)).toHaveLength(1);
+
+    // Respondida: el barrido ya no encuentra nada.
+    expect(await sweep()).toBe(0);
+
+    // Un chat que el bot decide no contestar (silenciada) no se insiste.
+    const quiet = world(new Store());
+    quiet.inbound(B, 'hola');
+    await settle(10);
+    jest.clearAllTimers();
+    const quietSweep = () =>
+      (
+        quiet.router as unknown as {
+          sweepPending: (c: string, b: string, t: string) => Promise<number>;
+        }
+      ).sweepPending(CONN, BOT, TENANT);
+    const results: number[] = [];
+    for (let i = 0; i < 5; i++) results.push(await quietSweep());
+    expect(results).toEqual([1, 1, 1, 0, 0]);
+  });
+
+  it('tras un reinicio con la respuesta del equipo pendiente, el bot retoma sin que la clienta escriba y una sola vez', async () => {
+    const store = new Store();
+    const before = world(store, (m) =>
+      m === TEAM_ANSWER_TURN
+        ? 'Perfecto, tu alisado queda en $250.000.'
+        : `respuesta a: ${m}`,
+    );
+    before.inbound(A, 'Les mando la foto de mi cabello');
+    await settle(DELAY_MS + 2_000);
+    store.conversationOf(A)!.context.esperaRespuestaEquipo =
+      new Date().toISOString();
+    before.ownerWrites(A, 'Para tu pelo valdría 250 mil');
+    await settle(2_000);
+    // Reinicio: se pierden los timers en memoria; el último mensaje es del equipo.
+    jest.clearAllTimers();
+
+    const after = world(store, (m) =>
+      m === TEAM_ANSWER_TURN
+        ? 'Perfecto, tu alisado queda en $250.000.'
+        : `respuesta a: ${m}`,
+    );
+    const recovered = await (
+      after.router as unknown as {
+        recoverPending: (c: string, b: string, t: string) => Promise<number>;
+      }
+    ).recoverPending(CONN, BOT, TENANT);
+    expect(recovered).toBe(1);
+    await settle(12 * 60_000);
+
+    expect(after.aiCalls).toEqual([TEAM_ANSWER_TURN]);
+    expect(after.sends.filter((s) => s.to === A).map((s) => s.content)).toEqual(
+      ['Perfecto, tu alisado queda en $250.000.'],
+    );
+    await settle(20 * 60_000);
+    expect(after.aiCalls).toHaveLength(1);
   });
 
   it('un mensaje reenviado por WhatsApp con el mismo id se guarda y se responde una sola vez', async () => {
@@ -6014,11 +6239,188 @@ describe('Confirmación de efectos redactada por el servidor', () => {
       content: 'Para terminar, envíame el comprobante.',
       toolCallsExecuted: wrote,
     }));
-    jest.spyOn(w.tracker, 'isChatActive').mockReturnValue(true);
+    // El equipo entra al chat mientras la IA procesa: al empezar el turno no estaba.
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la herramienta
+      .mockReturnValue(1_000); // al terminar la IA
     w.inbound(A, 'sí, agéndala');
     await settle(DELAY_MS + 2_000);
 
     expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+  });
+
+  it('el equipo ya atiende cuando la IA pide una reserva: no se ejecuta, no se habla y se reintenta al terminar', async () => {
+    const w = booked(() => ({
+      content: 'Listo, ya quedó agendada.',
+      toolCallsExecuted: wrote,
+    }));
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValue(1_000); // el equipo entra mientras la IA procesa
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(0);
+    expect(w.sends).toHaveLength(0);
+
+    // Al terminar la atención, el turno se reintenta y entonces sí se agenda.
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValue(Number.MAX_SAFE_INTEGER);
+    await settle(2 * 60_000);
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.map((s) => s.content).join(' ')).toContain(CONFIRMATION);
+  });
+
+  it('con un efecto ya hecho y el equipo en el chat, la confirmación sale sin saludo ni texto del modelo', async () => {
+    const w = booked(() => ({
+      content: 'Hola, soy el asistente. ¡Aprovecha la promo!',
+      toolCallsExecuted: wrote,
+    }));
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER)
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER)
+      .mockReturnValue(1_000);
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+  });
+
+  it('escritura hecha sin confirmación del negocio y el equipo en el chat: no se habla, se avisa al equipo sin pausar y se reintenta', async () => {
+    const w = booked(
+      () => ({ content: 'Listo, quedó agendada.', toolCallsExecuted: wrote }),
+      null,
+    );
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la herramienta
+      .mockReturnValue(1_000); // el equipo entra mientras la IA termina
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends).toHaveLength(0);
+    // Aviso al equipo (no un traspaso): el bot sigue activo para la clienta.
+    expect(w.handoffNotify).toHaveBeenCalledTimes(1);
+    expect(w.handoffPerform).not.toHaveBeenCalled();
+    expect(JSON.stringify(w.handoffNotify.mock.calls[0][0])).toContain(
+      'crear_reserva_whatsapp',
+    );
+  });
+
+  it('un efecto ya hecho y otra herramienta bloqueada: sale la confirmación y se avisa al equipo de lo que faltó', async () => {
+    const w = booked(() => ({
+      content: 'Listo.',
+      toolCallsExecuted: wrote,
+    }));
+    w.setToolScript(async (exec) => {
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+    });
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la 1.ª herramienta
+      .mockReturnValue(1_000); // el equipo entra antes de la 2.ª
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.map((s) => s.content)).toEqual([CONFIRMATION]);
+    expect(w.handoffNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it('con la reserva perdida no se ejecutan herramientas con efectos ni se responde', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    const lost = jest
+      .spyOn(LeaseState.prototype, 'isLost')
+      .mockReturnValue(true);
+    try {
+      w.inbound(A, 'sí, agéndala');
+      await settle(DELAY_MS + 2_000);
+      expect(w.toolExecutions()).toBe(0);
+      expect(w.sends).toHaveLength(0);
+    } finally {
+      lost.mockRestore();
+    }
+  });
+
+  it('con la reserva perdida después de un efecto, la confirmación ya comprometida sí sale', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    const lost = jest
+      .spyOn(LeaseState.prototype, 'isLost')
+      .mockReturnValueOnce(false) // antes de la herramienta
+      .mockReturnValue(true); // se pierde mientras termina
+    try {
+      w.inbound(A, 'sí, agéndala');
+      await settle(DELAY_MS + 2_000);
+      expect(w.toolExecutions()).toBe(1);
+      expect(w.sends).toHaveLength(1);
+      expect(w.sends[0].content).toContain(CONFIRMATION);
+    } finally {
+      lost.mockRestore();
+    }
+  });
+
+  it('una pausa puesta desde el panel a mitad del turno frena la herramienta y la respuesta', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    // El turno arranca; antes de la herramienta el administrador pausa el chat.
+    const pause = () => {
+      const conv = w.store.conversationOf(A)!;
+      conv.context = {
+        ...conv.context,
+        botPausedUntil: new Date(Date.now() + 60 * 60_000).toISOString(),
+        botPauseReason: 'Pausado desde el panel',
+      };
+    };
+    w.setToolScript(async (exec) => {
+      pause();
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+    });
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(0);
+    expect(w.sends).toHaveLength(0);
+  });
+
+  it('el propio traspaso del bot (con handoffAt) no cuenta como pausa del equipo', async () => {
+    const w = booked(() => ({ content: 'Listo.', toolCallsExecuted: wrote }));
+    w.setToolScript(async (exec) => {
+      const conv = w.store.conversationOf(A)!;
+      conv.context = {
+        ...conv.context,
+        botPausedUntil: new Date(Date.now() + 60 * 60_000).toISOString(),
+        handoffAt: new Date().toISOString(),
+      };
+      await exec({ name: 'crear_reserva_whatsapp', arguments: {} });
+    });
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(1);
+    expect(w.sends.length).toBeGreaterThan(0);
+  });
+
+  it('si no se puede comprobar la presencia (base de datos caída) el bot falla cerrado: no ejecuta ni responde', async () => {
+    const w = booked(() => ({
+      content: 'Listo',
+      toolCallsExecuted: wrote,
+    }));
+    w.failPresence(true);
+    w.inbound(A, 'sí, agéndala');
+    await settle(DELAY_MS + 2_000);
+
+    expect(w.toolExecutions()).toBe(0);
+    expect(w.sends).toHaveLength(0);
+    expect(w.aiCalls).toHaveLength(0);
   });
 
   it('dueño activo sin efectos: se descarta como siempre', async () => {
@@ -6026,7 +6428,12 @@ describe('Confirmación de efectos redactada por el servidor', () => {
       () => ({ content: 'Hola', toolCallsExecuted: wrote }),
       null,
     );
-    jest.spyOn(w.tracker, 'isChatActive').mockReturnValue(true);
+    // El equipo entra al chat mientras la IA procesa: al empezar el turno no estaba.
+    jest
+      .spyOn(w.tracker, 'msSinceActive')
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // inicio del turno
+      .mockReturnValueOnce(Number.MAX_SAFE_INTEGER) // antes de la herramienta
+      .mockReturnValue(1_000); // al terminar la IA
     w.inbound(A, 'sí, agéndala');
     await settle(DELAY_MS + 2_000);
 

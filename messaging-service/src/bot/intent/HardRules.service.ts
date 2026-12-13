@@ -84,7 +84,9 @@ export class HardRulesService {
           `No fue posible marcar el opt-out del contacto: ${error instanceof Error ? error.message : String(error)}`,
         ),
       );
-    await turn.send(await this.textFor(turn, key, DEFAULT_RULE_TEXTS.opt_out));
+    await turn.send(await this.textFor(turn, key, DEFAULT_RULE_TEXTS.opt_out), {
+      effect: true,
+    });
     this.metrics.count('rule:opt_out:handled');
     return true;
   }
@@ -103,6 +105,7 @@ export class HardRulesService {
       .catch(() => undefined);
     await turn.send(
       await this.textFor(turn, 'rule.opt_in', DEFAULT_RULE_TEXTS.opt_in),
+      { effect: true },
     );
     this.metrics.count('rule:opt_in:handled');
     return true;
@@ -131,7 +134,9 @@ export class HardRulesService {
     await this.conversationService.updateContext(turn.conversationId, {
       contextPatch: { abuseAt: nowIso },
     });
-    await turn.send(await this.textFor(turn, key, DEFAULT_RULE_TEXTS.abuse));
+    await turn.send(await this.textFor(turn, key, DEFAULT_RULE_TEXTS.abuse), {
+      effect: true,
+    });
     await this.notifyTeam(
       turn,
       `Mensaje ofensivo de ${turn.phoneNumber}. El bot respondió con un aviso fijo; revisa el chat.`,

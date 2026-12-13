@@ -36,7 +36,14 @@ import { SpecialistVerificationService } from './specialists/admin/SpecialistVer
 import { SpecialistMetricsService } from './specialists/admin/SpecialistMetricsService';
 import { SpecialistVerificationController } from './specialists/admin/SpecialistVerification.controller';
 import { MessageDebouncer } from './router/MessageDebouncer';
+import { TURN_SCHEDULER } from './router/turn-scheduler';
+import { QueueTurnScheduler } from './router/QueueTurnScheduler';
+import { BotTurnWorker } from './router/BotTurnWorker';
+import { ConfigService } from '@nestjs/config';
+import { RedisService } from 'src/shared/redis';
 import { ReplyMetricsService } from './router/reply-metrics.service';
+import { BotMetricsController } from './router/BotMetrics.controller';
+import { HumanPresenceService } from './presence/HumanPresence.service';
 import { ImagePrefetchService } from './router/ImagePrefetch.service';
 import { OpenRouterProvider } from './ai/providers/OpenRouterProvider';
 import { PromptModule } from './prompt/Prompt.module';
@@ -77,6 +84,7 @@ import { SystemPauseService } from './pause/SystemPause.service';
     WebhookModule,
   ],
   controllers: [
+    BotMetricsController,
     AiModelController,
     ToolDefinitionController,
     ConversationAdminController,
@@ -126,7 +134,39 @@ import { SystemPauseService } from './pause/SystemPause.service';
     SpecialistVerificationService,
     SpecialistMetricsService,
     MessageDebouncer,
+    // La cola de turnos solo existe si BOT_TURNS_QUEUE_ENABLED=true; apagada,
+    // no se crea ninguna conexión ni worker y el debounce es el de memoria.
+    {
+      provide: QueueTurnScheduler,
+      useFactory: (
+        config: ConfigService,
+        redis: RedisService,
+        memory: MessageDebouncer,
+      ) =>
+        config.get<boolean>('botTurns.enabled')
+          ? new QueueTurnScheduler(config, redis, memory)
+          : null,
+      inject: [ConfigService, RedisService, MessageDebouncer],
+    },
+    {
+      provide: TURN_SCHEDULER,
+      useFactory: (
+        queue: QueueTurnScheduler | null,
+        memory: MessageDebouncer,
+      ) => queue ?? memory,
+      inject: [QueueTurnScheduler, MessageDebouncer],
+    },
+    {
+      provide: BotTurnWorker,
+      useFactory: (
+        config: ConfigService,
+        queue: QueueTurnScheduler | null,
+        channel: ChannelBridge,
+      ) => (queue ? new BotTurnWorker(config, queue, channel) : null),
+      inject: [ConfigService, QueueTurnScheduler, ChannelBridge],
+    },
     ReplyMetricsService,
+    HumanPresenceService,
     ImagePrefetchService,
     ToolDefinitionService,
     ToolExecutorService,
