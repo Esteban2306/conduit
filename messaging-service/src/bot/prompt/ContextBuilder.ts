@@ -9,13 +9,14 @@ import { Injectable } from '@nestjs/common';
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { FACTS_KEY, renderFacts } from 'src/bot/specialists/facts';
 import { IMAGE_WARNING_KEY } from 'src/bot/conversation/image-warning';
+import { FIRED_AT_PREFIX } from 'src/bot/intent/intent-turn';
 import {
   PERSONAL_CHAT_AT_KEY,
   PERSONAL_CHAT_TEXT_KEY,
 } from 'src/bot/router/chat-situation';
 import {
   PINNED_MEMORY_KEY,
-  pinnedEntriesOf,
+  freshPinnedEntries,
 } from 'src/bot/conversation/pinned-memory';
 
 export interface BuiltContext {
@@ -131,8 +132,8 @@ export class ContextBuilder {
   }
 
   private buildPinnedMemory(context: ConversationContext): string | null {
-    const entries = pinnedEntriesOf(context[PINNED_MEMORY_KEY]).sort((a, b) =>
-      a.en.localeCompare(b.en),
+    const entries = freshPinnedEntries(context[PINNED_MEMORY_KEY]).sort(
+      (a, b) => a.en.localeCompare(b.en),
     );
     if (entries.length === 0) return null;
     const lines = entries.map(
@@ -158,7 +159,13 @@ ${lines.join('\n')}`;
     }
 
     for (const [k, v] of Object.entries(context)) {
-      if (EXCLUDED.has(k) || prioritySet.has(k) || v == null || v === '')
+      if (
+        EXCLUDED.has(k) ||
+        k.startsWith(FIRED_AT_PREFIX) ||
+        prioritySet.has(k) ||
+        v == null ||
+        v === ''
+      )
         continue;
       lines.push(`${k}=${this.compact(v)}`);
     }

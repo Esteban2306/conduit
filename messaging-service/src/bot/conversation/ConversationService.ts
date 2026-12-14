@@ -1186,7 +1186,9 @@ export class ConversationService {
   /**
    * Empieza de cero con la clienta sin cerrar la conversación: lo anterior a
    * `since` (el último mensaje del bot) deja de verse, y se limpian el flujo,
-   * la memoria de acciones y el resumen. Pausas y opt-out se conservan.
+   * la memoria de acciones y el resumen. Pausas y opt-out se conservan. La
+   * memoria fija también, pero solo se presenta mientras tenga menos de 24 h
+   * (`freshPinnedEntries`): un resultado viejo no se da por vigente.
    */
   async resetConversation(conversationId: string, since: Date): Promise<void> {
     await this.updateContext(conversationId, {
@@ -1196,7 +1198,6 @@ export class ConversationService {
         taskDoneAt: null,
         failureStreaks: null,
         memoriaAcciones: [],
-        [PINNED_MEMORY_KEY]: null,
       },
     });
     await this.prisma.conversation.update({

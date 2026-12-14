@@ -20,6 +20,7 @@ import { Classification, IntentResolver } from './IntentResolver';
 import { IntentMetricsService } from './intent-metrics.service';
 import {
   ACTIVE_FLOW_KEY,
+  FIRED_AT_PREFIX,
   IntentOutcome,
   TASK_DONE_KEY,
   isTaskDone,
@@ -152,9 +153,44 @@ export class IntentHandler {
       : outcome;
   }
 
-  markNoticesDelivered(conversationId: string, keys: string[]): void {
+  /**
+   * Anota cuándo salió cada plantilla o aviso: en memoria (para el siguiente
+   * turno de este proceso) y en el contexto de la conversación, para que el
+   * enfriamiento sobreviva a un reinicio y no repita la promo.
+   */
+  async markNoticesDelivered(
+    conversationId: string,
+    keys: string[],
+  ): Promise<void> {
+    if (keys.length === 0) return;
     const now = Date.now();
-    for (const key of keys) this.lastFired.set(`${conversationId}|${key}`, now);
+    const patch: Record<string, string> = {};
+    for (const key of keys) {
+      this.lastFired.set(`${conversationId}|${key}`, now);
+      patch[FIRED_AT_PREFIX + key] = new Date(now).toISOString();
+    }
+    try {
+      await this.conversationService.updateContext(conversationId, {
+        contextPatch: patch,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo guardar el enfriamiento de ${conversationId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /** Última vez que salió la clave: lo más reciente entre la memoria y el contexto guardado. */
+  private firedAt(
+    conversationId: string,
+    key: string,
+    context: Record<string, unknown>,
+  ): number | undefined {
+    const inMemory = this.lastFired.get(`${conversationId}|${key}`);
+    const raw = context[FIRED_AT_PREFIX + key];
+    const stored = typeof raw === 'string' ? Date.parse(raw) : NaN;
+    if (Number.isNaN(stored)) return inMemory;
+    return inMemory === undefined ? stored : Math.max(inMemory, stored);
   }
 
   private async collectNotices(
@@ -185,8 +221,10 @@ export class IntentHandler {
         this.metrics.record({ ...base, outcome: 'notice-shadow' });
         continue;
       }
-      const previous = this.lastFired.get(
-        `${turn.conversationId}|${intent.key}`,
+      const previous = this.firedAt(
+        turn.conversationId,
+        intent.key,
+        turn.context,
       );
       if (
         intent.cooldownSeconds > 0 &&
@@ -285,8 +323,11 @@ export class IntentHandler {
       return { handled: true };
     }
 
-    const fireKey = `${turn.conversationId}|${intent.key}`;
-    const previousFire = this.lastFired.get(fireKey);
+    const previousFire = this.firedAt(
+      turn.conversationId,
+      intent.key,
+      turn.context,
+    );
     if (
       intent.cooldownSeconds > 0 &&
       previousFire &&
@@ -332,11 +373,10 @@ export class IntentHandler {
     // Si el equipo atiende el chat la plantilla no sale: no se da por entregada
     // (ni el saludo, ni la promo) y el turno se reintenta cuando termine.
     if ((await turn.send(text)) === false) return { handled: true };
-    this.lastFired.set(fireKey, Date.now());
-    this.markNoticesDelivered(
-      turn.conversationId,
-      notices.map((n) => n.key),
-    );
+    await this.markNoticesDelivered(turn.conversationId, [
+      intent.key,
+      ...notices.map((n) => n.key),
+    ]);
     this.lastHandled.set(turn.conversationId, {
       intent: intent.key,
       normalized: result.normalized,
