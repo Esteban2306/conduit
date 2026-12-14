@@ -4,6 +4,13 @@ import { Queue } from 'bullmq';
 import { MessageStatus, Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
 import { QUEUE_NAMES } from 'src/queue/queues';
+import {
+  newEventId,
+  OutboundEvent,
+  renderPayload,
+  subscribes,
+} from './webhook-events';
+import { deliveryJobId } from './webhook-jobs';
 
 /**
  * Solo se notifican estados terminales: el integrador recibe un único
@@ -90,49 +97,28 @@ export class WebhookDispatcher {
       });
       if (!message) return;
 
-      const webhooks = await this.prisma.webhookEndpoint.findMany({
-        where: { tenantId: message.tenantId, isActive: true },
-        select: { id: true, events: true },
-      });
-
-      const relevant = webhooks.filter((w) => {
-        const events = Array.isArray(w.events) ? (w.events as string[]) : [];
-        return events.includes(event) || events.includes('*');
-      });
-      if (relevant.length === 0) return;
-
-      const payload: WebhookPayload = {
-        event,
-        timestamp: new Date().toISOString(),
-        data: {
-          messageId: message.id,
-          channel: message.channel,
-          recipient: message.recipient,
-          status: EVENT_STATUS[event],
-          provider: message.provider ?? undefined,
-          providerMessageId: message.providerMessageId ?? undefined,
-          error: message.lastError ?? undefined,
-          meta: message.meta ?? undefined,
-        },
-      };
-
-      for (const webhook of relevant) {
-        const delivery = await this.prisma.webhookDelivery.create({
+      await this.publish(
+        {
+          id: newEventId(),
+          type: event,
+          tenantId: message.tenantId,
+          occurredAt: message.resolvedAt ?? new Date(),
+          aggregateType: 'message',
+          aggregateId: message.id,
+          sequence: null,
           data: {
-            webhookId: webhook.id,
             messageId: message.id,
-            eventType: event,
-            payload: payload as unknown as Prisma.InputJsonValue,
-            attempts: 0,
+            channel: message.channel,
+            recipient: message.recipient,
+            status: EVENT_STATUS[event],
+            provider: message.provider ?? undefined,
+            providerMessageId: message.providerMessageId ?? undefined,
+            error: message.lastError ?? undefined,
+            meta: message.meta ?? undefined,
           },
-        });
-
-        await this.webhookQueue.add(
-          'deliver',
-          { deliveryId: delivery.id },
-          { jobId: `wh-${delivery.id}` },
-        );
-      }
+        },
+        message.id,
+      );
     } catch (error) {
       this.logger.error(
         `No fue posible registrar el webhook ${event} del mensaje ${messageId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -151,41 +137,76 @@ export class WebhookDispatcher {
     data: Record<string, unknown>,
   ): Promise<number> {
     try {
-      const webhooks = await this.prisma.webhookEndpoint.findMany({
-        where: { tenantId, isActive: true },
-        select: { id: true, events: true },
-      });
-      const relevant = webhooks.filter((w) => {
-        const events = Array.isArray(w.events) ? (w.events as string[]) : [];
-        return events.includes(event) || events.includes('*');
-      });
-      const payload = {
-        event,
-        timestamp: new Date().toISOString(),
+      return await this.publish({
+        id: newEventId(),
+        type: event,
+        tenantId,
+        occurredAt: new Date(),
+        aggregateType: 'system',
+        aggregateId: tenantId,
+        sequence: null,
         data,
-      };
-
-      for (const webhook of relevant) {
-        const delivery = await this.prisma.webhookDelivery.create({
-          data: {
-            webhookId: webhook.id,
-            eventType: event,
-            payload: payload as unknown as Prisma.InputJsonValue,
-            attempts: 0,
-          },
-        });
-        await this.webhookQueue.add(
-          'deliver',
-          { deliveryId: delivery.id },
-          { jobId: `wh-${delivery.id}` },
-        );
-      }
-      return relevant.length;
+      });
     } catch (error) {
       this.logger.error(
         `No fue posible registrar el webhook ${event} del tenant ${tenantId}: ${error instanceof Error ? error.message : String(error)}`,
       );
       return 0;
     }
+  }
+
+  /**
+   * Una entrega por endpoint suscrito, cada una con su formato, y todas con
+   * el mismo id de evento. Devuelve cuántas se registraron.
+   */
+  private async publish(
+    event: OutboundEvent,
+    messageId?: string,
+  ): Promise<number> {
+    const webhooks = await this.prisma.webhookEndpoint.findMany({
+      where: { tenantId: event.tenantId, isActive: true },
+      select: {
+        id: true,
+        events: true,
+        payloadVersion: true,
+        includeContactData: true,
+      },
+    });
+    const relevant = webhooks.filter((w) => subscribes(w, event.type));
+    const dispatchedAt = new Date();
+
+    // Primero todas las filas: si Redis falla, el barrido las encola después.
+    const created: string[] = [];
+    for (const webhook of relevant) {
+      const delivery = await this.prisma.webhookDelivery.create({
+        data: {
+          webhookId: webhook.id,
+          ...(messageId && { messageId }),
+          eventId: event.id,
+          eventType: event.type,
+          payload: renderPayload(
+            webhook,
+            event,
+            dispatchedAt,
+          ) as Prisma.InputJsonValue,
+          attempts: 0,
+        },
+      });
+      created.push(delivery.id);
+    }
+    for (const deliveryId of created) {
+      try {
+        await this.webhookQueue.add(
+          'deliver',
+          { deliveryId },
+          { jobId: deliveryJobId(deliveryId) },
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Entrega ${deliveryId} sin encolar, la recogerá el barrido: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    return relevant.length;
   }
 }
