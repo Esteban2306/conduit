@@ -13,7 +13,7 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 - Eventos de conversación: `conversation.opened` (`reason`: `new` o `reopened`), `conversation.restarted` (inactividad) y `conversation.closed`.
 - `bot.paused` (`source`: `panel`, `abuse`, `spam`, `rate_limit`) y `bot.resumed` (panel). Las pausas de un traspaso solo emiten `handoff.requested`; una pausa que vence no emite nada (usar `pausedUntil`).
 - `handoff.claimed`: primera respuesta del equipo en las 24 h siguientes a un traspaso, una vez por traspaso.
-- `conversation.stalled`: el barrido agotó sus intentos sin pausa, baja ni equipo atendiendo; una vez hasta que salga otra respuesta. Requiere `PENDING_SWEEPER_ENABLED=true`.
+- `conversation.stalled`: el barrido agotó sus intentos y hay un mensaje sin responder hace más de 10 min, sin pausa, baja ni equipo atendiendo o consultado; una vez hasta que salga otra respuesta. Requiere `PENDING_SWEEPER_ENABLED=true`.
 - `connection.status`: solo cuando el estado cambia; nunca incluye el QR. La fusión de líneas (`adopt`) no lo emite.
 
 ## 0.1.4

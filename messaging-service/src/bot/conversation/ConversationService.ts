@@ -22,6 +22,9 @@ import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { PINNED_MEMORY_KEY, pinEntry } from './pinned-memory';
 import {
+  AWAITING_ADVICE_KEY,
+  AWAITING_TEAM_KEY,
+  AWAITING_TEAM_MAX_MS,
   SILENT_RESUME_KEY,
   TEAM_ANSWER_KEY,
   TEAM_ANSWER_RESUME_MS,
@@ -141,6 +144,8 @@ export type PauseSource = 'panel' | 'abuse' | 'spam' | 'rate_limit';
 
 /** Un traspaso más viejo que esto ya no se da por «tomado». */
 const CLAIM_WINDOW_MS = 24 * 60 * 60_000;
+/** Menos de esto sin responder es el ritmo normal (debounce, «escribiendo»). */
+const STALLED_MIN_AGE_MS = 10 * 60_000;
 
 @Injectable()
 export class ConversationService {
@@ -1292,44 +1297,59 @@ export class ConversationService {
   }
 
   /**
-   * El barrido agotó sus intentos con mensajes sin responder. No cuenta si el
-   * silencio es intencional (pausa, equipo atendiendo, baja). Un evento por
-   * episodio: hasta que no salga otra respuesta no se repite.
+   * El barrido agotó sus intentos y hay un mensaje de la clienta sin respuesta
+   * desde hace rato. No cuenta si el silencio es intencional (pausa, baja,
+   * equipo atendiendo o consultado). Un evento por episodio, identificado por
+   * la última respuesta que salió: hasta que no salga otra no se repite.
    */
   async reportStalled(
     conversationId: string,
     attempts: number,
     takeoverMinutes: number,
   ): Promise<void> {
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const teamSince = new Date(now.getTime() - takeoverMinutes * 60_000);
+    const now = Date.now();
+    const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
+    const nowIso = iso(0);
+    const teamSince = iso(takeoverMinutes * 60_000);
+    const teamAskedSince = iso(AWAITING_TEAM_MAX_MS);
+    const unansweredSince = iso(STALLED_MIN_AGE_MS);
+    // Las columnas de fecha no llevan zona y guardan UTC.
     await this.emitEvent(
       conversationId,
       'conversation.stalled',
       { attempts },
       (tx) => tx.$executeRaw`
+        WITH last_reply AS (
+          SELECT o.id, o."createdAt" FROM "BotMessage" o
+          WHERE o."conversationId" = ${conversationId}
+            AND o.direction::text = ${MessageDirection.OUTBOUND}
+          ORDER BY o."createdAt" DESC
+          LIMIT 1
+        )
         UPDATE "Conversation" c
-        SET context = c.context::jsonb
-          || jsonb_build_object('stalledAt', ${nowIso}::text)
+        SET context = c.context::jsonb || jsonb_build_object(
+          'stalledAfter', COALESCE((SELECT id FROM last_reply), 'none'))
         WHERE c.id = ${conversationId}
+          AND c.context->>'stalledAfter' IS DISTINCT FROM
+            COALESCE((SELECT id FROM last_reply), 'none')
           AND COALESCE(c.context->>'botPausedUntil', '') <= ${nowIso}
           AND c.context->>'optedOutAt' IS NULL
-          AND COALESCE(c.context->>'actividadEquipoEn', '')
-            <= ${teamSince.toISOString()}
+          AND COALESCE(c.context->>'actividadEquipoEn', '') <= ${teamSince}
+          AND COALESCE(c.context->>${AWAITING_TEAM_KEY}, '') <= ${teamAskedSince}
+          AND COALESCE(c.context->>${AWAITING_ADVICE_KEY}, '') <= ${teamAskedSince}
           AND NOT EXISTS (
             SELECT 1 FROM "BotMessage" h
             WHERE h."conversationId" = c.id AND h."processedBy" = 'human'
-              AND h."createdAt" > ${teamSince}
+              AND h."createdAt" > (${teamSince}::timestamptz AT TIME ZONE 'UTC')
           )
-          AND (
-            c.context->>'stalledAt' IS NULL
-            OR EXISTS (
-              SELECT 1 FROM "BotMessage" o
-              WHERE o."conversationId" = c.id
-                AND o.direction::text = ${MessageDirection.OUTBOUND}
-                AND o."createdAt" > (c.context->>'stalledAt')::timestamptz
-            )
+          AND EXISTS (
+            SELECT 1 FROM "BotMessage" i
+            WHERE i."conversationId" = c.id
+              AND i.direction::text = ${MessageDirection.INBOUND}
+              AND i."processedBy" NOT IN (${Prisma.join(NOT_PENDING_MARKERS)})
+              AND i."createdAt" <= (${unansweredSince}::timestamptz AT TIME ZONE 'UTC')
+              AND i."createdAt" > COALESCE(
+                (SELECT "createdAt" FROM last_reply), '-infinity')
           )
       `,
     );

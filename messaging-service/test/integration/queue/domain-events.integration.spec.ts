@@ -164,21 +164,46 @@ suite('Eventos de conversación contra la base aislada', () => {
     expect(await count('bot.resumed')).toBe(2);
   });
 
-  it('stalled: ni en pausa ni con el equipo presente, y una vez por episodio', async () => {
+  it('stalled: solo con un mensaje viejo sin responder y una vez por episodio', async () => {
+    const stalled = () => service.reportStalled(conversationId, 3, 0);
+    const message = (direction: 'INBOUND' | 'OUTBOUND', minutesAgo: number) =>
+      prisma.botMessage.create({
+        data: {
+          conversationId,
+          direction,
+          content: 'x',
+          createdAt: new Date(Date.now() - minutesAgo * 60_000),
+        },
+      });
+    const expectStalled = async (times: number) => {
+      await stalled();
+      expect(await count('conversation.stalled')).toBe(times);
+    };
+
+    // Respuesta recién salida y mensaje de hace un momento: ritmo normal.
+    await prisma.botMessage.deleteMany({ where: { conversationId } });
+    await message('OUTBOUND', 30);
+    await message('INBOUND', 1);
+    await expectStalled(0);
+
+    await message('INBOUND', 20);
     await service.pauseBot(conversationId, 30, 'x', 'spam');
-    await service.reportStalled(conversationId, 3, 0);
-    expect(await count('conversation.stalled')).toBe(0);
+    await expectStalled(0);
     await service.resumeBot(conversationId);
-    await service.reportStalled(conversationId, 3, 10);
-    expect(await count('conversation.stalled')).toBe(0);
-    await service.reportStalled(conversationId, 3, 0);
-    await service.reportStalled(conversationId, 3, 0);
-    expect(await count('conversation.stalled')).toBe(1);
-    await prisma.botMessage.create({
-      data: { conversationId, direction: 'OUTBOUND', content: 'respuesta' },
+
+    await service.updateContext(conversationId, {
+      contextPatch: { esperaRespuestaEquipo: new Date().toISOString() },
     });
-    await service.reportStalled(conversationId, 3, 0);
-    expect(await count('conversation.stalled')).toBe(2);
+    await expectStalled(0);
+    await service.updateContext(conversationId, {
+      contextPatch: { esperaRespuestaEquipo: null },
+    });
+
+    await expectStalled(1);
+    await expectStalled(1);
+    await message('OUTBOUND', 15);
+    await message('INBOUND', 12);
+    await expectStalled(2);
   });
 
   it('reinicio y cierre, y la secuencia de la conversación no se repite', async () => {
