@@ -188,8 +188,21 @@ export class TurnProcessor {
   }
 
   /**
+   * Hay algo a medias que un reinicio rompería: un flujo reducido vigente o
+   * una pausa del bot que todavía no vence (el equipo tiene el hilo).
+   */
+  private hasOpenThread(context: Record<string, unknown>): boolean {
+    const now = Date.now();
+    const until = (value: unknown): boolean =>
+      typeof value === 'string' && new Date(value).getTime() > now;
+    const flow = context.activeFlow as { until?: unknown } | null | undefined;
+    return until(flow?.until) || until(context.botPausedUntil);
+  }
+
+  /**
    * La clienta tardó más de `minutes` en contestar el último mensaje del bot
-   * y esa conversación todavía no se reinició después de él.
+   * y esa conversación todavía no se reinició después de él. Con un hilo
+   * abierto (flujo vigente o pausa del bot) no se reinicia.
    */
   private isIdleSince(
     last: { at: Date } | null,
@@ -197,7 +210,11 @@ export class TurnProcessor {
     context: Record<string, unknown>,
     wroteAt: Date = new Date(),
   ): boolean {
-    if (!last || wroteAt.getTime() - last.at.getTime() <= minutes * 60_000) {
+    if (
+      !last ||
+      wroteAt.getTime() - last.at.getTime() <= minutes * 60_000 ||
+      this.hasOpenThread(context)
+    ) {
       return false;
     }
     const closed = context.closedAt;
@@ -1617,7 +1634,7 @@ export class TurnProcessor {
       });
     }
     if (sent && r.notices.length > 0) {
-      this.intentHandler.markNoticesDelivered(
+      await this.intentHandler.markNoticesDelivered(
         conversationId,
         r.notices.map((notice) => notice.key),
       );

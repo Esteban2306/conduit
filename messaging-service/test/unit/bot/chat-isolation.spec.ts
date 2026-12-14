@@ -2174,6 +2174,32 @@ describe('Reinicio por inactividad de la clienta', () => {
     expect(turn.lastBotMessage).not.toBeNull();
   });
 
+  it('con una pausa del bot vigente (hilo abierto) no se reinicia aunque pase el tiempo', async () => {
+    const store = new Store();
+    store.lastOutboundValue = { content: '¿Confirmas?', at: minutesAgo(120) };
+    const w = world(store, () => 'ok');
+    w.inbound(A, 'sigo esperando');
+    await settle(10);
+    store.conversationOf(A)!.context.botPausedUntil = new Date(
+      Date.now() + 60 * 60_000,
+    ).toISOString();
+    await settle(DELAY_MS + 2_000);
+    expect(store.resets).toHaveLength(0);
+  });
+
+  it('con la pausa del bot ya vencida sí se reinicia', async () => {
+    const store = new Store();
+    store.lastOutboundValue = { content: '¿Confirmas?', at: minutesAgo(120) };
+    const w = world(store, () => 'ok');
+    w.inbound(A, 'sigo aquí');
+    await settle(10);
+    store.conversationOf(A)!.context.botPausedUntil = new Date(
+      Date.now() - 60_000,
+    ).toISOString();
+    await settle(DELAY_MS + 2_000);
+    expect(store.resets).toHaveLength(1);
+  });
+
   it('no se reinicia dos veces por el mismo mensaje del bot', async () => {
     const store = new Store();
     store.lastOutboundValue = { content: 'Hola', at: minutesAgo(120) };

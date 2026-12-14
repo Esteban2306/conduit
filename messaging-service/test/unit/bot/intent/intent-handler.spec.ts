@@ -1218,9 +1218,68 @@ describe('IntentHandler · avisos que acompañan la respuesta', () => {
     });
     const first = await w.handler.handle(w.turn('qué pasó con Leo'));
     expect(!first.handled && first.notices).toHaveLength(1);
-    w.handler.markNoticesDelivered('conv-1', ['leo_notice']);
+    await w.handler.markNoticesDelivered('conv-1', ['leo_notice']);
     const second = await w.handler.handle(w.turn('y Leo ya no atiende?'));
     expect(!second.handled && second.notices).toBeFalsy();
+  });
+
+  it('el enfriamiento sobrevive a un reinicio: sale del contexto guardado', async () => {
+    const w = build({
+      extra: [leoNotice()],
+      responses: phone('+57 310 000 1122'),
+    });
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    const out = await w.handler.handle(
+      w.turn('qué pasó con Leo', {
+        context: { 'disparoEn:leo_notice': recent },
+      }),
+    );
+    expect(!out.handled && out.notices).toBeFalsy();
+  });
+
+  it('pasado el enfriamiento guardado, el aviso vuelve a salir', async () => {
+    const w = build({
+      extra: [leoNotice()],
+      responses: phone('+57 310 000 1122'),
+    });
+    const old = new Date(Date.now() - 2 * 3600_000).toISOString();
+    const out = await w.handler.handle(
+      w.turn('qué pasó con Leo', { context: { 'disparoEn:leo_notice': old } }),
+    );
+    expect(!out.handled && out.notices).toHaveLength(1);
+  });
+
+  it('al entregarse guarda cuándo salió en el contexto de la conversación', async () => {
+    const w = build({
+      extra: [leoNotice()],
+      responses: phone('+57 310 000 1122'),
+    });
+    await w.handler.markNoticesDelivered('conv-1', ['leo_notice']);
+    const saved = w.contexts.find((c) => 'disparoEn:leo_notice' in c);
+    expect(typeof saved?.['disparoEn:leo_notice']).toBe('string');
+  });
+
+  it('si no se puede guardar el enfriamiento, el turno no falla y la memoria lo respeta', async () => {
+    const w = build({
+      extra: [leoNotice()],
+      responses: phone('+57 310 000 1122'),
+    });
+    const spy = jest
+      .spyOn(
+        (
+          w.handler as unknown as {
+            conversationService: { updateContext: () => Promise<void> };
+          }
+        ).conversationService,
+        'updateContext',
+      )
+      .mockRejectedValue(new Error('base caída'));
+    await expect(
+      w.handler.markNoticesDelivered('conv-1', ['leo_notice']),
+    ).resolves.toBeUndefined();
+    expect(spy).toHaveBeenCalled();
+    const next = await w.handler.handle(w.turn('y Leo ya no atiende?'));
+    expect(!next.handled && next.notices).toBeFalsy();
   });
 
   it('si la respuesta se descartó y no se entregó, el aviso sigue disponible', async () => {

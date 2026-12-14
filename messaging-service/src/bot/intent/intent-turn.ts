@@ -45,6 +45,8 @@ export interface TurnNotice {
 
 export const ACTIVE_FLOW_KEY = 'activeFlow';
 export const OPTED_OUT_KEY = 'optedOutAt';
+/** Prefijo de las claves del contexto donde se guarda cuándo salió cada plantilla o aviso (enfriamiento que sobrevive a reinicios). */
+export const FIRED_AT_PREFIX = 'disparoEn:';
 
 export const TASK_DONE_KEY = 'taskDoneAt';
 /** Tras terminar el agendamiento, el relleno (gracias, ok…) no recibe respuesta durante este tiempo. */

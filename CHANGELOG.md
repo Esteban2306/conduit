@@ -4,6 +4,12 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+## 0.1.4
+
+- Bot (reinicio por inactividad): ya no borra la memoria fija de la conversación (`memoriaFija`), pero un dato fijado se presenta como vigente solo mientras tenga menos de 24 h; pasado ese tiempo no entra al prompt. El cierre explícito de la conversación sigue limpiándola.
+- Bot (reinicio por inactividad): no se reinicia si hay un hilo abierto, es decir, un flujo reducido vigente o una pausa del bot que todavía no vence. Con la pausa vencida o reanudada, el reinicio ocurre como antes.
+- Bot (promos y avisos): el enfriamiento de plantillas y avisos (promo, aviso de Leo, etc.) se guarda en el contexto de la conversación (claves `disparoEn:<intención>`, que no llegan al prompt) además de la memoria. Un reinicio del servicio ya no repite una promo dentro de su ventana. `markNoticesDelivered` pasa a ser asíncrono; si no se puede guardar, el turno no falla. Sin migraciones.
+
 ## 0.1.3
 
 - Bot: tras un reinicio o reconexión, `recoverPending` también retoma las conversaciones en las que el equipo ya respondió una consulta (antes solo buscaba las que terminaban con un mensaje de la clienta y esa reanudación se perdía). Misma ventana que `teamAnswerToResume`; si la consulta nueva falla, la recuperación existente sigue.
