@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from 'src/shared/prisma.service';
 import { CreateConversationDto } from './dto/CreateConversation.dto';
@@ -128,6 +129,12 @@ export function stripTeamMarker(text: string): string {
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
+import {
+  HANDOFF_AT_KEY,
+  HANDOFF_REASON_KEY,
+} from 'src/bot/handoff/handoff-defaults';
+import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
+import type { DomainEventType } from 'src/webhooks/webhook-events';
 
 @Injectable()
 export class ConversationService {
@@ -138,6 +145,7 @@ export class ConversationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly eventBus: EventBusService,
+    @Optional() private readonly webhooks?: WebhookDispatcher,
   ) {}
 
   async getOrCreate(dto: CreateConversationDto) {
@@ -381,8 +389,12 @@ export class ConversationService {
     });
   }
 
-  touchActivity(conversationId: string, connectionId?: string) {
-    return this.prisma.conversation.update({
+  touchActivity(
+    conversationId: string,
+    connectionId?: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    return client.conversation.update({
       where: { id: conversationId },
       data: {
         lastMessageAt: new Date(),
@@ -439,22 +451,48 @@ export class ConversationService {
     connectionId?: string,
     options: { waMessageId?: string; processedBy?: string } = {},
   ): Promise<{ created: boolean; message: { id: string } | null }> {
+    const row = {
+      conversationId,
+      connectionId: connectionId ?? null,
+      direction: MessageDirection.INBOUND,
+      content,
+      hasImage,
+      processedBy: options.processedBy ?? 'user',
+      waMessageId: options.waMessageId ?? null,
+    };
     let message: { id: string };
+    let deliveries: string[] = [];
     try {
-      [, message] = await this.prisma.$transaction([
-        this.touchActivity(conversationId, connectionId),
-        this.prisma.botMessage.create({
-          data: {
+      [message, deliveries] = await this.withEvent(
+        async (tx) => {
+          const conversation = await this.touchActivity(
             conversationId,
-            connectionId: connectionId ?? null,
-            direction: MessageDirection.INBOUND,
-            content,
-            hasImage,
-            processedBy: options.processedBy ?? 'user',
-            waMessageId: options.waMessageId ?? null,
-          },
-        }),
-      ]);
+            connectionId,
+            tx,
+          );
+          const saved = await tx.botMessage.create({ data: row });
+          const recorded = await this.webhooks!.recordInTx(tx, {
+            type: 'message.received',
+            tenantId: conversation.tenantId,
+            conversationId,
+            data: {
+              messageId: saved.id,
+              channel: 'whatsapp',
+              hasImage,
+              contact: conversation.phoneNumber,
+              text: content,
+            },
+          });
+          return [saved, recorded] as const;
+        },
+        async () => {
+          const [, saved] = await this.prisma.$transaction([
+            this.touchActivity(conversationId, connectionId),
+            this.prisma.botMessage.create({ data: row }),
+          ]);
+          return [saved, [] as string[]] as const;
+        },
+      );
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -465,6 +503,8 @@ export class ConversationService {
       throw error;
     }
 
+    // Sin esperar: con Redis lento no se retrasa el turno.
+    void this.webhooks?.enqueue(deliveries);
     this.eventBus.publish(EVENT_TYPES.MESSAGE_RECEIVED, {
       conversationId,
       messageId: message.id,
@@ -1096,9 +1136,32 @@ export class ConversationService {
     conversationId: string,
     dto: UpdateContextDto,
   ): Promise<void> {
-    const patch = dto.contextPatch ?? {};
+    const affectedRows = await this.writeContext(
+      this.prisma,
+      conversationId,
+      dto,
+    );
 
-    const affectedRows = await this.prisma.$executeRaw`
+    this.eventBus.publish(EVENT_TYPES.CONTEXT_UPDATED, {
+      conversationId,
+      step: dto.step,
+      intent: dto.intent,
+    });
+
+    if (affectedRows === 0) {
+      throw new NotFoundException(
+        `Conversación ${conversationId} no encontrada`,
+      );
+    }
+  }
+
+  private writeContext(
+    client: Prisma.TransactionClient,
+    conversationId: string,
+    dto: UpdateContextDto,
+  ): Promise<number> {
+    const patch = dto.contextPatch ?? {};
+    return client.$executeRaw`
     UPDATE "Conversation"
     SET
       context =
@@ -1115,18 +1178,131 @@ export class ConversationService {
 
     WHERE id = ${conversationId}
   `;
+  }
 
-    this.eventBus.publish(EVENT_TYPES.CONTEXT_UPDATED, {
-      conversationId,
-      step: dto.step,
-      intent: dto.intent,
-    });
+  /**
+   * Deja constancia de un traspaso: con `pauseMinutes`, la pausa y la marca se
+   * escriben a la vez que el evento; sin él, el bot sigue activo y solo se
+   * avisa del hecho.
+   */
+  async recordHandoff(
+    conversationId: string,
+    handoff: {
+      reason: string;
+      teamNotified: boolean;
+      pauseMinutes?: number;
+    },
+  ): Promise<void> {
+    const paused = handoff.pauseMinutes !== undefined;
+    const until = paused
+      ? new Date(Date.now() + handoff.pauseMinutes! * 60_000).toISOString()
+      : null;
+    const data = {
+      reason: handoff.reason,
+      teamNotified: handoff.teamNotified,
+      paused,
+      pausedUntil: until,
+    };
+    if (!paused) {
+      return this.emitEvent(conversationId, 'handoff.requested', data);
+    }
 
-    if (affectedRows === 0) {
-      throw new NotFoundException(
-        `Conversación ${conversationId} no encontrada`,
+    const patch = {
+      contextPatch: {
+        botPausedUntil: until,
+        botPauseReason: `Traspaso: ${handoff.reason}`,
+        [HANDOFF_AT_KEY]: new Date().toISOString(),
+        [HANDOFF_REASON_KEY]: handoff.reason,
+      },
+    };
+    const write = async (client: Prisma.TransactionClient) => {
+      if ((await this.writeContext(client, conversationId, patch)) === 0) {
+        throw new NotFoundException(
+          `Conversación ${conversationId} no encontrada`,
+        );
+      }
+    };
+    const deliveries = await this.withEvent(
+      async (tx) => {
+        await write(tx);
+        return this.recordEvent(tx, conversationId, 'handoff.requested', data);
+      },
+      async () => {
+        await write(this.prisma);
+        return [] as string[];
+      },
+    );
+    void this.webhooks?.enqueue(deliveries);
+    this.eventBus.publish(EVENT_TYPES.CONTEXT_UPDATED, { conversationId });
+  }
+
+  /**
+   * El hecho y su evento en la misma transacción. Si nadie escucha, o si
+   * registrar el evento falla, se escribe el hecho solo: avisar fuera nunca
+   * puede costar un mensaje de la clienta ni una pausa.
+   */
+  private async withEvent<T>(
+    atomic: (tx: Prisma.TransactionClient) => Promise<T>,
+    plain: () => Promise<T>,
+  ): Promise<T> {
+    if (!(await this.webhooks?.tracksDomainEvents())) return plain();
+    try {
+      return await this.prisma.$transaction(atomic, {
+        maxWait: 10_000,
+        timeout: 10_000,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw error;
+      }
+      new Logger(ConversationService.name).warn(
+        `No se pudo registrar el evento; se guarda sin él: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return plain();
+    }
+  }
+
+  /** Evento sin escritura propia. Nunca lanza: avisar no puede frenar al bot. */
+  async emitEvent(
+    conversationId: string,
+    type: DomainEventType,
+    data: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.webhooks) return;
+    try {
+      if (!(await this.webhooks.tracksDomainEvents())) return;
+      const deliveries = await this.prisma.$transaction((tx) =>
+        this.recordEvent(tx, conversationId, type, data),
+      );
+      void this.webhooks.enqueue(deliveries);
+    } catch (error) {
+      new Logger(ConversationService.name).warn(
+        `No se pudo registrar ${type} de la conversación ${conversationId}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+  }
+
+  private async recordEvent(
+    tx: Prisma.TransactionClient,
+    conversationId: string,
+    type: DomainEventType,
+    data: Record<string, unknown>,
+  ): Promise<string[]> {
+    if (!this.webhooks) return [];
+    const conversation = await tx.conversation.findUnique({
+      where: { id: conversationId },
+      select: { tenantId: true, phoneNumber: true },
+    });
+    if (!conversation) return [];
+    return this.webhooks.recordInTx(tx, {
+      type,
+      tenantId: conversation.tenantId,
+      conversationId,
+      data: { contact: conversation.phoneNumber, ...data },
+    });
   }
 
   async resetContext(conversationId: string) {

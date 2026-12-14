@@ -23,6 +23,8 @@ interface Options {
 }
 
 function build(options: Options = {}) {
+  const handoffs: { teamNotified: boolean; pauseMinutes?: number }[] = [];
+  const events: { type: string; data: unknown }[] = [];
   const paused: Array<{ minutes: number; reason: string }> = [];
   const contexts: Array<Record<string, unknown>> = [];
   const executed: unknown[] = [];
@@ -75,15 +77,29 @@ function build(options: Options = {}) {
       ),
     } as never,
     {
-      pauseBot: (_id: string, minutes: number, reason: string) => {
-        paused.push({ minutes, reason });
-        return Promise.resolve(new Date());
-      },
-      updateContext: (
+      recordHandoff: (
         _id: string,
-        patch: { contextPatch: Record<string, unknown> },
+        handoff: {
+          reason: string;
+          teamNotified: boolean;
+          pauseMinutes?: number;
+        },
       ) => {
-        contexts.push(patch.contextPatch);
+        handoffs.push(handoff);
+        if (handoff.pauseMinutes !== undefined) {
+          paused.push({
+            minutes: handoff.pauseMinutes,
+            reason: `Traspaso: ${handoff.reason}`,
+          });
+          contexts.push({
+            handoffAt: new Date().toISOString(),
+            handoffReason: handoff.reason,
+          });
+        }
+        return Promise.resolve();
+      },
+      emitEvent: (_id: string, type: string, data: unknown) => {
+        events.push({ type, data });
         return Promise.resolve();
       },
     } as never,
@@ -109,7 +125,16 @@ function build(options: Options = {}) {
       ) as never,
     ...extra,
   });
-  return { service, request, paused, contexts, executed, notified };
+  return {
+    service,
+    request,
+    paused,
+    contexts,
+    executed,
+    notified,
+    handoffs,
+    events,
+  };
 }
 
 describe('HandoffService.perform', () => {
@@ -355,5 +380,39 @@ describe('HandoffService.notifyTeam', () => {
     await expect(w.service.notifyTeam(w.request())).resolves.toBe(true);
     expect(w.notified).toHaveLength(1);
     expect(w.paused).toEqual([]);
+  });
+});
+
+describe('eventos del traspaso', () => {
+  it('un traspaso deja un solo registro, con pausa, y no un aviso aparte', async () => {
+    const w = build();
+    await w.service.perform(w.request());
+    expect(w.handoffs).toHaveLength(1);
+    expect(w.handoffs[0]).toMatchObject({ teamNotified: true });
+    expect(w.handoffs[0].pauseMinutes).toBeGreaterThan(0);
+    expect(w.events).toHaveLength(0);
+  });
+
+  it('un aviso al equipo (foto) es team.notified: ni traspaso ni pausa', async () => {
+    const w = build();
+    await w.service.notifyTeam(w.request({ reason: 'Foto de cabello' }));
+    expect(w.events).toEqual([
+      {
+        type: 'team.notified',
+        data: { reason: 'Foto de cabello', teamNotified: true },
+      },
+    ]);
+    expect(w.handoffs).toHaveLength(0);
+    expect(w.paused).toHaveLength(0);
+  });
+
+  it('si el equipo ya atiende se registra el traspaso sin pausa', async () => {
+    const w = build();
+    await w.service.perform(
+      w.request({ teamIsPresent: () => Promise.resolve(true) }),
+    );
+    expect(w.handoffs).toEqual([
+      { reason: 'Fallo técnico en crear_reserva', teamNotified: true },
+    ]);
   });
 });

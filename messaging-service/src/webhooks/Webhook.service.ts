@@ -191,16 +191,17 @@ export class WebhookService {
     );
   }
 
-  private withoutContactData<T extends { payload: Prisma.JsonValue }>(
-    eventType: string,
-    delivery: T,
-  ): T {
+  private withoutContactData<
+    T extends { payload: Prisma.JsonValue; responseBody: string | null },
+  >(eventType: string, delivery: T): T {
     const payload = delivery.payload as {
       data?: Record<string, unknown>;
     } | null;
     if (!isDomainEvent(eventType) || !payload?.data) return delivery;
     return {
       ...delivery,
+      // Un receptor puede devolver en su respuesta el cuerpo que recibió.
+      responseBody: null,
       payload: {
         ...payload,
         data: redactContactData(payload.data),

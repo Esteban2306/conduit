@@ -5,6 +5,7 @@ import { MessageStatus, Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
 import { QUEUE_NAMES } from 'src/queue/queues';
 import {
+  DomainEventType,
   newEventId,
   OutboundEvent,
   renderPayload,
@@ -66,6 +67,13 @@ export interface WebhookPayload {
     error?: string;
     meta?: unknown;
   };
+}
+
+export interface ConversationEvent {
+  type: DomainEventType;
+  tenantId: string;
+  conversationId: string;
+  data: Record<string, unknown>;
 }
 
 export interface WebhookDeliveryJob {
@@ -156,6 +164,70 @@ export class WebhookDispatcher {
   }
 
   /**
+   * ¿Hay algún endpoint que pueda recibir eventos nuevos? Mientras no lo haya,
+   * las escrituras del bot no cambian en nada. Nunca lanza.
+   */
+  async tracksDomainEvents(): Promise<boolean> {
+    try {
+      const endpoint = await this.prisma.webhookEndpoint.findFirst({
+        where: { isActive: true, payloadVersion: { gte: 2 } },
+        select: { id: true },
+      });
+      return endpoint !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Registra un evento de conversación dentro de la transacción del hecho que
+   * lo origina. Devuelve las entregas, que se encolan con `enqueue` una vez
+   * confirmada. Sin suscriptores no escribe nada. Sus errores deben propagarse:
+   * tras un fallo, Postgres ya abortó la transacción.
+   */
+  async recordInTx(
+    tx: Prisma.TransactionClient,
+    input: ConversationEvent,
+  ): Promise<string[]> {
+    const relevant = await this.subscribers(tx, input.tenantId, input.type);
+    if (relevant.length === 0) return [];
+
+    // Sin pasar por Prisma `update`: `updatedAt` cuenta como actividad.
+    const [row] = await tx.$queryRaw<Array<{ eventSequence: number }>>`
+      UPDATE "Conversation" SET "eventSequence" = "eventSequence" + 1
+      WHERE id = ${input.conversationId}
+      RETURNING "eventSequence"
+    `;
+    return this.createDeliveries(tx, relevant, {
+      id: newEventId(),
+      type: input.type,
+      tenantId: input.tenantId,
+      occurredAt: new Date(),
+      aggregateType: 'conversation',
+      aggregateId: input.conversationId,
+      sequence: row?.eventSequence ?? null,
+      data: { conversationId: input.conversationId, ...input.data },
+    });
+  }
+
+  /** Nunca lanza: lo que no se pueda encolar lo recoge el barrido. */
+  async enqueue(deliveryIds: string[]): Promise<void> {
+    for (const deliveryId of deliveryIds) {
+      try {
+        await this.webhookQueue.add(
+          'deliver',
+          { deliveryId },
+          { jobId: deliveryJobId(deliveryId) },
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Entrega ${deliveryId} sin encolar, la recogerá el barrido: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
+  /**
    * Una entrega por endpoint suscrito, cada una con su formato, y todas con
    * el mismo id de evento. Devuelve cuántas se registraron.
    */
@@ -163,8 +235,29 @@ export class WebhookDispatcher {
     event: OutboundEvent,
     messageId?: string,
   ): Promise<number> {
-    const webhooks = await this.prisma.webhookEndpoint.findMany({
-      where: { tenantId: event.tenantId, isActive: true },
+    const relevant = await this.subscribers(
+      this.prisma,
+      event.tenantId,
+      event.type,
+    );
+    // Primero todas las filas: si Redis falla, el barrido las encola después.
+    const created = await this.createDeliveries(
+      this.prisma,
+      relevant,
+      event,
+      messageId,
+    );
+    await this.enqueue(created);
+    return relevant.length;
+  }
+
+  private async subscribers(
+    client: Prisma.TransactionClient,
+    tenantId: string,
+    type: string,
+  ) {
+    const webhooks = await client.webhookEndpoint.findMany({
+      where: { tenantId, isActive: true },
       select: {
         id: true,
         events: true,
@@ -172,13 +265,19 @@ export class WebhookDispatcher {
         includeContactData: true,
       },
     });
-    const relevant = webhooks.filter((w) => subscribes(w, event.type));
-    const dispatchedAt = new Date();
+    return webhooks.filter((w) => subscribes(w, type));
+  }
 
-    // Primero todas las filas: si Redis falla, el barrido las encola después.
+  private async createDeliveries(
+    client: Prisma.TransactionClient,
+    endpoints: Awaited<ReturnType<WebhookDispatcher['subscribers']>>,
+    event: OutboundEvent,
+    messageId?: string,
+  ): Promise<string[]> {
+    const dispatchedAt = new Date();
     const created: string[] = [];
-    for (const webhook of relevant) {
-      const delivery = await this.prisma.webhookDelivery.create({
+    for (const webhook of endpoints) {
+      const delivery = await client.webhookDelivery.create({
         data: {
           webhookId: webhook.id,
           ...(messageId && { messageId }),
@@ -194,19 +293,6 @@ export class WebhookDispatcher {
       });
       created.push(delivery.id);
     }
-    for (const deliveryId of created) {
-      try {
-        await this.webhookQueue.add(
-          'deliver',
-          { deliveryId },
-          { jobId: deliveryJobId(deliveryId) },
-        );
-      } catch (error) {
-        this.logger.warn(
-          `Entrega ${deliveryId} sin encolar, la recogerá el barrido: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
-    return relevant.length;
+    return created;
   }
 }
