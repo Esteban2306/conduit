@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { maskPhone } from 'src/shared/security/mask-phone';
 import {
@@ -15,12 +16,16 @@ import { PrismaService } from 'src/shared/prisma.service';
 import { CreateWhatsAppConnectionDto } from './dto/create-whatsapp-connection.dto';
 import { resolveUniqueKey, slugifyKey } from 'src/shared/stable-key';
 import * as QRCode from 'qrcode';
+import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
 
 @Injectable()
 export class WhatsAppConnectionService {
   private readonly logger = new Logger(WhatsAppConnectionService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly webhooks?: WebhookDispatcher,
+  ) {}
 
   async create(tenantId: string, dto: CreateWhatsAppConnectionDto) {
     const key = await this.resolveKey(tenantId, dto.key, dto.name);
@@ -271,10 +276,12 @@ export class WhatsAppConnectionService {
     status: WhatsAppConnectionStatus,
     data: Prisma.WhatsAppConnectionUpdateInput = {},
   ) {
-    return this.prisma.whatsAppConnection.update({
-      where: { id },
-      data: { ...data, status },
-    });
+    return this.writeStatus(id, (client) =>
+      client.whatsAppConnection.update({
+        where: { id },
+        data: { ...data, status },
+      }),
+    );
   }
 
   updatePhone(id: string, phoneNumber: string | null) {
@@ -291,14 +298,16 @@ export class WhatsAppConnectionService {
       margin: 2,
     });
 
-    await this.prisma.whatsAppConnection.update({
-      where: { id: connectionId },
-      data: {
-        lastQr: qrImageBase64,
-        status: 'CONNECTING',
-        updatedAt: new Date(),
-      },
-    });
+    await this.writeStatus(connectionId, (client) =>
+      client.whatsAppConnection.update({
+        where: { id: connectionId },
+        data: {
+          lastQr: qrImageBase64,
+          status: 'CONNECTING',
+          updatedAt: new Date(),
+        },
+      }),
+    );
   }
 
   findByPhoneNumber(tenantId: string, phoneNumber: string) {
@@ -320,10 +329,12 @@ export class WhatsAppConnectionService {
     };
 
     try {
-      await this.prisma.whatsAppConnection.update({
-        where: { id },
-        data: { ...base, phoneNumber },
-      });
+      await this.writeStatus(id, (client) =>
+        client.whatsAppConnection.update({
+          where: { id },
+          data: { ...base, phoneNumber },
+        }),
+      );
       return { numberConflict: false };
     } catch (err) {
       if (
@@ -336,10 +347,9 @@ export class WhatsAppConnectionService {
             `la conexión ${id} queda conectada sin guardar el número. ` +
             `Fusiónala con POST whatsapp/connections/:keepId/adopt/:retireId.`,
         );
-        await this.prisma.whatsAppConnection.update({
-          where: { id },
-          data: base,
-        });
+        await this.writeStatus(id, (client) =>
+          client.whatsAppConnection.update({ where: { id }, data: base }),
+        );
         return { numberConflict: true };
       }
       throw err;
@@ -352,12 +362,71 @@ export class WhatsAppConnectionService {
     status: WhatsAppConnectionStatus,
     data: Prisma.WhatsAppConnectionUpdateManyMutationInput = {},
   ) {
-    const { count } = await this.prisma.whatsAppConnection.updateMany({
-      where: { id, tenantId },
-      data: { ...data, status },
-    });
+    const { count } = await this.writeStatus(id, (client) =>
+      client.whatsAppConnection.updateMany({
+        where: { id, tenantId },
+        data: { ...data, status },
+      }),
+    );
     if (!count)
       throw new NotFoundException('Conexión de WhatsApp no encontrada.');
     return this.prisma.whatsAppConnection.findUniqueOrThrow({ where: { id } });
+  }
+
+  /**
+   * Escribe el estado y, si de verdad cambió, deja `connection.status` en la
+   * misma transacción. El cuerpo se arma campo a campo: la fila lleva el QR de
+   * emparejamiento y no puede salir de aquí.
+   */
+  private async writeStatus<T>(
+    id: string,
+    write: (client: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const webhooks = this.webhooks;
+    if (!webhooks || !(await webhooks.tracksDomainEvents())) {
+      return write(this.prisma);
+    }
+    try {
+      const [result, deliveries] = await this.prisma.$transaction(
+        async (tx) => {
+          const [before] = await tx.$queryRaw<Array<{ status: string }>>`
+            SELECT status::text AS status FROM "WhatsAppConnection"
+            WHERE id = ${id} FOR UPDATE
+          `;
+          const written = await write(tx);
+          const after = await tx.whatsAppConnection.findUnique({
+            where: { id },
+            select: { tenantId: true, status: true },
+          });
+          const changed = before && after && before.status !== after.status;
+          const recorded = changed
+            ? await webhooks.recordConnectionInTx(tx, {
+                tenantId: after.tenantId,
+                connectionId: id,
+                data: {
+                  status: after.status,
+                  previousStatus: before.status,
+                },
+              })
+            : [];
+          return [written, recorded] as const;
+        },
+        { maxWait: 10_000, timeout: 10_000 },
+      );
+      void webhooks.enqueue(deliveries);
+      return result;
+    } catch (error) {
+      // Un duplicado de número lo resuelve quien llama.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw error;
+      }
+      this.logger.warn(
+        `No se pudo registrar el estado de la conexión ${id}; se guarda sin evento: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return write(this.prisma);
+    }
   }
 }

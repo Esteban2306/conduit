@@ -406,13 +406,21 @@ export class BotRouter {
     for (const [id, entry] of this.sweepCounts) {
       if (now - entry.since > SWEEP_WINDOW_MS) this.sweepCounts.delete(id);
     }
-    return this.recoverPending(connectionId, botConfigId, tenantId, (c) => {
-      if (this.processingConversations.has(c.id)) return false;
-      const entry = this.sweepCounts.get(c.id) ?? { n: 0, since: now };
-      if (entry.n >= SWEEP_MAX_PER_WINDOW) return false;
-      this.sweepCounts.set(c.id, { n: entry.n + 1, since: entry.since });
-      return true;
-    });
+    return this.recoverPending(
+      connectionId,
+      botConfigId,
+      tenantId,
+      (c, takeover) => {
+        if (this.processingConversations.has(c.id)) return false;
+        const entry = this.sweepCounts.get(c.id) ?? { n: 0, since: now };
+        if (entry.n >= SWEEP_MAX_PER_WINDOW) {
+          void this.conversationService.reportStalled(c.id, entry.n, takeover);
+          return false;
+        }
+        this.sweepCounts.set(c.id, { n: entry.n + 1, since: entry.since });
+        return true;
+      },
+    );
   }
 
   private readonly sweepCounts = new Map<
@@ -424,7 +432,10 @@ export class BotRouter {
     connectionId: string,
     botConfigId: string,
     tenantId: string,
-    accept: (conversation: { id: string }) => boolean = () => true,
+    accept: (
+      conversation: { id: string },
+      takeoverMinutes: number,
+    ) => boolean = () => true,
   ): Promise<number> {
     const botConfig = await this.botConfigService.getConfigForRouting(
       botConfigId,
@@ -462,7 +473,7 @@ export class BotRouter {
       ...new Map(
         [...withPending, ...withTeamResume].map((c) => [c.id, c]),
       ).values(),
-    ].filter(accept);
+    ].filter((c) => accept(c, botConfig.humanTakeoverMinutes ?? 10));
     const baseDelay = (botConfig.botResponseDelaySeconds ?? 15) * 1000;
 
     conversations.forEach((conversation, index) => {
@@ -498,7 +509,7 @@ export class BotRouter {
   ): Promise<void> {
     const conversation =
       await this.conversationService.findById(conversationId);
-    await this.conversationService.resumeBot(conversationId);
+    await this.conversationService.resumeBot(conversationId, 'panel');
     await this.conversationService.restoreIgnoredSinceLastReply(conversationId);
     await this.conversationService.updateContext(conversationId, {
       contextPatch: { [AWAITING_ADVICE_KEY]: null },

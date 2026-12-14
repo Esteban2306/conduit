@@ -124,6 +124,7 @@ export class ConversationAdminController {
       conversationId,
       dto.minutes,
       dto.reason ?? 'Pausado desde el panel',
+      'panel',
     );
     return { conversationId, botPausedUntil: until };
   }

@@ -123,6 +123,7 @@ export class HardRulesService {
         turn.conversationId,
         SILENCE_MINUTES,
         'Abuso reiterado',
+        'abuse',
       );
       await this.conversationService.updateContext(turn.conversationId, {
         contextPatch: { abuseAt: nowIso },
@@ -153,6 +154,7 @@ export class HardRulesService {
       turn.conversationId,
       SILENCE_MINUTES,
       `Spam (${hit.reason})`,
+      'spam',
     );
     const previous = turn.context.spamNotifiedAt;
     const notified =

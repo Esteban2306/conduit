@@ -136,6 +136,55 @@ describe('el evento nunca cuesta el hecho', () => {
   });
 });
 
+const everything = {
+  events: [
+    'conversation.closed',
+    'conversation.restarted',
+    'bot.paused',
+    'handoff.claimed',
+  ],
+  payloadVersion: 2,
+};
+
+describe('conversación y pausa', () => {
+  it('una pausa del panel lleva el código y deja el texto libre redactable', async () => {
+    const w = world(everything);
+    await w.service.pauseBot('c1', 30, 'llamar a Ana', 'panel');
+    expect(w.deliveries[0].payload).toMatchObject({
+      type: 'bot.paused',
+      data: { source: 'panel', text: 'llamar a Ana' },
+    });
+  });
+
+  it('una pausa automática no lleva texto', async () => {
+    const w = world(everything);
+    await w.service.pauseBot('c1', 30, 'Spam (x)', 'spam');
+    expect(w.deliveries[0].payload.data).not.toHaveProperty('text');
+  });
+
+  it('empezar de cero emite restarted', async () => {
+    const w = world(everything);
+    await w.service.resetConversation('c1', new Date());
+    expect(w.deliveries[0].eventType).toBe('conversation.restarted');
+  });
+
+  it('el traspaso solo se toma si la marca cambió una fila', async () => {
+    const w = world(everything);
+    w.tx.$executeRaw.mockResolvedValueOnce(0);
+    await w.service.claimHandoff('c1');
+    expect(w.deliveries).toHaveLength(0);
+    await w.service.claimHandoff('c1');
+    expect(w.deliveries[0].eventType).toBe('handoff.claimed');
+  });
+
+  it('sin suscriptores no se marca nada en el contexto', async () => {
+    const w = world({ events: ['*'], payloadVersion: 1 });
+    await w.service.claimHandoff('c1');
+    await w.service.reportStalled('c1', 3, 10);
+    expect(w.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
 describe('handoff.requested', () => {
   it('pausa, marca y evento van en la misma transacción', async () => {
     const w = world(subscribed);

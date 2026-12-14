@@ -47,6 +47,8 @@ const EXCLUDED = new Set([
   'optedOutAt',
   'handoffAt',
   'handoffReason',
+  'handoffClaimedFor',
+  'stalledAt',
   'failureStreaks',
   'closedAt',
   'aiFallbackNotified',

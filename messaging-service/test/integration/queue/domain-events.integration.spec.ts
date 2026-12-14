@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
+import { WhatsAppConnectionService } from 'src/channels/whatsapp/WhatsAppConnection.service';
 import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
 import { isolatedInfra } from '../../helpers/isolated-env';
 import { createTestPrisma } from '../../helpers/prisma.helper';
@@ -14,6 +15,7 @@ suite('Eventos de conversación contra la base aislada', () => {
   const queued: string[] = [];
   let prisma: PrismaClient;
   let service: ConversationService;
+  let connections: WhatsAppConnectionService;
   let conversationId: string;
 
   const deliveries = () =>
@@ -40,6 +42,7 @@ suite('Eventos de conversación contra la base aislada', () => {
       { publish: jest.fn() } as never,
       dispatcher,
     );
+    connections = new WhatsAppConnectionService(prisma as never, dispatcher);
     await prisma.tenant.create({
       data: { id: tenantId, name: tenantId, slug: tenantId },
     });
@@ -56,7 +59,18 @@ suite('Eventos de conversación contra la base aislada', () => {
         tenantId,
         url: 'https://receptor.example/hooks',
         secret: 's',
-        events: ['message.received', 'handoff.requested', 'team.notified'],
+        events: [
+          'message.received',
+          'handoff.requested',
+          'team.notified',
+          'handoff.claimed',
+          'conversation.stalled',
+          'conversation.restarted',
+          'conversation.closed',
+          'bot.paused',
+          'bot.resumed',
+          'connection.status',
+        ],
         payloadVersion: 2,
       },
     });
@@ -69,6 +83,7 @@ suite('Eventos de conversación contra la base aislada', () => {
     await prisma.webhookEndpoint.deleteMany({ where: { tenantId } });
     await prisma.botMessage.deleteMany({ where: { conversationId } });
     await prisma.conversation.deleteMany({ where: { tenantId } });
+    await prisma.whatsAppConnection.deleteMany({ where: { tenantId } });
     await prisma.botConfig.deleteMany({ where: { tenantId } });
     await prisma.tenant.deleteMany({ where: { id: tenantId } });
     await prisma.$disconnect();
@@ -127,5 +142,81 @@ suite('Eventos de conversación contra la base aislada', () => {
       ['handoff.requested', 2],
       ['team.notified', 3],
     ]);
+  });
+
+  const types = async () => (await deliveries()).map((d) => d.eventType);
+  const count = async (type: string) =>
+    (await types()).filter((t) => t === type).length;
+
+  it('el traspaso se toma una sola vez, con la primera respuesta del equipo', async () => {
+    await service.saveHumanOutbound(conversationId, 'hola, soy del equipo');
+    await service.saveHumanOutbound(conversationId, 'otra');
+    expect(await count('handoff.claimed')).toBe(1);
+  });
+
+  it('pausa y reanudación desde el panel', async () => {
+    await service.resumeBot(conversationId, 'panel');
+    await service.pauseBot(conversationId, 30, 'nota', 'panel');
+    await service.resumeBot(conversationId, 'panel');
+    await service.resumeBot(conversationId, 'panel');
+    expect(await count('bot.paused')).toBe(1);
+    // La primera reanuda la pausa del traspaso; la última no tenía pausa.
+    expect(await count('bot.resumed')).toBe(2);
+  });
+
+  it('stalled: ni en pausa ni con el equipo presente, y una vez por episodio', async () => {
+    await service.pauseBot(conversationId, 30, 'x', 'spam');
+    await service.reportStalled(conversationId, 3, 0);
+    expect(await count('conversation.stalled')).toBe(0);
+    await service.resumeBot(conversationId);
+    await service.reportStalled(conversationId, 3, 10);
+    expect(await count('conversation.stalled')).toBe(0);
+    await service.reportStalled(conversationId, 3, 0);
+    await service.reportStalled(conversationId, 3, 0);
+    expect(await count('conversation.stalled')).toBe(1);
+    await prisma.botMessage.create({
+      data: { conversationId, direction: 'OUTBOUND', content: 'respuesta' },
+    });
+    await service.reportStalled(conversationId, 3, 0);
+    expect(await count('conversation.stalled')).toBe(2);
+  });
+
+  it('reinicio y cierre, y la secuencia de la conversación no se repite', async () => {
+    await service.resetConversation(conversationId, new Date());
+    await service.close(conversationId, 'COMPLETED');
+    expect(await count('conversation.restarted')).toBe(1);
+    expect(await count('conversation.closed')).toBe(1);
+    const sequences = (await deliveries()).map(
+      (d) => (d.payload as { sequence: number }).sequence,
+    );
+    expect(sequences).toEqual(sequences.map((_, i) => i + 1));
+  });
+
+  it('el estado de una conexión solo se emite al cambiar, sin el QR', async () => {
+    const connection = await prisma.whatsAppConnection.create({
+      data: { tenantId, name: 'línea' },
+    });
+    await connections.updateQR(connection.id, 'codigo-de-emparejamiento');
+    await connections.updateQR(connection.id, 'otro-codigo');
+    await connections.markConnected(connection.id, '573009998877');
+    await connections.disconnect(connection.id, tenantId);
+
+    const rows = (await deliveries()).filter(
+      (d) => d.eventType === 'connection.status',
+    );
+    expect(
+      rows.map((d) => {
+        const body = d.payload as {
+          sequence: number;
+          data: Record<string, unknown>;
+        };
+        return [body.sequence, body.data.status];
+      }),
+    ).toEqual([
+      [1, 'CONNECTING'],
+      [2, 'CONNECTED'],
+      [3, 'DISCONNECTED'],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('data:image');
   });
 });

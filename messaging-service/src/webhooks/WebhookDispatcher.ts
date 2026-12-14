@@ -185,28 +185,71 @@ export class WebhookDispatcher {
    * confirmada. Sin suscriptores no escribe nada. Sus errores deben propagarse:
    * tras un fallo, Postgres ya abortó la transacción.
    */
-  async recordInTx(
+  recordInTx(
     tx: Prisma.TransactionClient,
     input: ConversationEvent,
   ): Promise<string[]> {
-    const relevant = await this.subscribers(tx, input.tenantId, input.type);
+    // Sin pasar por Prisma `update`: `updatedAt` cuenta como actividad.
+    return this.record(
+      tx,
+      {
+        type: input.type,
+        tenantId: input.tenantId,
+        aggregateType: 'conversation',
+        aggregateId: input.conversationId,
+        data: { conversationId: input.conversationId, ...input.data },
+      },
+      () => tx.$queryRaw`
+        UPDATE "Conversation" SET "eventSequence" = "eventSequence" + 1
+        WHERE id = ${input.conversationId}
+        RETURNING "eventSequence"
+      `,
+    );
+  }
+
+  /** Igual que `recordInTx`, para el estado de una conexión de canal. */
+  recordConnectionInTx(
+    tx: Prisma.TransactionClient,
+    input: {
+      tenantId: string;
+      connectionId: string;
+      data: Record<string, unknown>;
+    },
+  ): Promise<string[]> {
+    return this.record(
+      tx,
+      {
+        type: 'connection.status',
+        tenantId: input.tenantId,
+        aggregateType: 'connection',
+        aggregateId: input.connectionId,
+        data: { connectionId: input.connectionId, ...input.data },
+      },
+      () => tx.$queryRaw`
+        UPDATE "WhatsAppConnection" SET "eventSequence" = "eventSequence" + 1
+        WHERE id = ${input.connectionId}
+        RETURNING "eventSequence"
+      `,
+    );
+  }
+
+  private async record(
+    tx: Prisma.TransactionClient,
+    event: Pick<
+      OutboundEvent,
+      'type' | 'tenantId' | 'aggregateType' | 'aggregateId' | 'data'
+    >,
+    nextSequence: () => PromiseLike<unknown>,
+  ): Promise<string[]> {
+    const relevant = await this.subscribers(tx, event.tenantId, event.type);
     if (relevant.length === 0) return [];
 
-    // Sin pasar por Prisma `update`: `updatedAt` cuenta como actividad.
-    const [row] = await tx.$queryRaw<Array<{ eventSequence: number }>>`
-      UPDATE "Conversation" SET "eventSequence" = "eventSequence" + 1
-      WHERE id = ${input.conversationId}
-      RETURNING "eventSequence"
-    `;
+    const [row] = (await nextSequence()) as Array<{ eventSequence: number }>;
     return this.createDeliveries(tx, relevant, {
+      ...event,
       id: newEventId(),
-      type: input.type,
-      tenantId: input.tenantId,
       occurredAt: new Date(),
-      aggregateType: 'conversation',
-      aggregateId: input.conversationId,
       sequence: row?.eventSequence ?? null,
-      data: { conversationId: input.conversationId, ...input.data },
     });
   }
 
