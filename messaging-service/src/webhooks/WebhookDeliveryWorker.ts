@@ -12,6 +12,7 @@ import * as https from 'node:https';
 import * as crypto from 'crypto';
 import { PrismaService } from 'src/shared/prisma.service';
 import { QUEUE_NAMES } from 'src/queue/queues';
+import { redeliveryOfJob } from './webhook-jobs';
 import type { WebhookDeliveryJob } from './WebhookDispatcher';
 import {
   assertSafeOutboundUrl,
@@ -63,9 +64,14 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
       this.logger.error(
         `Webhook ${job.data.deliveryId} abandonado tras ${job.attemptsMade} intento(s): ${error.message}`,
       );
+      // Un job viejo que se agota no marca una entrega recibida ni reenviada.
       this.prisma.webhookDelivery
-        .update({
-          where: { id: job.data.deliveryId },
+        .updateMany({
+          where: {
+            id: job.data.deliveryId,
+            deliveredAt: null,
+            redeliveries: redeliveryOfJob(job.id),
+          },
           data: { failedAt: new Date() },
         })
         .catch(() => {});
@@ -150,6 +156,7 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         httpStatus,
         responseBody,
         deliveredAt: delivered ? new Date() : null,
+        ...(delivered && { failedAt: null }),
       },
     });
 

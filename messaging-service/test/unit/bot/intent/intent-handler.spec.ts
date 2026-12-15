@@ -106,6 +106,23 @@ function build(
       contexts.push(patch.contextPatch);
       return Promise.resolve();
     },
+    recordHandoff: (
+      _id: string,
+      handoff: { reason: string; pauseMinutes?: number },
+    ) => {
+      if (handoff.pauseMinutes !== undefined) {
+        paused.push({
+          minutes: handoff.pauseMinutes,
+          reason: `Traspaso: ${handoff.reason}`,
+        });
+        contexts.push({
+          handoffAt: new Date().toISOString(),
+          handoffReason: handoff.reason,
+        });
+      }
+      return Promise.resolve();
+    },
+    emitEvent: () => Promise.resolve(),
     ignorePending: (ids: string[]) => {
       ignored.push(...ids);
       return Promise.resolve();

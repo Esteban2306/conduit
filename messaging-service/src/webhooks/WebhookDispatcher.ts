@@ -4,6 +4,14 @@ import { Queue } from 'bullmq';
 import { MessageStatus, Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/prisma.service';
 import { QUEUE_NAMES } from 'src/queue/queues';
+import {
+  DomainEventType,
+  newEventId,
+  OutboundEvent,
+  renderPayload,
+  subscribes,
+} from './webhook-events';
+import { deliveryJobId } from './webhook-jobs';
 
 /**
  * Solo se notifican estados terminales: el integrador recibe un único
@@ -61,6 +69,13 @@ export interface WebhookPayload {
   };
 }
 
+export interface ConversationEvent {
+  type: DomainEventType;
+  tenantId: string;
+  conversationId: string;
+  data: Record<string, unknown>;
+}
+
 export interface WebhookDeliveryJob {
   deliveryId: string;
 }
@@ -90,49 +105,28 @@ export class WebhookDispatcher {
       });
       if (!message) return;
 
-      const webhooks = await this.prisma.webhookEndpoint.findMany({
-        where: { tenantId: message.tenantId, isActive: true },
-        select: { id: true, events: true },
-      });
-
-      const relevant = webhooks.filter((w) => {
-        const events = Array.isArray(w.events) ? (w.events as string[]) : [];
-        return events.includes(event) || events.includes('*');
-      });
-      if (relevant.length === 0) return;
-
-      const payload: WebhookPayload = {
-        event,
-        timestamp: new Date().toISOString(),
-        data: {
-          messageId: message.id,
-          channel: message.channel,
-          recipient: message.recipient,
-          status: EVENT_STATUS[event],
-          provider: message.provider ?? undefined,
-          providerMessageId: message.providerMessageId ?? undefined,
-          error: message.lastError ?? undefined,
-          meta: message.meta ?? undefined,
-        },
-      };
-
-      for (const webhook of relevant) {
-        const delivery = await this.prisma.webhookDelivery.create({
+      await this.publish(
+        {
+          id: newEventId(),
+          type: event,
+          tenantId: message.tenantId,
+          occurredAt: message.resolvedAt ?? new Date(),
+          aggregateType: 'message',
+          aggregateId: message.id,
+          sequence: null,
           data: {
-            webhookId: webhook.id,
             messageId: message.id,
-            eventType: event,
-            payload: payload as unknown as Prisma.InputJsonValue,
-            attempts: 0,
+            channel: message.channel,
+            recipient: message.recipient,
+            status: EVENT_STATUS[event],
+            provider: message.provider ?? undefined,
+            providerMessageId: message.providerMessageId ?? undefined,
+            error: message.lastError ?? undefined,
+            meta: message.meta ?? undefined,
           },
-        });
-
-        await this.webhookQueue.add(
-          'deliver',
-          { deliveryId: delivery.id },
-          { jobId: `wh-${delivery.id}` },
-        );
-      }
+        },
+        message.id,
+      );
     } catch (error) {
       this.logger.error(
         `No fue posible registrar el webhook ${event} del mensaje ${messageId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -151,41 +145,197 @@ export class WebhookDispatcher {
     data: Record<string, unknown>,
   ): Promise<number> {
     try {
-      const webhooks = await this.prisma.webhookEndpoint.findMany({
-        where: { tenantId, isActive: true },
-        select: { id: true, events: true },
-      });
-      const relevant = webhooks.filter((w) => {
-        const events = Array.isArray(w.events) ? (w.events as string[]) : [];
-        return events.includes(event) || events.includes('*');
-      });
-      const payload = {
-        event,
-        timestamp: new Date().toISOString(),
+      return await this.publish({
+        id: newEventId(),
+        type: event,
+        tenantId,
+        occurredAt: new Date(),
+        aggregateType: 'system',
+        aggregateId: tenantId,
+        sequence: null,
         data,
-      };
-
-      for (const webhook of relevant) {
-        const delivery = await this.prisma.webhookDelivery.create({
-          data: {
-            webhookId: webhook.id,
-            eventType: event,
-            payload: payload as unknown as Prisma.InputJsonValue,
-            attempts: 0,
-          },
-        });
-        await this.webhookQueue.add(
-          'deliver',
-          { deliveryId: delivery.id },
-          { jobId: `wh-${delivery.id}` },
-        );
-      }
-      return relevant.length;
+      });
     } catch (error) {
       this.logger.error(
         `No fue posible registrar el webhook ${event} del tenant ${tenantId}: ${error instanceof Error ? error.message : String(error)}`,
       );
       return 0;
     }
+  }
+
+  /**
+   * ¿Hay algún endpoint que pueda recibir eventos nuevos? Mientras no lo haya,
+   * las escrituras del bot no cambian en nada. Nunca lanza.
+   */
+  async tracksDomainEvents(): Promise<boolean> {
+    try {
+      const endpoint = await this.prisma.webhookEndpoint.findFirst({
+        where: { isActive: true, payloadVersion: { gte: 2 } },
+        select: { id: true },
+      });
+      return endpoint !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Registra un evento de conversación dentro de la transacción del hecho que
+   * lo origina. Devuelve las entregas, que se encolan con `enqueue` una vez
+   * confirmada. Sin suscriptores no escribe nada. Sus errores deben propagarse:
+   * tras un fallo, Postgres ya abortó la transacción.
+   */
+  recordInTx(
+    tx: Prisma.TransactionClient,
+    input: ConversationEvent,
+  ): Promise<string[]> {
+    // Sin pasar por Prisma `update`: `updatedAt` cuenta como actividad.
+    return this.record(
+      tx,
+      {
+        type: input.type,
+        tenantId: input.tenantId,
+        aggregateType: 'conversation',
+        aggregateId: input.conversationId,
+        data: { conversationId: input.conversationId, ...input.data },
+      },
+      () => tx.$queryRaw`
+        UPDATE "Conversation" SET "eventSequence" = "eventSequence" + 1
+        WHERE id = ${input.conversationId}
+        RETURNING "eventSequence"
+      `,
+    );
+  }
+
+  /** Igual que `recordInTx`, para el estado de una conexión de canal. */
+  recordConnectionInTx(
+    tx: Prisma.TransactionClient,
+    input: {
+      tenantId: string;
+      connectionId: string;
+      data: Record<string, unknown>;
+    },
+  ): Promise<string[]> {
+    return this.record(
+      tx,
+      {
+        type: 'connection.status',
+        tenantId: input.tenantId,
+        aggregateType: 'connection',
+        aggregateId: input.connectionId,
+        data: { connectionId: input.connectionId, ...input.data },
+      },
+      () => tx.$queryRaw`
+        UPDATE "WhatsAppConnection" SET "eventSequence" = "eventSequence" + 1
+        WHERE id = ${input.connectionId}
+        RETURNING "eventSequence"
+      `,
+    );
+  }
+
+  private async record(
+    tx: Prisma.TransactionClient,
+    event: Pick<
+      OutboundEvent,
+      'type' | 'tenantId' | 'aggregateType' | 'aggregateId' | 'data'
+    >,
+    nextSequence: () => PromiseLike<unknown>,
+  ): Promise<string[]> {
+    const relevant = await this.subscribers(tx, event.tenantId, event.type);
+    if (relevant.length === 0) return [];
+
+    const [row] = (await nextSequence()) as Array<{ eventSequence: number }>;
+    return this.createDeliveries(tx, relevant, {
+      ...event,
+      id: newEventId(),
+      occurredAt: new Date(),
+      sequence: row?.eventSequence ?? null,
+    });
+  }
+
+  /** Nunca lanza: lo que no se pueda encolar lo recoge el barrido. */
+  async enqueue(deliveryIds: string[]): Promise<void> {
+    for (const deliveryId of deliveryIds) {
+      try {
+        await this.webhookQueue.add(
+          'deliver',
+          { deliveryId },
+          { jobId: deliveryJobId(deliveryId) },
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Entrega ${deliveryId} sin encolar, la recogerá el barrido: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Una entrega por endpoint suscrito, cada una con su formato, y todas con
+   * el mismo id de evento. Devuelve cuántas se registraron.
+   */
+  private async publish(
+    event: OutboundEvent,
+    messageId?: string,
+  ): Promise<number> {
+    const relevant = await this.subscribers(
+      this.prisma,
+      event.tenantId,
+      event.type,
+    );
+    // Primero todas las filas: si Redis falla, el barrido las encola después.
+    const created = await this.createDeliveries(
+      this.prisma,
+      relevant,
+      event,
+      messageId,
+    );
+    await this.enqueue(created);
+    return relevant.length;
+  }
+
+  private async subscribers(
+    client: Prisma.TransactionClient,
+    tenantId: string,
+    type: string,
+  ) {
+    const webhooks = await client.webhookEndpoint.findMany({
+      where: { tenantId, isActive: true },
+      select: {
+        id: true,
+        events: true,
+        payloadVersion: true,
+        includeContactData: true,
+      },
+    });
+    return webhooks.filter((w) => subscribes(w, type));
+  }
+
+  private async createDeliveries(
+    client: Prisma.TransactionClient,
+    endpoints: Awaited<ReturnType<WebhookDispatcher['subscribers']>>,
+    event: OutboundEvent,
+    messageId?: string,
+  ): Promise<string[]> {
+    const dispatchedAt = new Date();
+    const created: string[] = [];
+    for (const webhook of endpoints) {
+      const delivery = await client.webhookDelivery.create({
+        data: {
+          webhookId: webhook.id,
+          ...(messageId && { messageId }),
+          eventId: event.id,
+          eventType: event.type,
+          payload: renderPayload(
+            webhook,
+            event,
+            dispatchedAt,
+          ) as Prisma.InputJsonValue,
+          attempts: 0,
+        },
+      });
+      created.push(delivery.id);
+    }
+    return created;
   }
 }

@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from 'src/shared/prisma.service';
 import { CreateConversationDto } from './dto/CreateConversation.dto';
@@ -21,6 +22,9 @@ import { EventBusService } from 'src/infra/events/event.service';
 import { EVENT_TYPES } from 'src/infra/events/constants/event.types';
 import { PINNED_MEMORY_KEY, pinEntry } from './pinned-memory';
 import {
+  AWAITING_ADVICE_KEY,
+  AWAITING_TEAM_KEY,
+  AWAITING_TEAM_MAX_MS,
   SILENT_RESUME_KEY,
   TEAM_ANSWER_KEY,
   TEAM_ANSWER_RESUME_MS,
@@ -128,6 +132,20 @@ export function stripTeamMarker(text: string): string {
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
+import {
+  HANDOFF_AT_KEY,
+  HANDOFF_REASON_KEY,
+} from 'src/bot/handoff/handoff-defaults';
+import { WebhookDispatcher } from 'src/webhooks/WebhookDispatcher';
+import type { DomainEventType } from 'src/webhooks/webhook-events';
+
+/** Quién pausó el bot fuera de un traspaso (código, nunca texto libre). */
+export type PauseSource = 'panel' | 'abuse' | 'spam' | 'rate_limit';
+
+/** Un traspaso más viejo que esto ya no se da por «tomado». */
+const CLAIM_WINDOW_MS = 24 * 60 * 60_000;
+/** Menos de esto sin responder es el ritmo normal (debounce, «escribiendo»). */
+const STALLED_MIN_AGE_MS = 10 * 60_000;
 
 @Injectable()
 export class ConversationService {
@@ -138,6 +156,7 @@ export class ConversationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly eventBus: EventBusService,
+    @Optional() private readonly webhooks?: WebhookDispatcher,
   ) {}
 
   async getOrCreate(dto: CreateConversationDto) {
@@ -152,7 +171,7 @@ export class ConversationService {
 
     if (existing) {
       if (existing.status === ConversationStatus.ACTIVE) return existing;
-      return this.prisma.conversation.update({
+      const reopened = await this.prisma.conversation.update({
         where: { id: existing.id },
         data: {
           status: ConversationStatus.ACTIVE,
@@ -160,6 +179,15 @@ export class ConversationService {
           ...(dto.connectionId && { lastConnectionId: dto.connectionId }),
         },
       });
+      if (
+        existing.status === ConversationStatus.COMPLETED ||
+        existing.status === ConversationStatus.ABANDONED
+      ) {
+        await this.emitEvent(existing.id, 'conversation.opened', {
+          reason: 'reopened',
+        });
+      }
+      return reopened;
     }
 
     this.logger.log(
@@ -178,6 +206,9 @@ export class ConversationService {
       },
     });
 
+    await this.emitEvent(conversation.id, 'conversation.opened', {
+      reason: 'new',
+    });
     this.eventBus.publish(
       EVENT_TYPES.CONVERSATION_CREATED,
       {
@@ -254,6 +285,7 @@ export class ConversationService {
     await this.updateContext(conversationId, {
       contextPatch: { [TEAM_ACTIVITY_KEY]: at.toISOString() },
     });
+    await this.claimHandoff(conversationId);
   }
 
   async teamAnswerToResume(
@@ -338,6 +370,7 @@ export class ConversationService {
         },
       }),
     ]);
+    await this.claimHandoff(conversationId);
 
     return message;
   }
@@ -381,8 +414,12 @@ export class ConversationService {
     });
   }
 
-  touchActivity(conversationId: string, connectionId?: string) {
-    return this.prisma.conversation.update({
+  touchActivity(
+    conversationId: string,
+    connectionId?: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    return client.conversation.update({
       where: { id: conversationId },
       data: {
         lastMessageAt: new Date(),
@@ -439,22 +476,48 @@ export class ConversationService {
     connectionId?: string,
     options: { waMessageId?: string; processedBy?: string } = {},
   ): Promise<{ created: boolean; message: { id: string } | null }> {
+    const row = {
+      conversationId,
+      connectionId: connectionId ?? null,
+      direction: MessageDirection.INBOUND,
+      content,
+      hasImage,
+      processedBy: options.processedBy ?? 'user',
+      waMessageId: options.waMessageId ?? null,
+    };
     let message: { id: string };
+    let deliveries: string[] = [];
     try {
-      [, message] = await this.prisma.$transaction([
-        this.touchActivity(conversationId, connectionId),
-        this.prisma.botMessage.create({
-          data: {
+      [message, deliveries] = await this.withEvent(
+        async (tx) => {
+          const conversation = await this.touchActivity(
             conversationId,
-            connectionId: connectionId ?? null,
-            direction: MessageDirection.INBOUND,
-            content,
-            hasImage,
-            processedBy: options.processedBy ?? 'user',
-            waMessageId: options.waMessageId ?? null,
-          },
-        }),
-      ]);
+            connectionId,
+            tx,
+          );
+          const saved = await tx.botMessage.create({ data: row });
+          const recorded = await this.webhooks!.recordInTx(tx, {
+            type: 'message.received',
+            tenantId: conversation.tenantId,
+            conversationId,
+            data: {
+              messageId: saved.id,
+              channel: 'whatsapp',
+              hasImage,
+              contact: conversation.phoneNumber,
+              text: content,
+            },
+          });
+          return [saved, recorded] as const;
+        },
+        async () => {
+          const [, saved] = await this.prisma.$transaction([
+            this.touchActivity(conversationId, connectionId),
+            this.prisma.botMessage.create({ data: row }),
+          ]);
+          return [saved, [] as string[]] as const;
+        },
+      );
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -465,6 +528,8 @@ export class ConversationService {
       throw error;
     }
 
+    // Sin esperar: con Redis lento no se retrasa el turno.
+    void this.webhooks?.enqueue(deliveries);
     this.eventBus.publish(EVENT_TYPES.MESSAGE_RECEIVED, {
       conversationId,
       messageId: message.id,
@@ -739,26 +804,54 @@ export class ConversationService {
     conversationId: string,
     minutes: number,
     reason: string,
+    source?: PauseSource,
   ): Promise<Date> {
     const until = new Date(Date.now() + minutes * 60_000);
-    await this.updateContext(conversationId, {
-      contextPatch: {
-        botPausedUntil: until.toISOString(),
-        botPauseReason: reason,
+    const contextPatch = {
+      botPausedUntil: until.toISOString(),
+      botPauseReason: reason,
+    };
+    if (!source) {
+      await this.updateContext(conversationId, { contextPatch });
+      return until;
+    }
+    await this.writeWithEvent(
+      conversationId,
+      'bot.paused',
+      {
+        source,
+        pausedUntil: until.toISOString(),
+        // El motivo escrito en el panel es texto libre: va donde se redacta.
+        ...(source === 'panel' && { text: reason }),
       },
-    });
+      (client) => this.applyContext(client, conversationId, contextPatch),
+    );
     return until;
   }
 
-  async resumeBot(conversationId: string): Promise<void> {
-    await this.updateContext(conversationId, {
-      contextPatch: {
-        botPausedUntil: null,
-        botPauseReason: null,
-        handoffAt: null,
-        handoffReason: null,
-      },
-    });
+  async resumeBot(conversationId: string, source?: 'panel'): Promise<void> {
+    const contextPatch = {
+      botPausedUntil: null,
+      botPauseReason: null,
+      handoffAt: null,
+      handoffReason: null,
+    };
+    const wasPaused =
+      !!source &&
+      (await this.webhooks?.tracksDomainEvents()) === true &&
+      this.isBotPaused(
+        (await this.findById(conversationId)).context as ConversationContext,
+      );
+    if (!wasPaused) {
+      await this.updateContext(conversationId, { contextPatch });
+      return;
+    }
+    await this.writeWithEvent(
+      conversationId,
+      'bot.resumed',
+      { source },
+      (client) => this.applyContext(client, conversationId, contextPatch),
+    );
   }
 
   isBotPaused(context: ConversationContext): boolean {
@@ -1096,9 +1189,32 @@ export class ConversationService {
     conversationId: string,
     dto: UpdateContextDto,
   ): Promise<void> {
-    const patch = dto.contextPatch ?? {};
+    const affectedRows = await this.writeContext(
+      this.prisma,
+      conversationId,
+      dto,
+    );
 
-    const affectedRows = await this.prisma.$executeRaw`
+    this.eventBus.publish(EVENT_TYPES.CONTEXT_UPDATED, {
+      conversationId,
+      step: dto.step,
+      intent: dto.intent,
+    });
+
+    if (affectedRows === 0) {
+      throw new NotFoundException(
+        `Conversación ${conversationId} no encontrada`,
+      );
+    }
+  }
+
+  private writeContext(
+    client: Prisma.TransactionClient,
+    conversationId: string,
+    dto: UpdateContextDto,
+  ): Promise<number> {
+    const patch = dto.contextPatch ?? {};
+    return client.$executeRaw`
     UPDATE "Conversation"
     SET
       context =
@@ -1115,18 +1231,239 @@ export class ConversationService {
 
     WHERE id = ${conversationId}
   `;
+  }
 
-    this.eventBus.publish(EVENT_TYPES.CONTEXT_UPDATED, {
+  /**
+   * Deja constancia de un traspaso: con `pauseMinutes`, la pausa y la marca se
+   * escriben a la vez que el evento; sin él, el bot sigue activo y solo se
+   * avisa del hecho.
+   */
+  async recordHandoff(
+    conversationId: string,
+    handoff: {
+      reason: string;
+      teamNotified: boolean;
+      pauseMinutes?: number;
+    },
+  ): Promise<void> {
+    const paused = handoff.pauseMinutes !== undefined;
+    const until = paused
+      ? new Date(Date.now() + handoff.pauseMinutes! * 60_000).toISOString()
+      : null;
+    const data = {
+      reason: handoff.reason,
+      teamNotified: handoff.teamNotified,
+      paused,
+      pausedUntil: until,
+    };
+    if (!paused) {
+      return this.emitEvent(conversationId, 'handoff.requested', data);
+    }
+
+    await this.writeWithEvent(
       conversationId,
-      step: dto.step,
-      intent: dto.intent,
-    });
+      'handoff.requested',
+      data,
+      (client) =>
+        this.applyContext(client, conversationId, {
+          botPausedUntil: until,
+          botPauseReason: `Traspaso: ${handoff.reason}`,
+          [HANDOFF_AT_KEY]: new Date().toISOString(),
+          [HANDOFF_REASON_KEY]: handoff.reason,
+        }),
+    );
+  }
 
-    if (affectedRows === 0) {
+  /**
+   * Primera actividad del equipo tras un traspaso reciente: un evento por
+   * traspaso, marcado en el contexto en la misma transacción.
+   */
+  async claimHandoff(conversationId: string): Promise<void> {
+    const since = new Date(Date.now() - CLAIM_WINDOW_MS).toISOString();
+    await this.emitEvent(
+      conversationId,
+      'handoff.claimed',
+      { by: 'team_activity' },
+      (tx) => tx.$executeRaw`
+        UPDATE "Conversation"
+        SET context = context::jsonb
+          || jsonb_build_object('handoffClaimedFor', context->>'handoffAt')
+        WHERE id = ${conversationId}
+          AND context->>'handoffAt' >= ${since}
+          AND context->>'handoffClaimedFor'
+            IS DISTINCT FROM context->>'handoffAt'
+      `,
+    );
+  }
+
+  /**
+   * El barrido agotó sus intentos y hay un mensaje de la clienta sin respuesta
+   * desde hace rato. No cuenta si el silencio es intencional (pausa, baja,
+   * equipo atendiendo o consultado). Un evento por episodio, identificado por
+   * la última respuesta que salió: hasta que no salga otra no se repite.
+   */
+  async reportStalled(
+    conversationId: string,
+    attempts: number,
+    takeoverMinutes: number,
+  ): Promise<void> {
+    const now = Date.now();
+    const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
+    const nowIso = iso(0);
+    const teamSince = iso(takeoverMinutes * 60_000);
+    const teamAskedSince = iso(AWAITING_TEAM_MAX_MS);
+    const unansweredSince = iso(STALLED_MIN_AGE_MS);
+    // Las columnas de fecha no llevan zona y guardan UTC.
+    await this.emitEvent(
+      conversationId,
+      'conversation.stalled',
+      { attempts },
+      (tx) => tx.$executeRaw`
+        WITH last_reply AS (
+          SELECT o.id, o."createdAt" FROM "BotMessage" o
+          WHERE o."conversationId" = ${conversationId}
+            AND o.direction::text = ${MessageDirection.OUTBOUND}
+          ORDER BY o."createdAt" DESC
+          LIMIT 1
+        )
+        UPDATE "Conversation" c
+        SET context = c.context::jsonb || jsonb_build_object(
+          'stalledAfter', COALESCE((SELECT id FROM last_reply), 'none'))
+        WHERE c.id = ${conversationId}
+          AND c.context->>'stalledAfter' IS DISTINCT FROM
+            COALESCE((SELECT id FROM last_reply), 'none')
+          AND COALESCE(c.context->>'botPausedUntil', '') <= ${nowIso}
+          AND c.context->>'optedOutAt' IS NULL
+          AND COALESCE(c.context->>'actividadEquipoEn', '') <= ${teamSince}
+          AND COALESCE(c.context->>${AWAITING_TEAM_KEY}, '') <= ${teamAskedSince}
+          AND COALESCE(c.context->>${AWAITING_ADVICE_KEY}, '') <= ${teamAskedSince}
+          AND NOT EXISTS (
+            SELECT 1 FROM "BotMessage" h
+            WHERE h."conversationId" = c.id AND h."processedBy" = 'human'
+              AND h."createdAt" > (${teamSince}::timestamptz AT TIME ZONE 'UTC')
+          )
+          AND EXISTS (
+            SELECT 1 FROM "BotMessage" i
+            WHERE i."conversationId" = c.id
+              AND i.direction::text = ${MessageDirection.INBOUND}
+              AND i."processedBy" NOT IN (${Prisma.join(NOT_PENDING_MARKERS)})
+              AND i."createdAt" <= (${unansweredSince}::timestamptz AT TIME ZONE 'UTC')
+              AND i."createdAt" > COALESCE(
+                (SELECT "createdAt" FROM last_reply), '-infinity')
+          )
+      `,
+    );
+  }
+
+  private async applyContext(
+    client: Prisma.TransactionClient,
+    conversationId: string,
+    contextPatch: Record<string, unknown>,
+  ): Promise<void> {
+    // Fuera de una transacción es la escritura de siempre.
+    if (client === this.prisma) {
+      await this.updateContext(conversationId, { contextPatch });
+      return;
+    }
+    const affected = await this.writeContext(client, conversationId, {
+      contextPatch,
+    });
+    if (affected === 0) {
       throw new NotFoundException(
         `Conversación ${conversationId} no encontrada`,
       );
     }
+    this.eventBus.publish(EVENT_TYPES.CONTEXT_UPDATED, { conversationId });
+  }
+
+  /** `write` y su evento juntos; ver `withEvent`. */
+  private async writeWithEvent<T>(
+    conversationId: string,
+    type: DomainEventType,
+    data: Record<string, unknown>,
+    write: (client: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const [result, deliveries] = await this.withEvent(
+      async (tx) => {
+        const written = await write(tx);
+        const recorded = await this.recordEvent(tx, conversationId, type, data);
+        return [written, recorded] as const;
+      },
+      async () => [await write(this.prisma), [] as string[]] as const,
+    );
+    void this.webhooks?.enqueue(deliveries);
+    return result;
+  }
+
+  /**
+   * El hecho y su evento en la misma transacción. Si nadie escucha, o si
+   * registrar el evento falla, se escribe el hecho solo: avisar fuera nunca
+   * puede costar un mensaje de la clienta ni una pausa.
+   */
+  private async withEvent<T>(
+    atomic: (tx: Prisma.TransactionClient) => Promise<T>,
+    plain: () => Promise<T>,
+  ): Promise<T> {
+    if (!(await this.webhooks?.tracksDomainEvents())) return plain();
+    try {
+      return await this.prisma.$transaction(atomic, {
+        maxWait: 10_000,
+        timeout: 10_000,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw error;
+      }
+      new Logger(ConversationService.name).warn(
+        `No se pudo registrar el evento; se guarda sin él: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return plain();
+    }
+  }
+
+  /** Evento sin escritura propia. Nunca lanza: avisar no puede frenar al bot. */
+  async emitEvent(
+    conversationId: string,
+    type: DomainEventType,
+    data: Record<string, unknown>,
+    onlyIf?: (tx: Prisma.TransactionClient) => PromiseLike<number>,
+  ): Promise<void> {
+    if (!this.webhooks) return;
+    try {
+      if (!(await this.webhooks.tracksDomainEvents())) return;
+      const deliveries = await this.prisma.$transaction(async (tx) => {
+        if (onlyIf && (await onlyIf(tx)) !== 1) return [];
+        return this.recordEvent(tx, conversationId, type, data);
+      });
+      void this.webhooks.enqueue(deliveries);
+    } catch (error) {
+      new Logger(ConversationService.name).warn(
+        `No se pudo registrar ${type} de la conversación ${conversationId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async recordEvent(
+    tx: Prisma.TransactionClient,
+    conversationId: string,
+    type: DomainEventType,
+    data: Record<string, unknown>,
+  ): Promise<string[]> {
+    if (!this.webhooks) return [];
+    const conversation = await tx.conversation.findUnique({
+      where: { id: conversationId },
+      select: { tenantId: true, phoneNumber: true },
+    });
+    if (!conversation) return [];
+    return this.webhooks.recordInTx(tx, {
+      type,
+      tenantId: conversation.tenantId,
+      conversationId,
+      data: { contact: conversation.phoneNumber, ...data },
+    });
   }
 
   async resetContext(conversationId: string) {
@@ -1151,29 +1488,35 @@ export class ConversationService {
 
     this.logger.log(`Cerrando conversación ${conversationId} → ${status}`);
 
-    const conversation = await this.prisma.conversation.update({
-      where: { id: conversationId },
-      data: {
-        status,
-        summary: null,
-        updatedAt: new Date(),
-        // El lock del turno no es asunto del cierre: poner `lockedUntil` en
-        // NULL sin tocar `processing` dejaba la conversación muda para siempre
-        // si el dueño del turno moría antes de soltarlo (NULL < NOW() no es
-        // verdadero, así que `acquireLock` nunca volvía a entrar).
+    const conversation = await this.writeWithEvent(
+      conversationId,
+      'conversation.closed',
+      { status },
+      async (client) => {
+        const closed = await client.conversation.update({
+          where: { id: conversationId },
+          data: {
+            status,
+            summary: null,
+            updatedAt: new Date(),
+            // El lock del turno no es asunto del cierre: poner `lockedUntil`
+            // en NULL sin tocar `processing` dejaba la conversación muda para
+            // siempre si el dueño del turno moría antes de soltarlo (NULL <
+            // NOW() no es verdadero, así que `acquireLock` nunca volvía a
+            // entrar).
+          },
+        });
+        await this.applyContext(client, conversationId, {
+          closedAt: new Date().toISOString(),
+          botPausedUntil: null,
+          botPauseReason: null,
+          memoriaAcciones: [],
+          [PINNED_MEMORY_KEY]: null,
+          resumenHasta: null,
+        });
+        return closed;
       },
-    });
-
-    await this.updateContext(conversationId, {
-      contextPatch: {
-        closedAt: new Date().toISOString(),
-        botPausedUntil: null,
-        botPauseReason: null,
-        memoriaAcciones: [],
-        [PINNED_MEMORY_KEY]: null,
-        resumenHasta: null,
-      },
-    });
+    );
 
     this.eventBus.publish(EVENT_TYPES.CONVERSATION_CLOSED, {
       conversationId,
@@ -1191,19 +1534,24 @@ export class ConversationService {
    * (`freshPinnedEntries`): un resultado viejo no se da por vigente.
    */
   async resetConversation(conversationId: string, since: Date): Promise<void> {
-    await this.updateContext(conversationId, {
-      contextPatch: {
-        closedAt: since.toISOString(),
-        activeFlow: null,
-        taskDoneAt: null,
-        failureStreaks: null,
-        memoriaAcciones: [],
+    await this.writeWithEvent(
+      conversationId,
+      'conversation.restarted',
+      { reason: 'inactivity' },
+      async (client) => {
+        await this.applyContext(client, conversationId, {
+          closedAt: since.toISOString(),
+          activeFlow: null,
+          taskDoneAt: null,
+          failureStreaks: null,
+          memoriaAcciones: [],
+        });
+        await client.conversation.update({
+          where: { id: conversationId },
+          data: { summary: null },
+        });
       },
-    });
-    await this.prisma.conversation.update({
-      where: { id: conversationId },
-      data: { summary: null },
-    });
+    );
   }
 
   /** Marca mensajes entrantes como ignorados: no cuentan como pendientes. */

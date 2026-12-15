@@ -4,6 +4,7 @@ import { WebhookDispatcher } from './WebhookDispatcher';
 import { WebhookService } from './Webhook.service';
 import { WebhookController } from './Webhook.controller';
 import { WebhookDeliveryWorker } from './WebhookDeliveryWorker';
+import { WebhookMaintenance } from './WebhookMaintenance';
 import { AuthModule } from 'src/auth/auth.module';
 import { QUEUE_NAMES } from 'src/queue/queues';
 
@@ -22,7 +23,12 @@ import { QUEUE_NAMES } from 'src/queue/queues';
     }),
   ],
   controllers: [WebhookController],
-  providers: [WebhookDispatcher, WebhookService, WebhookDeliveryWorker],
+  providers: [
+    WebhookDispatcher,
+    WebhookService,
+    WebhookDeliveryWorker,
+    WebhookMaintenance,
+  ],
   exports: [WebhookDispatcher, WebhookService],
 })
 export class WebhookModule {}

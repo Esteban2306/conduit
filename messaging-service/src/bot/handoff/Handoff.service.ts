@@ -12,7 +12,6 @@ import {
   DEFAULT_HANDOFF_TEXT,
   HANDOFF_AT_KEY,
   HANDOFF_PAUSE_MINUTES,
-  HANDOFF_REASON_KEY,
 } from './handoff-defaults';
 
 export interface HandoffRequest {
@@ -108,6 +107,10 @@ export class HandoffService {
           ? await request.teamIsPresent().catch(() => false)
           : false;
       if (teamPresent) {
+        await this.conversationService.recordHandoff(request.conversationId, {
+          reason: request.reason,
+          teamNotified: true,
+        });
         this.logger.warn(
           `Traspaso avisado (${request.reason}) en ${request.conversationId}, pero el equipo ya atiende el chat: no se pausa el bot.`,
         );
@@ -119,18 +122,16 @@ export class HandoffService {
         };
       }
       if (notified) {
-        await this.conversationService.pauseBot(
-          request.conversationId,
-          tool?.pausesBotMinutes ?? HANDOFF_PAUSE_MINUTES,
-          `Traspaso: ${request.reason}`,
-        );
-        await this.conversationService.updateContext(request.conversationId, {
-          contextPatch: {
-            [HANDOFF_AT_KEY]: new Date().toISOString(),
-            [HANDOFF_REASON_KEY]: request.reason,
-          },
+        await this.conversationService.recordHandoff(request.conversationId, {
+          reason: request.reason,
+          teamNotified: true,
+          pauseMinutes: tool?.pausesBotMinutes ?? HANDOFF_PAUSE_MINUTES,
         });
       } else {
+        await this.conversationService.recordHandoff(request.conversationId, {
+          reason: request.reason,
+          teamNotified: false,
+        });
         this.logger.error(
           `Traspaso sin nadie a quien avisar (${request.reason}) en ${request.conversationId}: no se pausa el bot ni se promete una persona.`,
         );
@@ -148,8 +149,16 @@ export class HandoffService {
     const tool =
       tools.find((t) => t.spec.name === preferred) ??
       tools.find((t) => (t.pausesBotMinutes ?? 0) > 0);
-    const notified = tool ? await this.viaBackend(request, tool) : false;
-    return notified || this.viaContacts(request);
+    const notified =
+      (tool ? await this.viaBackend(request, tool) : false) ||
+      (await this.viaContacts(request));
+    // Aviso sin pausa: es un hecho distinto del traspaso.
+    await this.conversationService.emitEvent(
+      request.conversationId,
+      'team.notified',
+      { reason: request.reason, teamNotified: notified },
+    );
+    return notified;
   }
 
   /**
@@ -167,20 +176,12 @@ export class HandoffService {
         : {};
     let notified = body.teamNotified !== false;
     if (!notified) notified = await this.viaContacts(request);
-    if (!notified) return false;
-
-    await this.conversationService.pauseBot(
-      request.conversationId,
-      pauseMinutes,
-      `Traspaso: ${request.reason}`,
-    );
-    await this.conversationService.updateContext(request.conversationId, {
-      contextPatch: {
-        [HANDOFF_AT_KEY]: new Date().toISOString(),
-        [HANDOFF_REASON_KEY]: request.reason,
-      },
+    await this.conversationService.recordHandoff(request.conversationId, {
+      reason: request.reason,
+      teamNotified: notified,
+      ...(notified && { pauseMinutes }),
     });
-    return true;
+    return notified;
   }
 
   private async defaultHandoffTool(

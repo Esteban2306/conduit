@@ -261,6 +261,7 @@ class Store {
       findActiveByPhone: later(
         (bot: string, phone: string) => this.conversationOf(phone, bot) ?? null,
       ),
+      reportStalled: () => Promise.resolve(),
       findConversationsWithPending: later(() =>
         [...this.conversations.values()].filter(
           (c) => this.pendingOf(c.id).length > 0,
@@ -5316,6 +5317,7 @@ describe('Etapas de answerPending: caracterización de las ramas de error', () =
         expect.any(String),
         60,
         'Tope de mensajes por hora',
+        'rate_limit',
       );
     });
 

@@ -435,6 +435,8 @@ model BotPromptTemplate {
 
 model Conversation {
   id               String  @id @default(uuid())
+  /// Contador de eventos de salida de este agregado (orden para el consumidor).
+  eventSequence Int @default(0)
   tenantId         String  @default("default")
   botConfigId      String
   lastConnectionId String?
@@ -511,6 +513,10 @@ model WebhookEndpoint {
   secret    String
   events    Json     @default("[]")
   isActive  Boolean  @default(true)
+  /// 1 = forma original del cuerpo; 2 = envoltorio con id, versión y secuencia.
+  payloadVersion Int @default(1)
+  /// Si los eventos nuevos llevan el texto y el teléfono del contacto.
+  includeContactData Boolean @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -525,6 +531,10 @@ model WebhookDelivery {
   id           String    @id @default(uuid())
   webhookId    String
   messageId    String?
+  /// Id del evento, igual para todos los endpoints que lo reciben.
+  eventId      String?
+  /// Reenvíos manuales: distingue el job del anterior.
+  redeliveries Int       @default(0)
   eventType    String
   payload      Json?
   httpStatus   Int?
@@ -536,6 +546,10 @@ model WebhookDelivery {
 
   webhook WebhookEndpoint @relation(fields: [webhookId], references: [id])
   message Message?        @relation(fields: [messageId], references: [id])
+
+  @@unique([webhookId, eventId])
+  @@index([webhookId, createdAt])
+  @@index([deliveredAt, failedAt, createdAt])
 }
 
 model DeadLetterMessage {
@@ -627,6 +641,8 @@ model ExternalDataEvent {
 
 model WhatsAppConnection {
   id              String      @id @default(uuid())
+  /// Contador de eventos de salida de este agregado (orden para el consumidor).
+  eventSequence Int @default(0)
   tenantId        String      
   botConfigId     String?
   key             String?

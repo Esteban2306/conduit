@@ -1780,6 +1780,7 @@ export class TurnProcessor {
       turn.conversationId,
       60,
       'Tope de mensajes por hora',
+      'rate_limit',
     );
     await this.botEscalation.notifyToolFailure(
       turn.tenantId,

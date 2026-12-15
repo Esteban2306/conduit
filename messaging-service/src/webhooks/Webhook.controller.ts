@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import type { JwtPayload } from 'src/auth/types/jwt.types';
 import { WebhookService } from './Webhook.service';
 import { CreateWebhookDto } from './dto/CreateWebhook.dto';
+import { UpdateWebhookDto } from './dto/UpdateWebhook.dto';
 import { ApiAuthGuard } from 'src/auth/guards/api-auth.guard';
 
 @UseGuards(ApiAuthGuard)
@@ -28,6 +30,24 @@ export class WebhookController {
   @Get()
   findAll(@CurrentUser() user: JwtPayload) {
     return this.service.findAll(user.tenantId);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateWebhookDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.service.update(id, user.tenantId, dto);
+  }
+
+  @Post(':id/deliveries/:deliveryId/redeliver')
+  redeliver(
+    @Param('id') id: string,
+    @Param('deliveryId') deliveryId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.service.redeliver(id, deliveryId, user.tenantId);
   }
 
   @Delete(':id')

@@ -120,6 +120,24 @@ export function parseOutboundUrl(raw: string): URL {
   return url;
 }
 
+/**
+ * ¿Mandar datos personales a esta URL los expondría en claro? Es así con
+ * `http` en producción, salvo los hosts privados declarados. No depende de
+ * OUTBOUND_ALLOW_PRIVATE_HOSTS, que solo trata de a qué redes se puede llamar.
+ */
+export function isExposedPlainHttp(
+  raw: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const url = parseOutboundUrl(raw);
+  const policy = outboundPolicy(env);
+  return (
+    url.protocol === 'http:' &&
+    env.NODE_ENV === 'production' &&
+    !policy.allowedHosts.has(bareHost(url))
+  );
+}
+
 /** Validación síncrona de formato y host literal. */
 export function isSafeOutboundUrlSync(
   raw: string,
