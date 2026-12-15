@@ -1,4 +1,5 @@
 import { IntentRepository } from 'src/bot/intent/IntentRepository.service';
+import { DEFAULT_PHOTO_REQUEST } from 'src/bot/router/photo-request';
 import { SPA_SEEDS } from './fixture';
 
 /** Argumentos con los que el repositorio llama a `botIntent.upsert`. */
@@ -10,7 +11,7 @@ function build(existing: Array<{ key: string; handler: string }> = []) {
   const saved: UpsertArgs[] = [];
   const prisma = {
     botIntent: {
-      findMany: jest.fn(() => Promise.resolve([])),
+      findMany: jest.fn((): Promise<unknown[]> => Promise.resolve([])),
       findUnique: jest.fn(
         ({ where }: { where: { botConfigId_key: { key: string } } }) =>
           Promise.resolve(
@@ -157,5 +158,80 @@ describe('IntentRepository', () => {
     );
     const set = await repo.forBot('bot');
     expect(set.compiled).toEqual([]);
+  });
+
+  describe('regla del pedido de foto', () => {
+    it('sin regla, o si la base falla, rige el respaldo de siempre', async () => {
+      const { repo, prisma } = build();
+      expect(await repo.photoRequestRule('bot')).toEqual(DEFAULT_PHOTO_REQUEST);
+      prisma.botIntent.findMany.mockRejectedValueOnce(new Error('sin base'));
+      repo.invalidate('bot');
+      expect(await repo.photoRequestRule('bot')).toEqual(DEFAULT_PHOTO_REQUEST);
+    });
+
+    it.each(['OFF', 'SHADOW'])('una regla en %s no actúa', async (mode) => {
+      const { repo, prisma } = build();
+      prisma.botIntent.findMany.mockResolvedValueOnce([
+        {
+          id: 'r',
+          botConfigId: 'bot',
+          key: 'rule.photo_request',
+          name: 'Pedido de foto',
+          description: '',
+          handler: 'HANDOFF',
+          mode,
+          priority: 100,
+          patterns: [],
+          denyPatterns: [],
+          maxTokens: 12,
+          respectsOpenFlow: false,
+          allowsQuestion: true,
+          negationOk: false,
+          fixedConfidence: null,
+          aiClassifiable: false,
+          config: { reason: 'Aviso propio' },
+          variants: { subjects: ['uñas'] },
+          cooldownSeconds: 0,
+          schedule: null,
+          notes: null,
+          version: 1,
+        },
+      ] as never);
+      expect(await repo.photoRequestRule('bot')).toEqual(DEFAULT_PHOTO_REQUEST);
+    });
+
+    it('con regla del bot usa sus palabras y su aviso', async () => {
+      const { repo, prisma } = build();
+      prisma.botIntent.findMany.mockResolvedValueOnce([
+        {
+          id: 'r',
+          botConfigId: 'bot',
+          key: 'rule.photo_request',
+          name: 'Pedido de foto',
+          description: '',
+          handler: 'HANDOFF',
+          mode: 'ACTIVE',
+          priority: 100,
+          patterns: [],
+          denyPatterns: [],
+          maxTokens: 12,
+          respectsOpenFlow: false,
+          allowsQuestion: true,
+          negationOk: false,
+          fixedConfidence: null,
+          aiClassifiable: false,
+          config: { reason: 'Aviso propio' },
+          variants: { subjects: ['uñas'] },
+          cooldownSeconds: 0,
+          schedule: null,
+          notes: null,
+          version: 1,
+        },
+      ] as never);
+      expect(await repo.photoRequestRule('bot')).toEqual({
+        subjects: ['unas'],
+        notice: 'Aviso propio',
+      });
+    });
   });
 });

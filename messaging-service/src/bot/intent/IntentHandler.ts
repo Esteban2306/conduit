@@ -29,6 +29,7 @@ import {
   TurnNotice,
 } from './intent-turn';
 import { IntentRecord } from './intent-types';
+import type { PhotoRequestRule } from 'src/bot/router/photo-request';
 import { fillTemplate, renderTool } from './render-spec';
 import {
   isAcknowledgement,
@@ -78,6 +79,10 @@ export class IntentHandler {
     private readonly botEscalation: BotEscalationService,
     private readonly handoffService: HandoffService,
   ) {}
+
+  photoRequestRule(botConfigId: string): Promise<PhotoRequestRule> {
+    return this.repository.photoRequestRule(botConfigId);
+  }
 
   async handle(turn: IntentTurn): Promise<IntentOutcome> {
     if (turn.hasImage || turn.text.trim() === '') return { handled: false };

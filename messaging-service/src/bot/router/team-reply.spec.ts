@@ -1,13 +1,12 @@
 import {
   AWAITING_TEAM_KEY,
-  HAIR_PHOTO_NOTICE,
   PHOTO_REQUESTED_KEY,
-  asksForHairPhoto,
   photoRequestedRecently,
   answersWithAmount,
   awaitsTeamAnswer,
   takeoverEndsAt,
 } from './team-reply';
+import { DEFAULT_PHOTO_REQUEST, asksForPhotoRequest } from './photo-request';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 
 const NOW = new Date('2026-11-23T18:00:00.000Z').getTime();
@@ -64,18 +63,20 @@ describe('retomar tras la respuesta del equipo', () => {
 describe('cuando el bot pide la foto del cabello', () => {
   it('reconoce el pedido de la foto del cabello', () => {
     expect(
-      asksForHairPhoto(
+      asksForPhotoRequest(
         '¡Claro, Luz! 📸 Envíame una foto de tu cabello tomada desde atrás, suelta y nítida.',
       ),
     ).toBe(true);
-    expect(asksForHairPhoto('Mándame una foto de tu pelo suelto')).toBe(true);
+    expect(asksForPhotoRequest('Mándame una foto de tu pelo suelto')).toBe(
+      true,
+    );
   });
 
   it('no confunde el pedido del comprobante ni otras frases', () => {
     expect(
-      asksForHairPhoto('Envíame aquí la foto del comprobante del anticipo'),
+      asksForPhotoRequest('Envíame aquí la foto del comprobante del anticipo'),
     ).toBe(false);
-    expect(asksForHairPhoto('Tu cabello quedará hermoso')).toBe(false);
+    expect(asksForPhotoRequest('Tu cabello quedará hermoso')).toBe(false);
   });
 });
 
@@ -93,7 +94,7 @@ describe('detección del pedido de foto (comportamiento fijado)', () => {
     ['en el límite de la ventana', `Envía una foto ${'a'.repeat(78)} cabello`],
   ];
   it.each(asks)('pide la foto: %s', (_name, text) => {
-    expect(asksForHairPhoto(text)).toBe(true);
+    expect(asksForPhotoRequest(text)).toBe(true);
   });
 
   const doesNot: Array<[string, string]> = [
@@ -115,7 +116,7 @@ describe('detección del pedido de foto (comportamiento fijado)', () => {
     ['texto vacío', ''],
   ];
   it.each(doesNot)('no la pide: %s', (_name, text) => {
-    expect(asksForHairPhoto(text)).toBe(false);
+    expect(asksForPhotoRequest(text)).toBe(false);
   });
 
   it('la foto pedida vale unas horas y no antes de pedirla', () => {
@@ -135,7 +136,7 @@ describe('detección del pedido de foto (comportamiento fijado)', () => {
 
   it('el aviso al equipo conserva su texto y la clave de contexto no cambia', () => {
     expect(PHOTO_REQUESTED_KEY).toBe('fotoPedidaEn');
-    expect(HAIR_PHOTO_NOTICE).toContain('foto de su cabello');
-    expect(HAIR_PHOTO_NOTICE).toContain('sigue con la cita');
+    expect(DEFAULT_PHOTO_REQUEST.notice).toContain('foto de su cabello');
+    expect(DEFAULT_PHOTO_REQUEST.notice).toContain('sigue con la cita');
   });
 });

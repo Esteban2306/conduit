@@ -7,8 +7,6 @@ export const AWAITING_TEAM_MAX_MS = 3 * 60 * 60 * 1000;
 export const PHOTO_REQUESTED_KEY = 'fotoPedidaEn';
 export const SILENT_RESUME_KEY = 'retomaCallada';
 export const ADVICE_WAIT_MS = 60 * 60 * 1000;
-export const HAIR_PHOTO_NOTICE =
-  'La clienta envió la foto de su cabello para que le digas el precio o qué le conviene. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta y, unos minutos después de tu último mensaje, sigue con la cita con lo que le digas.';
 
 export function awaitsTeamAnswer(
   context: Record<string, unknown>,
@@ -63,17 +61,6 @@ export function isHandoffPause(context: Record<string, unknown>): boolean {
 
 export const TEAM_ANSWER_NOTE =
   'La persona del equipo ya le respondió en este chat (su último mensaje está en el historial). Tómalo como dato cierto: si es un precio, es el precio de su servicio; guárdalo con la herramienta del precio del equipo si la tienes, no lo cuestiones ni lo compares con el rango y sigue agendando con ese precio, sin pasar el chat a una persona por eso. Si recomendó un servicio, usa el nombre que ella usó y nunca digas que no existe ni propongas otro.';
-
-const HAIR_PHOTO_REQUEST =
-  /\b(?:envi[ae]|enviame|envianos|manda|mandame|mandanos|comparte|compartenos|compartime|adjunta)\b[^.?!\n]{0,80}\bfotos?\b[^.?!\n]{0,80}\b(?:cabello|pelo)\b/;
-
-export function asksForHairPhoto(text: string): boolean {
-  const plain = text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  return HAIR_PHOTO_REQUEST.test(plain);
-}
 
 export function photoRequestedRecently(
   context: Record<string, unknown>,

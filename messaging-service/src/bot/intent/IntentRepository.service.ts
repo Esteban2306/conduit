@@ -18,6 +18,10 @@ import {
   RuleKey,
 } from './intent-types';
 import { fillTemplate } from './render-spec';
+import {
+  PhotoRequestRule,
+  photoRequestRuleFrom,
+} from 'src/bot/router/photo-request';
 import { IntentSchedule } from './schedule';
 
 export const UNNAMED_AGENT = 'tu asistente';
@@ -137,6 +141,14 @@ export class IntentRepository {
         fillTemplate(pick, { agente: set.agent, negocio: set.business })) ||
       fallback
     );
+  }
+
+  /** Regla del pedido de foto del bot; sin regla o con datos inválidos rige el respaldo. */
+  async photoRequestRule(botConfigId: string): Promise<PhotoRequestRule> {
+    const set = await this.forBot(botConfigId);
+    const record = set.byKey.get('rule.photo_request');
+    // Como las demás reglas: nace en SOMBRA y solo actúa en ACTIVO.
+    return photoRequestRuleFrom(record?.mode === 'ACTIVE' ? record : undefined);
   }
 
   invalidate(botConfigId: string): void {
