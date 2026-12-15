@@ -4,9 +4,11 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+## 0.1.5 — 2026-12-14
+
 - **Migración aditiva** `20261214160000_webhook_event_contract`: columnas con valor por defecto (`payloadVersion`, `includeContactData`, `eventId`, `redeliveries`, `eventSequence`) y tres índices en `WebhookDelivery`. Se aplica al arrancar.
 - Webhooks: formato por endpoint. `payloadVersion` 1 (por defecto) envía exactamente lo de antes; 2 añade `id`, `type`, `version`, `tenantId`, `occurredAt`, `aggregateType`, `aggregateId` y `sequence`. Cada evento tiene un id común a todos los endpoints.
-- Webhooks: `'*'` cubre solo los tipos ya existentes; los nuevos (todavía no se emiten) exigen suscripción explícita y formato 2, y https en producción si llevan datos de contacto.
+- Webhooks: `'*'` cubre solo los tipos ya existentes; los nuevos exigen suscripción explícita y formato 2, y https en producción si llevan datos de contacto.
 - API: `PATCH /api/v1/webhooks/:id` (eventos, formato, datos de contacto) y `POST /api/v1/webhooks/:id/deliveries/:deliveryId/redeliver`. El listado de entregas oculta el contacto y el texto de los tipos nuevos.
 - Webhooks: se crean todas las entregas antes de encolar; un barrido cada minuto vuelve a encolar las que quedaron sin job (solo las creadas desde esta versión, máximo 24 h). Los cuerpos de los tipos nuevos se borran a los 30 días.
 - Eventos nuevos (solo para endpoints con suscripción explícita): `message.received`, `handoff.requested` (con `paused` y `teamNotified`) y `team.notified` (aviso sin pausa). El mensaje o la pausa se guardan en la misma transacción que su entrega. Sin suscriptores no cambia nada, y si registrar el evento falla, el mensaje o la pausa se guardan igual. Un mismo caso puede emitir `handoff.requested` más de una vez cuando el bot no queda pausado.
