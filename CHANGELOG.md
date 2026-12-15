@@ -4,6 +4,12 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+## 0.1.6 — 2026-12-15
+
+- Bot (negocio por configuración): nueva regla por bot `rule.photo_request` (clave reservada). Sus palabras (`variants.subjects`, hasta 6) definen qué foto pide el bot ("envíame una foto de tu cabello") y `config.reason` es el aviso al equipo cuando la clienta la envía. Solo actúa en modo `ACTIVE`; se valida al guardar. Sin regla activa, el bot usa exactamente las palabras y el aviso de antes (`cabello`, `pelo`), así que no cambia nada para los bots existentes.
+- Sin migraciones. Las claves del contexto de la conversación (`fotoPedidaEn`, `esperaRespuestaEquipo`) no cambian.
+- Documentación: ejemplos de la API y comentarios sin referencias a un negocio concreto.
+
 ## 0.1.5 — 2026-12-14
 
 - **Migración aditiva** `20261214160000_webhook_event_contract`: columnas con valor por defecto (`payloadVersion`, `includeContactData`, `eventId`, `redeliveries`, `eventSequence`) y tres índices en `WebhookDelivery`. Se aplica al arrancar.
