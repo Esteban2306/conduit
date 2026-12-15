@@ -22,6 +22,7 @@ import {
   PhotoRequestRule,
   photoRequestRuleFrom,
 } from 'src/bot/router/photo-request';
+import { teamWaitNoteFrom } from 'src/bot/router/team-wait';
 import { IntentSchedule } from './schedule';
 
 export const UNNAMED_AGENT = 'tu asistente';
@@ -149,6 +150,12 @@ export class IntentRepository {
     const record = set.byKey.get('rule.photo_request');
     // Como las demás reglas: nace en SOMBRA y solo actúa en ACTIVO.
     return photoRequestRuleFrom(record?.mode === 'ACTIVE' ? record : undefined);
+  }
+
+  /** Nota con la que el bot responde mientras espera al equipo; sin regla activa, espera en silencio. */
+  async teamWaitNote(botConfigId: string): Promise<string | null> {
+    const set = await this.forBot(botConfigId);
+    return teamWaitNoteFrom(set.byKey.get('rule.team_wait'));
   }
 
   invalidate(botConfigId: string): void {

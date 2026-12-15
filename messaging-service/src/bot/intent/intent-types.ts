@@ -80,6 +80,7 @@ export const RULE_KEYS = [
   'rule.handoff_failed',
   'rule.ai_unavailable',
   'rule.photo_request',
+  'rule.team_wait',
 ] as const;
 export type RuleKey = (typeof RULE_KEYS)[number];
 

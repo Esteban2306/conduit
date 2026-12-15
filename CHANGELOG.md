@@ -4,6 +4,10 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+- Bot (espera del equipo): nueva regla por bot `rule.team_wait` (clave reservada). Mientras el equipo define algo que la clienta espera, el bot deja de callar hasta una hora y responde guiado por la nota de la regla (`config.reason`, obligatoria, hasta 600 caracteres). Solo actúa en modo `ACTIVE`; sin regla activa el bot espera en silencio, como antes. Si leer la regla falla, también espera en silencio.
+- Bot (foto repetida): si el bot ya pidió la foto y la clienta no la envió, una respuesta que la pide otra vez se descarta una vez y se le pide otra al modelo (que avise al equipo o responda lo que preguntó). Métrica `photoRepeatBlocked`.
+- Sin migraciones.
+
 ## 0.1.6 — 2026-12-15
 
 - Bot (negocio por configuración): nueva regla por bot `rule.photo_request` (clave reservada). Sus palabras (`variants.subjects`, hasta 6) definen qué foto pide el bot ("envíame una foto de tu cabello") y `config.reason` es el aviso al equipo cuando la clienta la envía. Solo actúa en modo `ACTIVE`; se valida al guardar. Sin regla activa, el bot usa exactamente las palabras y el aviso de antes (`cabello`, `pelo`), así que no cambia nada para los bots existentes.

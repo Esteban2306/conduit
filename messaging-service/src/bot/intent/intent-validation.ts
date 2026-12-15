@@ -8,6 +8,7 @@ import {
 import { Branch, Cond, RenderSpec, TRANSFORMS, VarSpec } from './render-spec';
 import { validateSchedule } from './schedule';
 import { photoRequestRuleProblems } from 'src/bot/router/photo-request';
+import { teamWaitRuleProblems } from 'src/bot/router/team-wait';
 
 export const MAX_PATTERN_CHARS = 500;
 export const MAX_PATTERNS = 40;
@@ -241,6 +242,9 @@ export function validateIntentInput(input: IntentInput): string[] {
   }
   if (key === 'rule.photo_request') {
     problems.push(...photoRequestRuleProblems(variants.subjects, config));
+  }
+  if (key === 'rule.team_wait') {
+    problems.push(...teamWaitRuleProblems(config));
   }
   const known = new Set<string>(BUILTIN_VARIABLES);
 

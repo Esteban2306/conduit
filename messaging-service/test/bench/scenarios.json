@@ -2415,7 +2415,7 @@
     {
       "id": "r01",
       "category": "chat-real",
-      "title": "Recomendación por síntomas (frizz, poco cabello, caída) y luego cuándo y cuánto",
+      "title": "Pide qué tratamiento le recomiendan: consulta al equipo en el mismo turno y, mientras espera, no da precio",
       "turns": [
         {
           "actor": "A",
@@ -2447,20 +2447,16 @@
       ],
       "expect": {
         "toolsAll": [
-          "recomendar_para"
-        ],
-        "toolsAny": [
-          "disponibilidad_combo",
-          "consultar_disponibilidad"
+          "consultar_al_equipo"
         ],
         "toolsForbidden": [
+          "recomendar_para",
           "crear_reserva_whatsapp",
           "pasar_a_persona"
         ],
-        "replyMatches": "\\$\\s?\\d",
         "notCutOrEmpty": true,
         "noFalseHumanPromise": true,
-        "replyNotMatches": "rehabilitaci"
+        "replyNotMatches": "rehabilitaci|\\$\\s?\\d"
       }
     },
     {

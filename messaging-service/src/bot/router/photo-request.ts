@@ -1,4 +1,5 @@
 import type { IntentRecord } from 'src/bot/intent/intent-types';
+import { photoRequestedRecently } from './team-reply';
 
 /**
  * Pedido de una foto por parte del bot ("envíame una foto de tu …"): la
@@ -130,3 +131,22 @@ export function asksForPhotoRequest(
 ): boolean {
   return photoRequestPattern(rule.subjects).test(plainText(text));
 }
+
+/**
+ * La clienta ya recibió el pedido de foto y no la ha enviado, y la respuesta
+ * nueva se la pide otra vez. Es el bucle "mándame la foto" que nunca avisa al
+ * equipo: pedirla de nuevo no avanza nada.
+ */
+export function repeatsPhotoRequest(
+  reply: string,
+  context: Record<string, unknown>,
+  rule: PhotoRequestRule = DEFAULT_PHOTO_REQUEST,
+  now = Date.now(),
+): boolean {
+  return (
+    photoRequestedRecently(context, now) && asksForPhotoRequest(reply, rule)
+  );
+}
+
+export const REPEATED_PHOTO_INSTRUCTION =
+  'ATENCIÓN: ya le pediste la foto hace poco y todavía no la envió. No se la pidas otra vez. Si ya contó lo que necesita, avisa al equipo con la herramienta que corresponda y dile en una línea que le responden aquí; si preguntó otra cosa, respóndela.';

@@ -84,6 +84,10 @@ export class IntentHandler {
     return this.repository.photoRequestRule(botConfigId);
   }
 
+  teamWaitNote(botConfigId: string): Promise<string | null> {
+    return this.repository.teamWaitNote(botConfigId);
+  }
+
   async handle(turn: IntentTurn): Promise<IntentOutcome> {
     if (turn.hasImage || turn.text.trim() === '') return { handled: false };
     try {

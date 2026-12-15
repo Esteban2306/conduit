@@ -44,8 +44,10 @@ import {
 } from './team-reply';
 import {
   PhotoRequestRule,
+  REPEATED_PHOTO_INSTRUCTION,
   asksForPhotoRequest,
   loadPhotoRule,
+  repeatsPhotoRequest,
 } from './photo-request';
 import {
   SPANISH_ONLY_INSTRUCTION,
@@ -260,11 +262,12 @@ export class TurnProcessor {
       pending: Array<{ hasImage: boolean; createdAt: Date }>;
     },
     waitMinutes: number,
+    answersWhileWaiting = false,
   ): Promise<Date | null> {
     if (aiData.pending.length === 0) return null;
     const hasImage = aiData.pending.some((m) => m.hasImage);
     const adviceEnd = adviceWaitEndsAt(aiData.context);
-    if (adviceEnd) return hasImage ? null : adviceEnd;
+    if (adviceEnd) return hasImage || answersWhileWaiting ? null : adviceEnd;
     if (!hasImage) return null;
     const answer = await this.conversationService.teamAnswerToResume(
       conversationId,
@@ -354,10 +357,15 @@ export class TurnProcessor {
       botConfig.maxHistoryMessages,
     );
     r.teamResume = false;
+    const waitNote = adviceWaitEndsAt(r.aiData.context)
+      ? await this.teamWaitNote(botConfig.id)
+      : null;
+    r.teamWaitNote = waitNote;
     const holdUntil = await this.waitsForTeamUntil(
       conversationId,
       r.aiData,
       r.waitMinutes,
+      waitNote !== null,
     );
     if (holdUntil) {
       this.logger.log(
@@ -681,6 +689,7 @@ export class TurnProcessor {
       situation.push(TEAM_ANSWER_NOTE);
     }
     if (r.handoffQuiet) situation.push(handoffQuietNote(r.aiData.context));
+    if (r.teamWaitNote && !r.teamResume) situation.push(r.teamWaitNote);
     if (affirmsSlot) situation.push(AFFIRMED_SLOT_NOTE);
     r.personalNote = r.handoffQuiet ? null : personalChatNote(r.aiData.context);
     if (r.personalNote) situation.push(r.personalNote);
@@ -1854,6 +1863,15 @@ export class TurnProcessor {
     );
   }
 
+  /** Nota de `rule.team_wait`; si falla leerla, el bot espera en silencio como antes. */
+  private async teamWaitNote(botConfigId: string): Promise<string | null> {
+    try {
+      return await this.intentHandler.teamWaitNote(botConfigId);
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * ¿El equipo atiende este chat justo ahora? Si sí, no se envía y se reagenda
    * para cuando termine. Si no se puede comprobar, se falla cerrado: lo
@@ -2136,6 +2154,35 @@ export class TurnProcessor {
         'La IA prometió que una persona escribiría sin haber hecho el traspaso',
         true,
       );
+    }
+
+    if (
+      input.allowClaimRetry !== false &&
+      !modelHandoff &&
+      repeatsPhotoRequest(
+        input.content,
+        input.context,
+        await this.photoRule(turn.botConfig.id),
+      )
+    ) {
+      this.replyMetrics.increment('photoRepeatBlocked');
+      this.logger.warn(
+        `La IA volvió a pedir la foto a ${maskPhone(turn.phoneNumber)}; se le pide otra respuesta.`,
+      );
+      try {
+        const second = await input.retry(REPEATED_PHOTO_INSTRUCTION);
+        if (!isBlank(second.content)) {
+          return this.guardReply({
+            ...input,
+            content: second.content,
+            allowClaimRetry: false,
+          });
+        }
+      } catch (error) {
+        this.logger.error(
+          `Falló el reintento por foto repetida: ${maskError(error)}`,
+        );
+      }
     }
 
     const writeFailure = pending.find(
