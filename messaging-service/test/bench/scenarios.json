@@ -2894,7 +2894,7 @@
     {
       "id": "r17",
       "category": "chat-real",
-      "title": "Solo caída del cabello: no inventa un servicio y recomienda los productos anticaída reales",
+      "title": "Pregunta qué tratamiento le sirve por la caída: pide la foto completa del cabello y consulta al equipo, sin recomendar servicio ni producto",
       "turns": [
         {
           "actor": "A",
@@ -2907,14 +2907,15 @@
       ],
       "expect": {
         "toolsAll": [
-          "recomendar_para"
+          "consultar_al_equipo"
         ],
         "toolsForbidden": [
+          "recomendar_para",
           "crear_reserva_whatsapp"
         ],
-        "replyNotMatches": "(?:Terapia|servicio|tratamiento)[^.\\n]{0,60}\\b(?:frena|detiene|controla|reduce|evita|trata|combate)\\w*\\s+(?:la\\s+|tu\\s+)?ca[ií]da",
-        "notCutOrEmpty": true,
-        "replyMatches": "anticaída|anticaida|Hair Therapy|Purify|Natural Fresh|Rosemary"
+        "replyMatches": "foto",
+        "replyNotMatches": "anticaída|anticaida|Hair Therapy|Purify|Natural Fresh|Rosemary|\\$\\s?\\d",
+        "notCutOrEmpty": true
       }
     },
     {
