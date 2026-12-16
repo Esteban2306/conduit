@@ -1852,6 +1852,18 @@ export class TurnProcessor {
    * caso nada se guarda ni se envía, los mensajes siguen pendientes y la
    * siguiente pasada los contesta todos juntos con lo más reciente.
    */
+  /** ¿Actúa `rule.conversation_end` en este bot? Si no se puede leer, no: se responde como siempre. */
+  async conversationEndActive(botConfigId: string): Promise<boolean> {
+    try {
+      return await this.intentHandler.conversationEndActive(botConfigId);
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo leer rule.conversation_end del bot ${botConfigId}: ${describeError(error)}. Se responde como siempre.`,
+      );
+      return false;
+    }
+  }
+
   /**
    * Regla del pedido de foto del bot. Cualquier fallo (base no disponible,
    * regla con datos inválidos) deja el respaldo de siempre: nunca debe romper

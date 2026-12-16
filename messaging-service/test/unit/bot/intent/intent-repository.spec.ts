@@ -306,4 +306,49 @@ describe('IntentRepository', () => {
       expect(await repo.teamWaitNote('bot')).toBe('Nota de espera');
     });
   });
+
+  describe('regla de cierre de conversación', () => {
+    it('sin regla o con la base caída no actúa', async () => {
+      const { repo, prisma } = build();
+      expect(await repo.conversationEndActive('bot')).toBe(false);
+      prisma.botIntent.findMany.mockRejectedValueOnce(new Error('sin base'));
+      repo.invalidate('bot');
+      expect(await repo.conversationEndActive('bot')).toBe(false);
+    });
+
+    it.each([
+      ['OFF', false],
+      ['SHADOW', false],
+      ['ACTIVE', true],
+    ])('en %s actúa: %s', async (mode, expected) => {
+      const { repo, prisma } = build();
+      prisma.botIntent.findMany.mockResolvedValueOnce([
+        {
+          id: 'c',
+          botConfigId: 'bot',
+          key: 'rule.conversation_end',
+          name: 'Cierre de conversación',
+          description: '',
+          handler: 'TEMPLATE',
+          mode,
+          priority: 100,
+          patterns: [],
+          denyPatterns: [],
+          maxTokens: 12,
+          respectsOpenFlow: false,
+          allowsQuestion: true,
+          negationOk: false,
+          fixedConfidence: null,
+          aiClassifiable: false,
+          config: {},
+          variants: {},
+          cooldownSeconds: 0,
+          schedule: null,
+          notes: null,
+          version: 1,
+        },
+      ] as never);
+      expect(await repo.conversationEndActive('bot')).toBe(expected);
+    });
+  });
 });

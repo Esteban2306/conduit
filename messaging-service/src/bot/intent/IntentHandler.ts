@@ -88,6 +88,10 @@ export class IntentHandler {
     return this.repository.teamWaitNote(botConfigId);
   }
 
+  conversationEndActive(botConfigId: string): Promise<boolean> {
+    return this.repository.conversationEndActive(botConfigId);
+  }
+
   async handle(turn: IntentTurn): Promise<IntentOutcome> {
     if (turn.hasImage || turn.text.trim() === '') return { handled: false };
     try {

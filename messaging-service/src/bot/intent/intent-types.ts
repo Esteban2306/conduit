@@ -81,6 +81,7 @@ export const RULE_KEYS = [
   'rule.ai_unavailable',
   'rule.photo_request',
   'rule.team_wait',
+  'rule.conversation_end',
 ] as const;
 export type RuleKey = (typeof RULE_KEYS)[number];
 

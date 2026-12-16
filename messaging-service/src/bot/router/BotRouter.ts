@@ -48,6 +48,7 @@ import { jittered } from 'src/shared/whatsapp/human-timing';
 import { isTaskDone } from 'src/bot/intent/intent-turn';
 import { ImagePrefetchService } from './ImagePrefetch.service';
 import { isIgnorableAcknowledgement } from './acknowledgement';
+import { isClosingMessage } from './conversation-closure';
 import {
   conversationAddress,
   isIgnorableJid,
@@ -294,12 +295,25 @@ export class BotRouter {
         botConfig.id,
         phoneNumber,
       );
+      const hasPending = await this.debouncer.hasPending(sessionKey);
       ignorable = isIgnorableAcknowledgement(
         text,
         lastBotMessage,
-        await this.debouncer.hasPending(sessionKey),
+        hasPending,
         isTaskDone(conversation.context as Record<string, unknown>),
       );
+      if (!ignorable && !hasPending && isClosingMessage(text, lastBotMessage)) {
+        if (await this.processor.conversationEndActive(botConfig.id)) {
+          this.replyMetrics.increment('closureIgnored');
+          ignorable = true;
+        } else {
+          // Sin la regla activa nada cambia: solo se mide cuánto se ahorraría.
+          this.replyMetrics.increment('closureShadow');
+          this.logger.debug(
+            `[SHADOW] cierre de conversación en ${maskPhone(phoneNumber)}: con rule.conversation_end activa no se respondería.`,
+          );
+        }
+      }
     }
 
     const saved = await this.conversationService.saveInbound(
