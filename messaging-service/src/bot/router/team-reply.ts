@@ -49,10 +49,10 @@ export const TEAM_ANSWER_RESUME_MS = 60 * 60 * 1000;
 const TEAM_WORD_RULES =
   'Lo que dijo la persona del equipo manda sobre el catálogo: nombra el servicio como ella lo nombró y respeta su precio; nunca digas que no existe o no está en el catálogo, ni des otro precio o rango, ni propongas otro servicio. Si no logras identificarlo en el catálogo, no guardes nada y solo pregúntale qué día le queda bien para eso.';
 
-export const TEAM_ANSWER_TURN = `[aviso del sistema: la persona del equipo le escribió en este chat (sus mensajes son los últimos) y la clienta todavía no ha escrito nada nuevo. Lo que escribas lo lee la clienta: no contestes a este aviso ni le hables a nadie del equipo. Decide según lo que escribió el equipo:
-A) Recomendó un servicio o producto (con o sin precio), o dio un precio y en la conversación ya se habló de un servicio (aunque la clienta lo llamara distinto o tú dijeras que no lo había): escríbele ahora, sin saludar ni repetir todo lo que dijo el equipo, y ofrécele agendarlo o pedirlo preguntándole qué día le queda bien. Si hay precio, guárdalo antes con la herramienta del precio del equipo, si la tienes. ${TEAM_WORD_RULES}
+export const TEAM_ANSWER_TURN = `[aviso del sistema: la persona del equipo le escribió en este chat (sus mensajes son los últimos) y el cliente todavía no ha escrito nada nuevo. Lo que escribas lo lee el cliente: no contestes a este aviso ni le hables a nadie del equipo. Decide según lo que escribió el equipo:
+A) Recomendó un servicio o producto (con o sin precio), o dio un precio y en la conversación ya se habló de un servicio (aunque el cliente lo llamara distinto o tú dijeras que no lo había): escríbele ahora, sin saludar ni repetir todo lo que dijo el equipo, y ofrécele agendarlo o pedirlo preguntándole qué día le queda bien. Si hay precio, guárdalo antes con la herramienta del precio del equipo, si la tienes. ${TEAM_WORD_RULES}
 B) Solo pidió una foto o un dato, dijo que va a revisar, se despidió, habló de otro tema, o dio un precio sin que se sepa de qué: responde solo ${NO_REPLY_MARKER}
-Si ella había preguntado algo que nadie le ha contestado, respóndelo.]`;
+Si había preguntado algo que nadie le ha contestado, respóndelo.]`;
 
 export function isHandoffPause(context: Record<string, unknown>): boolean {
   const reason = context.botPauseReason;

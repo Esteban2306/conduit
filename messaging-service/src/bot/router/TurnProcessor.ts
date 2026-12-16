@@ -421,7 +421,7 @@ export class TurnProcessor {
       Date.now() - r.lastBotMessage.at.getTime() < GREETED_WINDOW_MS;
     if (r.freshStart && r.lastBotMessage) {
       this.logger.log(
-        `Conversación ${conversationId} sin respuesta de la clienta por más de ${botConfig.conversationTimeoutMinutes ?? 60} min: se empieza de cero.`,
+        `Conversación ${conversationId} sin respuesta del cliente por más de ${botConfig.conversationTimeoutMinutes ?? 60} min: se empieza de cero.`,
       );
       await this.conversationService.resetConversation(
         conversationId,
@@ -557,7 +557,7 @@ export class TurnProcessor {
 
     r.userMessageForAI = r.combinedText || '[imagen recibida]';
     if (!r.hasImage && r.imageMessage && !r.teamResume) {
-      r.userMessageForAI = `[la clienta ya envió una imagen en esta conversación y sigue disponible para registrarla]\n${r.userMessageForAI}`;
+      r.userMessageForAI = `[el cliente ya envió una imagen en esta conversación y sigue disponible para registrarla]\n${r.userMessageForAI}`;
     }
     if (r.hasImage && photoRequestedRecently(r.aiData.context)) {
       if (!awaitsTeamAnswer(r.aiData.context)) {
@@ -965,11 +965,11 @@ export class TurnProcessor {
       if (!ran) {
         this.replyMetrics.increment('confirmWithoutAction');
         this.logger.warn(
-          `La clienta confirmó pero la IA no ejecutó la acción (${slim.endsOnTools!.join(', ')}); se reintenta una vez.`,
+          `El cliente confirmó pero la IA no ejecutó la acción (${slim.endsOnTools!.join(', ')}); se reintenta una vez.`,
         );
         try {
           r.aiResult = await r.generate({
-            appendInstruction: `ATENCIÓN: la clienta ya confirmó y en tu intento anterior no ejecutaste la acción (${slim.endsOnTools!.join(' o ')}). Ejecútala ahora con las herramientas. No digas que quedó hecha si la herramienta no lo confirma, y no pases a una persona por esto.`,
+            appendInstruction: `ATENCIÓN: el cliente ya confirmó y en tu intento anterior no ejecutaste la acción (${slim.endsOnTools!.join(' o ')}). Ejecútala ahora con las herramientas. No digas que quedó hecha si la herramienta no lo confirma, y no pases a una persona por esto.`,
           });
         } catch (error) {
           this.logger.error(
@@ -1005,13 +1005,13 @@ export class TurnProcessor {
       r.consistencyRetried = true;
       this.replyMetrics.increment('confirmWithoutAction');
       this.logger.warn(
-        `La clienta confirmó y la IA dijo que quedó hecho sin ejecutar ninguna acción para ${maskChat(phoneNumber)}; se reintenta una vez.`,
+        `El cliente confirmó y la IA dijo que quedó hecho sin ejecutar ninguna acción para ${maskChat(phoneNumber)}; se reintenta una vez.`,
       );
       let retried: typeof r.aiResult | null = null;
       try {
         retried = await r.generate({
           appendInstruction:
-            'ATENCIÓN: la clienta acaba de confirmar y en tu intento anterior dijiste que quedó hecho sin ejecutar ninguna herramienta, así que NO se hizo. Ejecuta ahora la herramienta que corresponde a lo que confirmó (por ejemplo crear_reserva_whatsapp) y responde según su resultado real. Si lo que confirmó no era una acción, responde sin decir que quedó hecho. No digas que quedó hecho si una herramienta no lo confirma.',
+            'ATENCIÓN: el cliente acaba de confirmar y en tu intento anterior dijiste que quedó hecho sin ejecutar ninguna herramienta, así que NO se hizo. Ejecuta ahora la herramienta que corresponde a lo que confirmó (por ejemplo crear_reserva_whatsapp) y responde según su resultado real. Si lo que confirmó no era una acción, responde sin decir que quedó hecho. No digas que quedó hecho si una herramienta no lo confirma.',
         });
       } catch (error) {
         this.logger.error(
@@ -1038,7 +1038,7 @@ export class TurnProcessor {
       r.consistencyRetried = true;
       this.replyMetrics.increment('confirmWithoutAction');
       this.logger.warn(
-        `La clienta aceptó el horario propuesto y la IA no ejecutó ninguna acción para ${maskChat(phoneNumber)}; se reintenta una vez.`,
+        `El cliente aceptó el horario propuesto y la IA no ejecutó ninguna acción para ${maskChat(phoneNumber)}; se reintenta una vez.`,
       );
       try {
         const retried = await r.generate({
@@ -1083,8 +1083,8 @@ export class TurnProcessor {
           `La IA volvió a preguntar algo ya respondido para ${maskChat(phoneNumber)}${asksAgain ? ' (otra confirmación tras un sí)' : ''}; se reintenta una vez.`,
         );
         const instruction = asksAgain
-          ? `ATENCIÓN: la clienta ya confirmó («${r.combinedText.slice(0, 200)}»). No le pidas otra confirmación: ejecuta ahora la acción con la herramienta que corresponde y responde según su resultado real. Si en tu propuesta anterior no le avisaste de los términos del servicio, menciónalo en esta misma respuesta.`
-          : `ATENCIÓN: tu respuesta vuelve a preguntar algo que la clienta ya contestó (preguntaste «${repeated!.previous.slice(0, 200)}» y respondió «${repeated!.answer.slice(0, 200)}»). No repitas esa pregunta: usa lo que respondió y avanza. Si su respuesta no trae el dato que necesitas, pídelo de otra forma en una sola frase diciendo para qué es.`;
+          ? `ATENCIÓN: el cliente ya confirmó («${r.combinedText.slice(0, 200)}»). No le pidas otra confirmación: ejecuta ahora la acción con la herramienta que corresponde y responde según su resultado real. Si en tu propuesta anterior no le avisaste de los términos del servicio, menciónalo en esta misma respuesta.`
+          : `ATENCIÓN: tu respuesta vuelve a preguntar algo que el cliente ya contestó (preguntaste «${repeated!.previous.slice(0, 200)}» y respondió «${repeated!.answer.slice(0, 200)}»). No repitas esa pregunta: usa lo que respondió y avanza. Si su respuesta no trae el dato que necesitas, pídelo de otra forma en una sola frase diciendo para qué es.`;
         try {
           const retried = await r.generate({ appendInstruction: instruction });
           if (!isBlank(retried.content)) {
@@ -1131,7 +1131,7 @@ export class TurnProcessor {
     if (narration.dropped > 0) {
       this.replyMetrics.increment('leakedNarration');
       this.logger.warn(
-        `La IA escribió ${narration.dropped} párrafo(s) que no eran para la clienta (razonamiento o inglés) en ${maskChat(phoneNumber)}: no se envían.`,
+        `La IA escribió ${narration.dropped} párrafo(s) que no eran para el cliente (razonamiento o inglés) en ${maskChat(phoneNumber)}: no se envían.`,
       );
       if (narration.content) {
         r.aiResult = { ...r.aiResult, content: narration.content };
@@ -1287,7 +1287,7 @@ export class TurnProcessor {
       if (r.runner.halted) {
         this.alertTeam(
           r,
-          'Mientras atendías el chat, el bot no pudo completar parte de lo que la clienta pidió. Revisa su última petición.',
+          'Mientras atendías el chat, el bot no pudo completar parte de lo que el cliente pidió. Revisa su última petición.',
         );
       }
       return;
@@ -1309,7 +1309,7 @@ export class TurnProcessor {
         .join(', ');
       this.alertTeam(
         r,
-        `Mientras atendías el chat, el bot ejecutó: ${done}. Confírmaselo a la clienta.`,
+        `Mientras atendías el chat, el bot ejecutó: ${done}. Confírmaselo al cliente.`,
       );
       r.scheduleRetry(turn, block.retryInMs);
       return;
@@ -2205,7 +2205,7 @@ export class TurnProcessor {
       const { code, message, nextStep } = writeFailure.outcome;
       try {
         const second = await input.retry(
-          `ATENCIÓN: ${writeFailure.tool} falló (${code ?? 'error'}: ${message ?? 'sin detalle'}) y NO se hizo. No digas que quedó hecho: explícaselo a la clienta en una frase simple${nextStep ? ` y sigue este paso: ${nextStep}` : ' y ofrece una alternativa'}.`,
+          `ATENCIÓN: ${writeFailure.tool} falló (${code ?? 'error'}: ${message ?? 'sin detalle'}) y NO se hizo. No digas que quedó hecho: explícaselo al cliente en una frase simple${nextStep ? ` y sigue este paso: ${nextStep}` : ' y ofrece una alternativa'}.`,
         );
         if (!claimsCompleted(second.content) && !isBlank(second.content)) {
           return this.claimStep(

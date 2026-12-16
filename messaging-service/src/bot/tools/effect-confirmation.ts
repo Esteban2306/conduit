@@ -76,4 +76,4 @@ export function modelViewWithout(
  * eso dice qué no escribir (que la acción quedó hecha y sus datos) y qué sí.
  */
 export const EFFECT_MODEL_NOTE =
-  'La acción se realizó y el sistema YA le envió a la clienta la confirmación completa, con sus datos. No escribas que quedó hecha ni repitas esos datos (qué, cuándo, dónde ni el estado); no abras con "Listo" ni con una frase de confirmación. Escribe solo lo que aún falta; si no falta nada, una despedida breve.';
+  'La acción se realizó y el sistema YA le envió al cliente la confirmación completa, con sus datos. No escribas que quedó hecha ni repitas esos datos (qué, cuándo, dónde ni el estado); no abras con "Listo" ni con una frase de confirmación. Escribe solo lo que aún falta; si no falta nada, una despedida breve.';
