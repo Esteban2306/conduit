@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   jobPayloadFromMessage,
@@ -135,5 +140,55 @@ export class DLQHandler {
     this.logger.log(
       `Mensaje ${messageId} re-encolado manualmente por: ${reviewedBy ?? 'sistema'}`,
     );
+  }
+
+  /**
+   * Saca un mensaje muerto de la lista de fallidos sin enviarlo: queda
+   * CANCELLED (nadie lo procesa ni se puede reintentar) y el registro de la
+   * DLQ se conserva como revisado, con quién lo descartó y cuándo.
+   * Idempotente: descartar dos veces no cambia nada.
+   */
+  async discard(messageId: string, reviewedBy?: string): Promise<void> {
+    const deadLetter = await this.prisma.deadLetterMessage.findUnique({
+      where: { messageId },
+      select: { requeued: true, reviewedAt: true },
+    });
+    if (!deadLetter) {
+      throw new NotFoundException(
+        `No existe mensaje muerto con id: ${messageId}`,
+      );
+    }
+    if (deadLetter.requeued) {
+      throw new ConflictException(
+        'El mensaje ya se volvió a encolar: no se puede descartar',
+      );
+    }
+    if (deadLetter.reviewedAt) return;
+
+    for (const queue of [this.messageQueue, this.scheduledQueue]) {
+      const job = await queue.getJob(messageJobId(messageId));
+      if (job && !(await job.isActive())) await job.remove();
+    }
+
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.deadLetterMessage.update({
+        where: { messageId },
+        data: { reviewedBy, reviewedAt: now },
+      }),
+      this.prisma.message.update({
+        where: { id: messageId },
+        data: {
+          status: MessageStatus.CANCELLED,
+          retryable: false,
+          resolvedAt: now,
+        },
+      }),
+    ]);
+
+    this.logger.log(
+      `Mensaje muerto ${messageId} descartado por: ${reviewedBy ?? 'sistema'}`,
+    );
+    await this.webhookDispatcher.dispatch('message.cancelled', messageId);
   }
 }

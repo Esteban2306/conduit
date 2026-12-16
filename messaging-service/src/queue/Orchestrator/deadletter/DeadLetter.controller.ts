@@ -31,6 +31,7 @@ export class DeadLetterController {
   async list(
     @CurrentUser() user: JwtPayload,
     @Query('requeued') requeued?: string,
+    @Query('includeDiscarded') includeDiscarded?: string,
     @Query('page') page = '1',
     @Query('limit') limit = '20',
   ) {
@@ -39,6 +40,10 @@ export class DeadLetterController {
     const where = {
       message: { tenantId: user.tenantId },
       ...(requeued !== undefined && { requeued: requeued === 'true' }),
+      // Los descartados (revisados y sin reencolar) ya no son fallidos.
+      ...(includeDiscarded !== 'true' && {
+        OR: [{ reviewedAt: null }, { requeued: true }],
+      }),
     };
 
     const [data, total] = await Promise.all([
@@ -84,5 +89,24 @@ export class DeadLetterController {
 
     await this.dlq.requeue(messageId, user.sub);
     return { messageId, status: 'QUEUED' };
+  }
+
+  @Post(':messageId/discard')
+  @ApiOperation({
+    summary:
+      'Descartar un mensaje muerto: sale de la lista de fallidos y nunca se envía',
+  })
+  async discard(
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const owned = await this.prisma.message.findFirst({
+      where: { id: messageId, tenantId: user.tenantId },
+      select: { id: true },
+    });
+    if (!owned) throw new NotFoundException('Mensaje no encontrado');
+
+    await this.dlq.discard(messageId, user.sub);
+    return { messageId, status: 'CANCELLED' };
   }
 }
