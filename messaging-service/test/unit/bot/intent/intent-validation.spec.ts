@@ -164,4 +164,35 @@ describe('validateIntentInput', () => {
       validateIntentInput({ ...base, key: 'rule.abuse', patterns: [] }),
     ).toEqual([]);
   });
+
+  it('la regla del pedido de foto se guarda con sus palabras y su aviso', () => {
+    const rule = {
+      key: 'rule.photo_request',
+      name: 'Pedido de foto',
+      handler: 'HANDOFF',
+      patterns: [],
+      variants: { subjects: ['cabello', 'pelo'] },
+      config: { reason: 'La clienta envió la foto.' },
+    };
+    expect(validateIntentInput(rule)).toEqual([]);
+    expect(
+      validateIntentInput({ ...rule, variants: { subjects: ['uñas!'] } }),
+    ).not.toEqual([]);
+    expect(
+      validateIntentInput({
+        ...rule,
+        variants: { subjects: ['x'.repeat(50)] },
+      }),
+    ).not.toEqual([]);
+    expect(validateIntentInput({ ...rule, variants: {} })).not.toEqual([]);
+    expect(
+      validateIntentInput({ ...rule, config: { reason: 'x'.repeat(601) } }),
+    ).not.toEqual([]);
+    expect(
+      validateIntentInput({
+        ...rule,
+        variants: { subjects: Array.from({ length: 7 }, (_, n) => `t${n}`) },
+      }),
+    ).not.toEqual([]);
+  });
 });

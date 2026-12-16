@@ -1,10 +1,12 @@
 import {
   AWAITING_TEAM_KEY,
-  asksForHairPhoto,
+  PHOTO_REQUESTED_KEY,
+  photoRequestedRecently,
   answersWithAmount,
   awaitsTeamAnswer,
   takeoverEndsAt,
 } from './team-reply';
+import { DEFAULT_PHOTO_REQUEST, asksForPhotoRequest } from './photo-request';
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 
 const NOW = new Date('2026-11-23T18:00:00.000Z').getTime();
@@ -61,17 +63,80 @@ describe('retomar tras la respuesta del equipo', () => {
 describe('cuando el bot pide la foto del cabello', () => {
   it('reconoce el pedido de la foto del cabello', () => {
     expect(
-      asksForHairPhoto(
+      asksForPhotoRequest(
         '¡Claro, Luz! 📸 Envíame una foto de tu cabello tomada desde atrás, suelta y nítida.',
       ),
     ).toBe(true);
-    expect(asksForHairPhoto('Mándame una foto de tu pelo suelto')).toBe(true);
+    expect(asksForPhotoRequest('Mándame una foto de tu pelo suelto')).toBe(
+      true,
+    );
   });
 
   it('no confunde el pedido del comprobante ni otras frases', () => {
     expect(
-      asksForHairPhoto('Envíame aquí la foto del comprobante del anticipo'),
+      asksForPhotoRequest('Envíame aquí la foto del comprobante del anticipo'),
     ).toBe(false);
-    expect(asksForHairPhoto('Tu cabello quedará hermoso')).toBe(false);
+    expect(asksForPhotoRequest('Tu cabello quedará hermoso')).toBe(false);
+  });
+});
+
+describe('detección del pedido de foto (comportamiento fijado)', () => {
+  const asks: Array<[string, string]> = [
+    ['mayúsculas y tildes', 'Por favor ENVÍAME UNA FOTO DE TU CABELLO'],
+    ['sin tildes', 'enviame una foto de tu cabello'],
+    ['plural', 'Compártenos fotos de tu pelo'],
+    ['adjunta', 'Adjunta una foto clara de tu cabello'],
+    ['mándanos', 'Mándanos la foto de tu cabello seco'],
+    ['mándame', 'Mándame una foto de tu pelo suelto'],
+    ['envíanos', 'Envíanos una foto de tu cabello'],
+    ['compártime', 'Compártime una foto de tu cabello'],
+    ['con saludo y emoji', '¡Claro, Luz! 📸 Envíame una foto de tu cabello.'],
+    ['en el límite de la ventana', `Envía una foto ${'a'.repeat(78)} cabello`],
+  ];
+  it.each(asks)('pide la foto: %s', (_name, text) => {
+    expect(asksForPhotoRequest(text)).toBe(true);
+  });
+
+  const doesNot: Array<[string, string]> = [
+    ['otra parte del cuerpo', 'Envíame una foto de tu piel'],
+    [
+      'corte de oración entre foto y cabello',
+      'Envíame una foto. Tu cabello es bonito',
+    ],
+    ['sin verbo de envío', 'Tu foto del cabello es linda'],
+    ['plural de pelo', 'Envíame una foto de tus pelos'],
+    [
+      'un carácter pasado de la ventana',
+      `Envía una foto ${'a'.repeat(79)} cabello`,
+    ],
+    ['demasiado lejos', `Envíame una foto ${'muy '.repeat(25)}de tu cabello`],
+    ['pregunta en medio', 'Envíame una foto? tu cabello'],
+    ['comprobante', 'Envíame aquí la foto del comprobante del anticipo'],
+    ['sin foto', 'Envíame tu cabello'],
+    ['texto vacío', ''],
+  ];
+  it.each(doesNot)('no la pide: %s', (_name, text) => {
+    expect(asksForPhotoRequest(text)).toBe(false);
+  });
+
+  it('la foto pedida vale unas horas y no antes de pedirla', () => {
+    const at = new Date(NOW - 60_000).toISOString();
+    expect(photoRequestedRecently({ [PHOTO_REQUESTED_KEY]: at }, NOW)).toBe(
+      true,
+    );
+    const old = new Date(NOW - 4 * 3_600_000).toISOString();
+    expect(photoRequestedRecently({ [PHOTO_REQUESTED_KEY]: old }, NOW)).toBe(
+      false,
+    );
+    expect(photoRequestedRecently({}, NOW)).toBe(false);
+    expect(photoRequestedRecently({ [PHOTO_REQUESTED_KEY]: null }, NOW)).toBe(
+      false,
+    );
+  });
+
+  it('el aviso al equipo conserva su texto y la clave de contexto no cambia', () => {
+    expect(PHOTO_REQUESTED_KEY).toBe('fotoPedidaEn');
+    expect(DEFAULT_PHOTO_REQUEST.notice).toContain('foto de su cabello');
+    expect(DEFAULT_PHOTO_REQUEST.notice).toContain('sigue con la cita');
   });
 });

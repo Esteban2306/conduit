@@ -39,11 +39,14 @@ import {
   adviceWaitEndsAt,
   TEAM_ANSWER_NOTE,
   PHOTO_REQUESTED_KEY,
-  HAIR_PHOTO_NOTICE,
-  asksForHairPhoto,
   photoRequestedRecently,
   awaitsTeamAnswer,
 } from './team-reply';
+import {
+  PhotoRequestRule,
+  asksForPhotoRequest,
+  loadPhotoRule,
+} from './photo-request';
 import {
   SPANISH_ONLY_INSTRUCTION,
   withoutLeakedNarration,
@@ -551,6 +554,7 @@ export class TurnProcessor {
     if (r.hasImage && photoRequestedRecently(r.aiData.context)) {
       if (!awaitsTeamAnswer(r.aiData.context)) {
         const context = r.aiData.context;
+        const photoRule = await this.photoRule(botConfig.id);
         void this.handoffService
           .notifyTeam({
             tenantId,
@@ -558,7 +562,7 @@ export class TurnProcessor {
             conversationId,
             connectionId,
             phoneNumber,
-            reason: HAIR_PHOTO_NOTICE,
+            reason: photoRule.notice,
             context,
             loadTools: () =>
               this.toolDefinitionService.getActiveToolsForBot(botConfig.id),
@@ -566,7 +570,7 @@ export class TurnProcessor {
           .then((notified) => {
             if (!notified) {
               this.logger.warn(
-                `No se pudo avisar al equipo de la foto de cabello de ${maskChat(phoneNumber)}.`,
+                `No se pudo avisar al equipo de la foto pedida a ${maskChat(phoneNumber)}.`,
               );
             }
           })
@@ -1628,7 +1632,10 @@ export class TurnProcessor {
         humanGate: alreadyDone ? 'effect' : 'respect',
       },
     );
-    if (sent && asksForHairPhoto(reply)) {
+    if (
+      sent &&
+      asksForPhotoRequest(reply, await this.photoRule(turn.botConfig.id))
+    ) {
       await this.conversationService.updateContext(conversationId, {
         contextPatch: { [PHOTO_REQUESTED_KEY]: new Date().toISOString() },
       });
@@ -1836,6 +1843,17 @@ export class TurnProcessor {
    * caso nada se guarda ni se envía, los mensajes siguen pendientes y la
    * siguiente pasada los contesta todos juntos con lo más reciente.
    */
+  /**
+   * Regla del pedido de foto del bot. Cualquier fallo (base no disponible,
+   * regla con datos inválidos) deja el respaldo de siempre: nunca debe romper
+   * un turno ni apagar el aviso al equipo.
+   */
+  private photoRule(botConfigId: string): Promise<PhotoRequestRule> {
+    return loadPhotoRule(() =>
+      this.intentHandler.photoRequestRule(botConfigId),
+    );
+  }
+
   /**
    * ¿El equipo atiende este chat justo ahora? Si sí, no se envía y se reagenda
    * para cuando termine. Si no se puede comprobar, se falla cerrado: lo
@@ -2104,7 +2122,10 @@ export class TurnProcessor {
       !modelHandoff &&
       !teamNotified &&
       !awaitsTeamAnswer(input.context) &&
-      !asksForHairPhoto(input.content) &&
+      !asksForPhotoRequest(
+        input.content,
+        await this.photoRule(turn.botConfig.id),
+      ) &&
       promisesHumanContact(input.content)
     ) {
       this.replyMetrics.increment('promiseBlocked');

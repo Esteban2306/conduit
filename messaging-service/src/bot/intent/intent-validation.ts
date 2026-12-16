@@ -7,6 +7,7 @@ import {
 } from './intent-types';
 import { Branch, Cond, RenderSpec, TRANSFORMS, VarSpec } from './render-spec';
 import { validateSchedule } from './schedule';
+import { photoRequestRuleProblems } from 'src/bot/router/photo-request';
 
 export const MAX_PATTERN_CHARS = 500;
 export const MAX_PATTERNS = 40;
@@ -237,6 +238,9 @@ export function validateIntentInput(input: IntentInput): string[] {
   if (typeof config !== 'object' || Array.isArray(config)) {
     problems.push('config debe ser un objeto');
     return problems;
+  }
+  if (key === 'rule.photo_request') {
+    problems.push(...photoRequestRuleProblems(variants.subjects, config));
   }
   const known = new Set<string>(BUILTIN_VARIABLES);
 

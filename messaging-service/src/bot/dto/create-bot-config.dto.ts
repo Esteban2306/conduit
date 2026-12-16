@@ -35,7 +35,7 @@ export class CreateBotConfigDto {
   key?: string;
 
   @ApiProperty({
-    example: 'Eres Sofia, asistente virtual de Beauty Studio...',
+    example: 'Eres Ana, asistente virtual de Mi Negocio...',
     description:
       'Prompt completo: personalidad, servicios, reglas de pago, instrucciones de verificación. Todo va aquí.',
   })

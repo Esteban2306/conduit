@@ -1,0 +1,132 @@
+import type { IntentRecord } from 'src/bot/intent/intent-types';
+
+/**
+ * Pedido de una foto por parte del bot ("envíame una foto de tu …"): la
+ * estructura (verbo de envío, la palabra foto, el tema, ventanas de 80
+ * caracteres) es de Conduit; el tema y el aviso al equipo los define cada bot
+ * en su regla `rule.photo_request`.
+ */
+export interface PhotoRequestRule {
+  /** Palabras del tema de la foto, ya sin tildes y en minúsculas. */
+  subjects: string[];
+  /** Aviso que recibe el equipo cuando llega la foto pedida. */
+  notice: string;
+}
+
+/**
+ * Valor de respaldo: lo que Conduit hacía antes de que fuera configurable.
+ * Se mantiene mientras ningún bot publique su propia regla; después se
+ * sustituye por un respaldo neutro (C2.2b).
+ */
+export const DEFAULT_PHOTO_REQUEST: PhotoRequestRule = {
+  subjects: ['cabello', 'pelo'],
+  notice:
+    'La clienta envió la foto de su cabello para que le digas el precio o qué le conviene. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta y, unos minutos después de tu último mensaje, sigue con la cita con lo que le digas.',
+};
+
+const MAX_SUBJECTS = 6;
+const SUBJECT_FORMAT = /^[a-z0-9]+(?: [a-z0-9]+){0,2}$/;
+const MAX_SUBJECT_CHARS = 30;
+const MAX_NOTICE_CHARS = 600;
+
+export function plainText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+/** Normaliza como el texto que se compara; descarta lo que no sea palabras simples. */
+export function sanitizeSubjects(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const word = plainText(item).replace(/\s+/g, ' ').trim();
+    if (
+      word.length > MAX_SUBJECT_CHARS ||
+      !SUBJECT_FORMAT.test(word) ||
+      out.includes(word)
+    ) {
+      continue;
+    }
+    out.push(word);
+    if (out.length === MAX_SUBJECTS) break;
+  }
+  return out;
+}
+
+/** Lo que se rechaza al guardar la regla, para que nada se descarte en silencio al leerla. */
+export function photoRequestRuleProblems(
+  subjects: unknown,
+  config: { reason?: unknown },
+): string[] {
+  const problems: string[] = [];
+  if (!Array.isArray(subjects) || subjects.length === 0) {
+    problems.push(
+      'variants.subjects requerido: las palabras del tema de la foto',
+    );
+  } else if (sanitizeSubjects(subjects).length !== subjects.length) {
+    problems.push(
+      `variants.subjects: cada tema es de 1 a 3 palabras sin símbolos (hasta ${MAX_SUBJECT_CHARS} caracteres), sin repetidos y máximo ${MAX_SUBJECTS}`,
+    );
+  }
+  if (
+    typeof config.reason === 'string' &&
+    config.reason.trim().length > MAX_NOTICE_CHARS
+  ) {
+    problems.push(`config.reason supera ${MAX_NOTICE_CHARS} caracteres`);
+  }
+  return problems;
+}
+
+export function photoRequestRuleFrom(
+  record: Pick<IntentRecord, 'variants' | 'config'> | undefined,
+): PhotoRequestRule {
+  const subjects = sanitizeSubjects(record?.variants?.subjects);
+  const reason =
+    typeof record?.config?.reason === 'string'
+      ? record.config.reason.trim()
+      : '';
+  return {
+    subjects: subjects.length > 0 ? subjects : DEFAULT_PHOTO_REQUEST.subjects,
+    notice:
+      reason !== ''
+        ? reason.slice(0, MAX_NOTICE_CHARS)
+        : DEFAULT_PHOTO_REQUEST.notice,
+  };
+}
+
+const SEND_VERBS =
+  'envi[ae]|enviame|envianos|manda|mandame|mandanos|comparte|compartenos|compartime|adjunta';
+
+export function photoRequestPattern(subjects: readonly string[]): RegExp {
+  const subject = subjects
+    .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'))
+    .join('|');
+  return new RegExp(
+    String.raw`\b(?:${SEND_VERBS})\b[^.?!\n]{0,80}\bfotos?\b[^.?!\n]{0,80}\b(?:${subject})\b`,
+  );
+}
+
+/**
+ * Carga la regla del bot. Cualquier fallo (base no disponible, regla
+ * inválida, dependencia ausente) deja el respaldo de siempre: nunca debe
+ * romper un turno ni apagar el aviso al equipo.
+ */
+export async function loadPhotoRule(
+  load: () => Promise<PhotoRequestRule | undefined>,
+): Promise<PhotoRequestRule> {
+  try {
+    return (await load()) ?? DEFAULT_PHOTO_REQUEST;
+  } catch {
+    return DEFAULT_PHOTO_REQUEST;
+  }
+}
+
+export function asksForPhotoRequest(
+  text: string,
+  rule: PhotoRequestRule = DEFAULT_PHOTO_REQUEST,
+): boolean {
+  return photoRequestPattern(rule.subjects).test(plainText(text));
+}
