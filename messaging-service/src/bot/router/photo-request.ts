@@ -22,7 +22,7 @@ export interface PhotoRequestRule {
 export const DEFAULT_PHOTO_REQUEST: PhotoRequestRule = {
   subjects: ['cabello', 'pelo'],
   notice:
-    'La clienta envió la foto de su cabello para que le digas el precio o qué le conviene. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta y, unos minutos después de tu último mensaje, sigue con la cita con lo que le digas.',
+    'El cliente envió la foto de su cabello para que le digas el precio o qué le conviene. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta y, unos minutos después de tu último mensaje, sigue con la cita con lo que le digas.',
 };
 
 const MAX_SUBJECTS = 6;

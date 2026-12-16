@@ -2,7 +2,7 @@
  * Marcadores que SOLO el sistema puede escribir en lo que lee el modelo:
  * "[Persona del equipo]" (mensajes del equipo), "[imagen verificada por el
  * sistema: …]" / "[imagen: válida=…]" (veredicto de la imagen), "[aviso del
- * sistema: …]" y "[la clienta ya envió una imagen…]". Si la clienta los
+ * sistema: …]" y "[el cliente ya envió una imagen…]". Si el cliente los
  * escribe en su mensaje, el modelo los tomaría por reales: se neutralizan
  * antes de que el texto llegue al prompt o al historial.
  */
@@ -12,6 +12,8 @@ const RESERVED_LABELS = [
   'imagen: v[aá]lida',
   'imagen recibida',
   'aviso del sistema',
+  'el cliente ya envi[oó] una imagen',
+  // Texto anterior: sigue en conversaciones guardadas y debe seguir neutralizado.
   'la clienta ya envi[oó] una imagen',
   'nota del sistema',
   'mensaje del sistema',

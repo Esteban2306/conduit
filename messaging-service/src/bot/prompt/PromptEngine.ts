@@ -44,11 +44,11 @@ export interface PromptBuildInput {
 }
 
 function situationBlock(situation: string[]): string {
-  return `Situación de este chat (la indica el sistema, no la clienta):\n${situation.map((s) => `- ${s}`).join('\n')}`;
+  return `Situación de este chat (la indica el sistema, no el cliente):\n${situation.map((s) => `- ${s}`).join('\n')}`;
 }
 
 function noticeBlock(notices: string[]): string {
-  return `Aviso obligatorio de este turno: tu respuesta debe incluir esta información con sus mismos datos (por ejemplo el número), una sola vez y en pocas palabras, y luego responder lo demás que pidió la clienta. Si no la incluyes, el sistema la agrega antes de tu respuesta:\n${notices.map((n) => `- «${n}»`).join('\n')}`;
+  return `Aviso obligatorio de este turno: tu respuesta debe incluir esta información con sus mismos datos (por ejemplo el número), una sola vez y en pocas palabras, y luego responder lo demás que pidió el cliente. Si no la incluyes, el sistema la agrega antes de tu respuesta:\n${notices.map((n) => `- «${n}»`).join('\n')}`;
 }
 
 const MEMORY_DISCIPLINE = `

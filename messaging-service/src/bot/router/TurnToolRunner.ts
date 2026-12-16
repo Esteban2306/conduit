@@ -209,7 +209,7 @@ export class TurnToolRunner {
             error: true,
             status: 'MISSING_ATTACHMENT',
             message:
-              'La clienta no ha enviado ninguna imagen reciente en esta conversación. Pídele que la envíe por este chat.',
+              'El cliente no ha enviado ninguna imagen reciente en esta conversación. Pídele que la envíe por este chat.',
           },
         };
       }

@@ -14,15 +14,15 @@ export function announcesPendingCheck(reply: string): boolean {
 }
 
 export const STALLED_REPLY_INSTRUCTION =
-  'ATENCIÓN: en tu intento anterior le dijiste a la clienta que ibas a revisar o a darle un dato, pero no llamaste ninguna herramienta, así que ella se queda esperando una respuesta que nunca llega. Llama ahora las herramientas que hagan falta (por ejemplo listar_tratamientos, disponibilidad_combo, consultar_disponibilidad, reservas_proximas o info_negocio) y respóndele en este mismo mensaje con los datos reales. No anuncies que vas a revisar.';
+  'ATENCIÓN: en tu intento anterior le dijiste al cliente que ibas a revisar o a darle un dato, pero no llamaste ninguna herramienta, así que se queda esperando una respuesta que nunca llega. Llama ahora las herramientas que hagan falta (por ejemplo listar_tratamientos, disponibilidad_combo, consultar_disponibilidad, reservas_proximas o info_negocio) y respóndele en este mismo mensaje con los datos reales. No anuncies que vas a revisar.';
 
 export const NO_REPLY_MARKER = '[NO_RESPONDER]';
 
-export const NO_REPLY_CONFIRM_INSTRUCTION = `REVISA ANTES DE CALLAR: aplica de nuevo las reglas del prompt sobre cuándo no responder. Si según ellas es evidente que el mensaje no es para el negocio, responde otra vez solo ${NO_REPLY_MARKER}. Si puede ser de una clienta, respóndele normalmente.`;
+export const NO_REPLY_CONFIRM_INSTRUCTION = `REVISA ANTES DE CALLAR: aplica de nuevo las reglas del prompt sobre cuándo no responder. Si según ellas es evidente que el mensaje no es para el negocio, responde otra vez solo ${NO_REPLY_MARKER}. Si puede ser de un cliente, respóndele normalmente.`;
 
 export const QUIET_NO_REPLY_CONFIRM_INSTRUCTION = `REVISA ANTES DE CALLAR: ¿el mensaje pregunta por citas, horarios, cupos, precios, servicios o productos? Si sí, respóndele normalmente con las herramientas. Si no (saludos, "¿sigue ahí?", agradecimientos o el tema que ya se pasó al equipo), responde otra vez solo ${NO_REPLY_MARKER}.`;
 
-export const MUST_REPLY_INSTRUCTION = `ATENCIÓN: el mensaje de la clienta trata de citas, servicios, horarios o precios (incluso si es para otra persona: su hija, su mamá, una amiga), así que es del negocio y NO puedes callarte. Respóndele normalmente con las herramientas; no escribas ${NO_REPLY_MARKER}.`;
+export const MUST_REPLY_INSTRUCTION = `ATENCIÓN: el mensaje del cliente trata de citas, servicios, horarios o precios (incluso si es para otra persona: su hija, su mamá, una amiga), así que es del negocio y NO puedes callarte. Respóndele normalmente con las herramientas; no escribas ${NO_REPLY_MARKER}.`;
 
 export function isNoReply(reply: string): boolean {
   return reply.toUpperCase().includes(NO_REPLY_MARKER);
@@ -69,7 +69,7 @@ export function scrubInternals(
 }
 
 export const TECHNICAL_LEAK_INSTRUCTION =
-  'ATENCIÓN: tu respuesta anterior le mostraba a la clienta detalles internos (ids, nombres de herramientas, "el sistema", JSON o cómo funcionas por dentro). Escríbele de nuevo lo mismo en lenguaje sencillo y cálido, como una persona del equipo, sin ninguno de esos detalles. No vuelvas a ejecutar acciones que ya hiciste.';
+  'ATENCIÓN: tu respuesta anterior le mostraba al cliente detalles internos (ids, nombres de herramientas, "el sistema", JSON o cómo funcionas por dentro). Escríbele de nuevo lo mismo en lenguaje sencillo y cálido, como una persona del equipo, sin ninguno de esos detalles. No vuelvas a ejecutar acciones que ya hiciste.';
 
 const ASKS_DAY = [
   /\b(?:que|cual|para que) dia\b.{0,30}\b(?:te (?:gustaria|queda|sirve|conviene|parece|funciona)|prefieres|quieres|seria|puedes)\b/,
@@ -85,7 +85,7 @@ export function asksForDay(reply: string): boolean {
 }
 
 export const askedDayInstruction = (slotTools: readonly string[]) =>
-  `ATENCIÓN: le preguntaste a la clienta qué día quiere o si le buscas los cupos. No le preguntes nada de eso: si ya sabes qué servicio quiere, llama ahora ${slotTools.join(' o ')} desde hoy y ofrécele en este mismo mensaje los 2 o 3 cupos más cercanos, recomendando el primero. Si aún no sabes el servicio, pregúntale solo eso.`;
+  `ATENCIÓN: le preguntaste al cliente qué día quiere o si le buscas los cupos. No le preguntes nada de eso: si ya sabes qué servicio quiere, llama ahora ${slotTools.join(' o ')} desde hoy y ofrécele en este mismo mensaje los 2 o 3 cupos más cercanos, recomendando el primero. Si aún no sabes el servicio, pregúntale solo eso.`;
 
 const DENIES_OFFER = [
   /\bno (?:tenemos|ofrecemos|manejamos|contamos con|vendemos|hacemos|trabajamos)\b/,
@@ -99,4 +99,4 @@ export function deniesOffer(reply: string): boolean {
 }
 
 export const uncheckedDenialInstruction = (readTools: readonly string[]) =>
-  `ATENCIÓN: le dijiste a la clienta que algo no lo tenemos o no hay, pero en este turno no revisaste nada. Llama ahora la herramienta de consulta que corresponda${readTools.length ? ` (${readTools.join(', ')})` : ''} y respóndele según lo que de verdad exista. Nunca digas que algo no existe sin haberlo revisado.`;
+  `ATENCIÓN: le dijiste al cliente que algo no lo tenemos o no hay, pero en este turno no revisaste nada. Llama ahora la herramienta de consulta que corresponda${readTools.length ? ` (${readTools.join(', ')})` : ''} y respóndele según lo que de verdad exista. Nunca digas que algo no existe sin haberlo revisado.`;

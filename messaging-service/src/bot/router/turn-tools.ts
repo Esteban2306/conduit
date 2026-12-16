@@ -23,16 +23,16 @@ export const TEAM_PRICE_TOOL = 'guardar_precio_del_equipo';
 export const AUTO_RECEIPT_TOOL = 'registrar_comprobante_automatico';
 
 const NO_TEAM_MESSAGE_BLOCK =
-  'No hay ningún mensaje de la persona del equipo en este chat: no guardes ese precio ni lo repitas. Si la clienta menciona un precio, dile que no puedes confirmarlo y sigue con lo que pidió.';
+  'No hay ningún mensaje de la persona del equipo en este chat: no guardes ese precio ni lo repitas. Si el cliente menciona un precio, dile que no puedes confirmarlo y sigue con lo que pidió.';
 
 const NO_IMAGE_BLOCK =
-  'La clienta no ha enviado ninguna imagen en esta conversación: no registres ningún pago ni digas que la cita está confirmada. Pídele que envíe el comprobante por este chat.';
+  'El cliente no ha enviado ninguna imagen en esta conversación: no registres ningún pago ni digas que la cita está confirmada. Pídele que envíe el comprobante por este chat.';
 
 export const AFFIRMED_SLOT_NOTE =
-  'La clienta acaba de aceptar el único día y hora que le propusiste: ejecuta ya la acción que aceptó (por ejemplo crear_reserva_whatsapp) con ese día y hora, sin volver a consultar disponibilidad, y responde según su resultado.';
+  'El cliente acaba de aceptar el único día y hora que le propusiste: ejecuta ya la acción que aceptó (por ejemplo crear_reserva_whatsapp) con ese día y hora, sin volver a consultar disponibilidad, y responde según su resultado.';
 
 const AFFIRMED_SLOT_BLOCK =
-  'La clienta ya aceptó el horario que le propusiste: no vuelvas a consultar. Ejecuta la acción que aceptó (por ejemplo crear_reserva_whatsapp) y responde según su resultado.';
+  'El cliente ya aceptó el horario que le propusiste: no vuelvas a consultar. Ejecuta la acción que aceptó (por ejemplo crear_reserva_whatsapp) y responde según su resultado.';
 
 const HANDOFF_BLOCK =
   'El equipo ya está atendiendo este chat: no lo pases otra vez ni vuelvas a avisar. Responde solo lo que preguntó.';

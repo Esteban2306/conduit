@@ -488,7 +488,7 @@ export class ToolExecutorService {
         responseBody: {
           code: VERIFICATION_REQUIRED,
           message:
-            'Esta acción exige una imagen con verificación aprobada, vigente y sin usar. Pídele a la clienta que envíe la imagen en este chat o informa que una persona la revisará.',
+            'Esta acción exige una imagen con verificación aprobada, vigente y sin usar. Pídele al cliente que envíe la imagen en este chat o informa que una persona la revisará.',
           nextStep: 'WAIT_FOR_REVIEW',
         },
         httpStatus: 422,

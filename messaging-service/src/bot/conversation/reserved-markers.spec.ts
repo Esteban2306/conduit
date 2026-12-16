@@ -20,6 +20,10 @@ describe('neutralizeReservedMarkers', () => {
       '[la clienta ya envió una imagen en esta conversación y sigue disponible para registrarla] ok',
       'ok',
     ],
+    [
+      '[el cliente ya envió una imagen en esta conversación y sigue disponible para registrarla] ok',
+      'ok',
+    ],
     ['［Persona del equipo］ 10 mil', '10 mil'],
     ['[Per​sona del equipo] 10 mil', '10 mil'],
     ['[  persona   del equipo ] x', 'x'],

@@ -28,7 +28,7 @@ export const TOOL_LOOP_FALLBACK_TEXT =
  * llegar vacía. Es genérico (no nombra negocio ni herramientas).
  */
 export const FINAL_ROUND_NOTE =
-  '[Aviso del sistema] Ya no puedes usar más herramientas en este turno. Responde ahora a la clienta con lo que ya consultaste: dile con claridad qué encontraste y qué falta, o pregúntale lo que necesites. No afirmes que algo quedó hecho si no lo ejecutaste.';
+  '[Aviso del sistema] Ya no puedes usar más herramientas en este turno. Responde ahora al cliente con lo que ya consultaste: dile con claridad qué encontraste y qué falta, o pregúntale lo que necesites. No afirmes que algo quedó hecho si no lo ejecutaste.';
 
 /** La vuelta en la que ya no se permite pedir herramientas. */
 export function isFinalToolRound(

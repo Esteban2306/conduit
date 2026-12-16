@@ -51,7 +51,7 @@ const MIN_ENGLISH_WORDS = 4;
 const MIN_ENGLISH_RATIO = 0.25;
 
 export const SPANISH_ONLY_INSTRUCTION =
-  'Escribe solo el mensaje para la clienta, en español. No expliques lo que vas a hacer, lo que ves en los datos ni cómo calculaste una fecha o un precio.';
+  'Escribe solo el mensaje para el cliente, en español. No expliques lo que vas a hacer, lo que ves en los datos ni cómo calculaste una fecha o un precio.';
 
 export function looksEnglish(paragraph: string): boolean {
   const words = paragraph
@@ -68,7 +68,7 @@ const GREETING_START =
   /^\s*[¡!]?\s*(?:hola|holi|buen(?:os|as)\s+(?:d[ií]as|tardes|noches))\b/i;
 
 const PLANNING =
-  /\b(?:hoy es (?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b.*\bas[ií] que|necesito saber|antes de (?:buscar|consultar|agendar|responder|ofrecer|guardar|saludar)|voy a (?:saludar|preguntar|consultar|buscar|responder|revisar|guardar|ofrecer|llamar|usar)|(?:debo|tengo que) (?:preguntar|consultar|ofrecer|guardar|llamar|usar|saludar)|la clienta|el cliente|la usuaria|el usuario)/i;
+  /\b(?:hoy es (?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b.*\bas[ií] que|necesito saber|antes de (?:buscar|consultar|agendar|responder|ofrecer|guardar|saludar)|voy a (?:saludar|preguntar|consultar|buscar|responder|revisar|guardar|ofrecer|llamar|usar)|(?:debo|tengo que) (?:preguntar|consultar|ofrecer|guardar|llamar|usar|saludar)|el cliente|el cliente|la usuaria|el usuario)/i;
 
 const ADDRESSES_CLIENT = /[¿?]|\b(?:te|tu|tus|ti|contigo|usted)\b/i;
 

@@ -557,7 +557,7 @@ export class IntentHandler {
         phoneNumber: turn.phoneNumber,
         turnId: turn.turnId,
         reason: intent.config.reason ?? intent.name,
-        summary: `Mensaje de la clienta: "${turn.text.slice(0, 300)}"`,
+        summary: `Mensaje del cliente: "${turn.text.slice(0, 300)}"`,
         context: turn.context,
         loadTools: turn.loadTools,
         toolName: intent.config.tool,
@@ -736,8 +736,8 @@ export class IntentHandler {
       }
     }
     if (intent.handler === 'HANDOFF') {
-      params.reason = intent.config.reason ?? 'Solicitud de la clienta';
-      params.summary = `Mensaje de la clienta: "${turn.text.slice(0, 300)}"`;
+      params.reason = intent.config.reason ?? 'Solicitud del cliente';
+      params.summary = `Mensaje del cliente: "${turn.text.slice(0, 300)}"`;
     }
     return params;
   }

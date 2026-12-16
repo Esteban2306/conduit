@@ -129,7 +129,7 @@ describe('PromptEngine.preview de CONVERSATION', () => {
       ],
     });
     expect(built.dynamicPrompt).toContain(
-      'Situación de este chat (la indica el sistema, no la clienta):\n- Es la primera vez',
+      'Situación de este chat (la indica el sistema, no el cliente):\n- Es la primera vez',
     );
     expect(built.cacheablePrompt).not.toContain('Situación de este chat');
   });
