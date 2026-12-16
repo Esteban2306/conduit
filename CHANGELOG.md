@@ -6,6 +6,7 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 - Bot (espera del equipo): nueva regla por bot `rule.team_wait` (clave reservada). Mientras el equipo define algo que la clienta espera, el bot deja de callar hasta una hora y responde guiado por la nota de la regla (`config.reason`, obligatoria, hasta 600 caracteres). Solo actúa en modo `ACTIVE`; sin regla activa el bot espera en silencio, como antes. Si leer la regla falla, también espera en silencio.
 - Bot (foto repetida): si el bot ya pidió la foto y la clienta no la envió, una respuesta que la pide otra vez se descarta una vez y se le pide otra al modelo (que avise al equipo o responda lo que preguntó). Métrica `photoRepeatBlocked`.
+- Bot (conversación terminada): nueva regla por bot `rule.conversation_end` (clave reservada, sin configuración). Con la regla en `ACTIVE`, un mensaje que despide o cierra el tema ("eso es todo", "nos vemos el viernes", "bendiciones", "no, gracias" tras "¿algo más?") se guarda sin respuesta, igual que los acuses de recibo. Una pregunta de cortesía del bot ("¿algo más?") no cuenta como pregunta abierta, pero un "sí" o "claro" a ella sí se responde. Nunca se ignora con números, preguntas, palabras fuera del vocabulario de cierre o una pregunta real abierta del bot. Sin la regla activa nada cambia: solo se registra la métrica `closureShadow` y un log `[SHADOW]`; con ella activa, `closureIgnored`.
 - Sin migraciones.
 
 ## 0.1.6 — 2026-12-15

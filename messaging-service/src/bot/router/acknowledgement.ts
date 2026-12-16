@@ -63,7 +63,7 @@ const ACK_FILLER = new Set([
 ]);
 
 /** Emojis de cortesía: "👍", "🙏", "❤️". Cualquier otro emoji cuenta como contenido. */
-const ACK_EMOJIS = new Set([
+export const ACK_EMOJIS = new Set([
   '👍',
   '👌',
   '🙏',
@@ -85,9 +85,9 @@ const ACK_EMOJIS = new Set([
 const MAX_ACK_WORDS = 5;
 
 /** "okeyy" y "okey" son la misma palabra: se comparan sin letras repetidas. */
-const squash = (word: string) => word.replace(/(.)\1+/g, '$1');
-const CORE = new Set([...ACK_CORE].map(squash));
-const FILLER = new Set([...ACK_FILLER].map(squash));
+export const squash = (word: string) => word.replace(/(.)\1+/g, '$1');
+export const CORE = new Set([...ACK_CORE].map(squash));
+export const FILLER = new Set([...ACK_FILLER].map(squash));
 
 export function acknowledgesOnly(text: string): boolean {
   if (/[?¿]/.test(text)) return false;

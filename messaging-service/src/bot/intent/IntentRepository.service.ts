@@ -158,6 +158,12 @@ export class IntentRepository {
     return teamWaitNoteFrom(set.byKey.get('rule.team_wait'));
   }
 
+  /** ¿El bot ignora los cierres de conversación? Solo con la regla en ACTIVE; sin ella solo se registra. */
+  async conversationEndActive(botConfigId: string): Promise<boolean> {
+    const set = await this.forBot(botConfigId);
+    return set.byKey.get('rule.conversation_end')?.mode === 'ACTIVE';
+  }
+
   invalidate(botConfigId: string): void {
     this.cache.delete(botConfigId);
   }
