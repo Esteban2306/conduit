@@ -4,6 +4,7 @@ import {
   loadPhotoRule,
   photoRequestPattern,
   photoRequestRuleFrom,
+  repeatsPhotoRequest,
   sanitizeSubjects,
 } from './photo-request';
 
@@ -117,5 +118,48 @@ describe('regla del pedido de foto', () => {
   it('con regla cargada usa la del bot', async () => {
     const rule = { subjects: ['unas'], notice: 'Aviso' };
     expect(await loadPhotoRule(() => Promise.resolve(rule))).toEqual(rule);
+  });
+});
+
+describe('pedir la foto otra vez', () => {
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  const ask = 'Envíame una foto de tu cabello desde atrás, por favor';
+
+  it('se detecta cuando la foto ya se pidió y no ha llegado', () => {
+    const context = { fotoPedidaEn: '2026-12-15T11:30:00Z' };
+    expect(repeatsPhotoRequest(ask, context, undefined, now)).toBe(true);
+  });
+
+  it('no es repetir si todavía no se había pedido o ya llegó la foto', () => {
+    expect(repeatsPhotoRequest(ask, {}, undefined, now)).toBe(false);
+    expect(
+      repeatsPhotoRequest(ask, { fotoPedidaEn: null }, undefined, now),
+    ).toBe(false);
+  });
+
+  it('un pedido viejo (más de 3 h) ya no cuenta', () => {
+    const context = { fotoPedidaEn: '2026-12-15T07:00:00Z' };
+    expect(repeatsPhotoRequest(ask, context, undefined, now)).toBe(false);
+  });
+
+  it('una respuesta que no pide la foto nunca es repetir', () => {
+    const context = { fotoPedidaEn: '2026-12-15T11:30:00Z' };
+    expect(
+      repeatsPhotoRequest(
+        'Ya le pasé tu consulta al equipo 🌿',
+        context,
+        undefined,
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  it('usa las palabras de la regla del bot', () => {
+    const context = { fotoPedidaEn: '2026-12-15T11:30:00Z' };
+    const rule = { subjects: ['unas'], notice: 'Aviso' };
+    expect(
+      repeatsPhotoRequest('Mándame una foto de tus uñas', context, rule, now),
+    ).toBe(true);
+    expect(repeatsPhotoRequest(ask, context, rule, now)).toBe(false);
   });
 });

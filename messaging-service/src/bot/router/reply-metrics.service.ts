@@ -11,6 +11,7 @@ export type ReplyCounter =
   | 'confirmWithoutAction'
   | 'handoffForced'
   | 'promiseBlocked'
+  | 'photoRepeatBlocked'
   | 'successClaimBlocked'
   | 'superseded'
   | 'repeatedQuestion'
@@ -63,6 +64,7 @@ export class ReplyMetricsService {
     confirmWithoutAction: 0,
     handoffForced: 0,
     promiseBlocked: 0,
+    photoRepeatBlocked: 0,
     successClaimBlocked: 0,
     blockedEmpty: 0,
     superseded: 0,

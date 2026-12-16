@@ -165,6 +165,22 @@ describe('validateIntentInput', () => {
     ).toEqual([]);
   });
 
+  it('la regla de espera del equipo exige su nota', () => {
+    const rule = {
+      key: 'rule.team_wait',
+      name: 'Espera del equipo',
+      handler: 'TEMPLATE',
+      patterns: [],
+      variants: {},
+      config: { reason: 'Mientras espera, responde cupos sin precio.' },
+    };
+    expect(validateIntentInput(rule)).toEqual([]);
+    expect(validateIntentInput({ ...rule, config: {} })).not.toEqual([]);
+    expect(
+      validateIntentInput({ ...rule, config: { reason: 'x'.repeat(601) } }),
+    ).not.toEqual([]);
+  });
+
   it('la regla del pedido de foto se guarda con sus palabras y su aviso', () => {
     const rule = {
       key: 'rule.photo_request',

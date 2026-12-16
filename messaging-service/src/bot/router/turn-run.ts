@@ -47,6 +47,8 @@ export class TurnRun {
 
   // applyPolicy
   handoffQuiet!: boolean;
+  /** Nota de la regla `rule.team_wait` cuando el bot responde mientras espera al equipo. */
+  teamWaitNote: string | null = null;
 
   // resolveIntent
   intentText!: string;

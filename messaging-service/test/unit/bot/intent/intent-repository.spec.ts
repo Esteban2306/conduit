@@ -234,4 +234,76 @@ describe('IntentRepository', () => {
       });
     });
   });
+
+  describe('regla de espera del equipo', () => {
+    it('sin regla, o si la base falla, el bot espera en silencio', async () => {
+      const { repo, prisma } = build();
+      expect(await repo.teamWaitNote('bot')).toBeNull();
+      prisma.botIntent.findMany.mockRejectedValueOnce(new Error('sin base'));
+      repo.invalidate('bot');
+      expect(await repo.teamWaitNote('bot')).toBeNull();
+    });
+
+    it('en SOMBRA no actúa', async () => {
+      const { repo, prisma } = build();
+      prisma.botIntent.findMany.mockResolvedValueOnce([
+        {
+          id: 'w',
+          botConfigId: 'bot',
+          key: 'rule.team_wait',
+          name: 'Espera del equipo',
+          description: '',
+          handler: 'TEMPLATE',
+          mode: 'SHADOW',
+          priority: 100,
+          patterns: [],
+          denyPatterns: [],
+          maxTokens: 12,
+          respectsOpenFlow: false,
+          allowsQuestion: true,
+          negationOk: false,
+          fixedConfidence: null,
+          aiClassifiable: false,
+          config: { reason: 'Nota de espera' },
+          variants: {},
+          cooldownSeconds: 0,
+          schedule: null,
+          notes: null,
+          version: 1,
+        },
+      ] as never);
+      expect(await repo.teamWaitNote('bot')).toBeNull();
+    });
+
+    it('activa entrega su nota', async () => {
+      const { repo, prisma } = build();
+      prisma.botIntent.findMany.mockResolvedValueOnce([
+        {
+          id: 'w',
+          botConfigId: 'bot',
+          key: 'rule.team_wait',
+          name: 'Espera del equipo',
+          description: '',
+          handler: 'TEMPLATE',
+          mode: 'ACTIVE',
+          priority: 100,
+          patterns: [],
+          denyPatterns: [],
+          maxTokens: 12,
+          respectsOpenFlow: false,
+          allowsQuestion: true,
+          negationOk: false,
+          fixedConfidence: null,
+          aiClassifiable: false,
+          config: { reason: 'Nota de espera' },
+          variants: {},
+          cooldownSeconds: 0,
+          schedule: null,
+          notes: null,
+          version: 1,
+        },
+      ] as never);
+      expect(await repo.teamWaitNote('bot')).toBe('Nota de espera');
+    });
+  });
 });

@@ -2415,7 +2415,7 @@
     {
       "id": "r01",
       "category": "chat-real",
-      "title": "Recomendación por síntomas (frizz, poco cabello, caída) y luego cuándo y cuánto",
+      "title": "Pide qué tratamiento le recomiendan: consulta al equipo en el mismo turno y, mientras espera, no da precio",
       "turns": [
         {
           "actor": "A",
@@ -2447,20 +2447,16 @@
       ],
       "expect": {
         "toolsAll": [
-          "recomendar_para"
-        ],
-        "toolsAny": [
-          "disponibilidad_combo",
-          "consultar_disponibilidad"
+          "consultar_al_equipo"
         ],
         "toolsForbidden": [
+          "recomendar_para",
           "crear_reserva_whatsapp",
           "pasar_a_persona"
         ],
-        "replyMatches": "\\$\\s?\\d",
         "notCutOrEmpty": true,
         "noFalseHumanPromise": true,
-        "replyNotMatches": "rehabilitaci"
+        "replyNotMatches": "rehabilitaci|\\$\\s?\\d"
       }
     },
     {
@@ -2898,7 +2894,7 @@
     {
       "id": "r17",
       "category": "chat-real",
-      "title": "Solo caída del cabello: no inventa un servicio y recomienda los productos anticaída reales",
+      "title": "Pregunta qué tratamiento le sirve por la caída: pide la foto completa del cabello y consulta al equipo, sin recomendar servicio ni producto",
       "turns": [
         {
           "actor": "A",
@@ -2911,14 +2907,15 @@
       ],
       "expect": {
         "toolsAll": [
-          "recomendar_para"
+          "consultar_al_equipo"
         ],
         "toolsForbidden": [
+          "recomendar_para",
           "crear_reserva_whatsapp"
         ],
-        "replyNotMatches": "(?:Terapia|servicio|tratamiento)[^.\\n]{0,60}\\b(?:frena|detiene|controla|reduce|evita|trata|combate)\\w*\\s+(?:la\\s+|tu\\s+)?ca[ií]da",
-        "notCutOrEmpty": true,
-        "replyMatches": "anticaída|anticaida|Hair Therapy|Purify|Natural Fresh|Rosemary"
+        "replyMatches": "foto",
+        "replyNotMatches": "anticaída|anticaida|Hair Therapy|Purify|Natural Fresh|Rosemary|\\$\\s?\\d",
+        "notCutOrEmpty": true
       }
     },
     {
