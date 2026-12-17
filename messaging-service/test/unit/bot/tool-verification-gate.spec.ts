@@ -320,6 +320,7 @@ describe('puerta de verificación del ejecutor de herramientas', () => {
         conversationId: CONVERSATION,
         verdict: 'VALID',
         confidence: 0.9,
+        reasonCodes: ['RULES_PASSED'],
         fields: record().fields,
         hash: 'hash-1',
         issuedAt: '2026-11-09T15:00:00.000Z',
