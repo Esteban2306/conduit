@@ -627,6 +627,9 @@ export class ToolExecutorService {
       conversationId,
       verdict: record.verdict,
       confidence: record.confidence,
+      // Códigos de las reglas (p. ej. AMOUNT_GTE_FAILED): el backend los guarda
+      // junto al veredicto; no son texto para el cliente.
+      reasonCodes: record.reasonCodes,
       fields: fields.success ? fields.data : {},
       hash: record.subjectHash,
       issuedAt: record.createdAt.toISOString(),
