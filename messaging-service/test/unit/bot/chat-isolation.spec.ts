@@ -749,6 +749,13 @@ function world(
     afterSlimTurn,
     identity: () => Promise.resolve(store.identity),
     markNoticesDelivered,
+    // Este bot de prueba pide fotos de cabello: su regla `rule.photo_request`.
+    photoRequestRule: () =>
+      Promise.resolve({
+        subjects: ['cabello', 'pelo'],
+        notice:
+          'El cliente envió la foto de su cabello para que le digas el precio o qué le conviene.',
+      }),
   } as never;
   const handoffDep = {
     perform: handoffPerform,
