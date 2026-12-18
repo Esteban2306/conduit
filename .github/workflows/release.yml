@@ -14,7 +14,7 @@ jobs:
     name: GitHub Release desde el CHANGELOG
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Versión del tag, de package.json y notas del CHANGELOG
         id: notas
         env:
