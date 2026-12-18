@@ -75,6 +75,7 @@ describe('la promesa de contacto no depende del spa', () => {
     'una persona de ventas te escribirá',
     'el equipo de nuestro almacén te contactará',
     'alguien del equipo te responderá',
+    'el asesor de ventas de nuestra tienda te contactará',
   ])('%s', (text) => {
     expect(promisesHumanContact(text)).toBe(true);
   });
@@ -85,6 +86,10 @@ describe('regla rule.business_vocabulary', () => {
     expect(
       sanitizeVocabularyWords(['Cita', 'cita', 'apart*', 'a b', 'x;y', 7]),
     ).toEqual(['cita', 'apart*']);
+  });
+
+  it('descarta palabras que el normalizador reescribe y nunca coincidirían', () => {
+    expect(sanitizeVocabularyWords(['xfa', 'cita'])).toEqual(['cita']);
   });
 
   it('rechaza al guardar lo que se descartaría al leer', () => {

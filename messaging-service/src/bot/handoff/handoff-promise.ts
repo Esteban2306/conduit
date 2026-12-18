@@ -12,7 +12,7 @@ const PROMISES: RegExp[] = [
   /\bte (?:contactara|escribira|llamara|respondera|buscara)\b/,
   /\bte atendera (?:por este chat|por aqui|en breve|pronto|enseguida|a la brevedad|en unos minutos|mas tarde)\b/,
   /\bte (?:van a|vamos a) (?:contactar|escribir|llamar|responder|atender)\b/,
-  /\b(?:persona|asesor|asesora|alguien|equipo)(?: de(?:l| nuestro)?(?: [a-z]+){0,2})?(?: equipo)? (?:te |se )?(?:contactara|escribira|comunicara|respondera|pondra en contacto|continuara)\b/,
+  /\b(?:persona|asesor|asesora|alguien|equipo)(?: de(?:l| nuestro)?(?: [a-z]+){0,4})?(?: equipo)? (?:te |se )?(?:contactara|escribira|comunicara|respondera|pondra en contacto|continuara)\b/,
   /\b(?:una persona|alguien|el equipo|un asesor|una asesora)\b.{0,60}\b(?:continuara|continuaran|te escribira|te contactara|te respondera)\b/,
   /\bya (?:avise|notifique|pase|le pase|le avise) (?:al equipo|a una persona|tu mensaje|tu caso|la conversacion)\b/,
   /\b(?:el equipo|una persona) (?:ya )?(?:fue|esta) (?:notificad[oa]|avisad[oa]|enterad[oa])\b/,

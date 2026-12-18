@@ -38,6 +38,7 @@ export function sanitizeVocabularyWords(raw: unknown): string[] {
     if (
       word.length > MAX_WORD_CHARS ||
       !WORD_FORMAT.test(word) ||
+      normalizeText(word.replace('*', '')) !== word.replace('*', '') ||
       out.includes(word)
     ) {
       continue;
