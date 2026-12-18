@@ -213,6 +213,10 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
   let alerts: { report: jest.Mock };
   let limiter: { reportDisconnect: jest.Mock };
   let sessionRows: { findUnique: jest.Mock; deleteMany: jest.Mock };
+  let prismaService: {
+    whatsAppSession: unknown;
+    assertSchemaCurrent: jest.Mock;
+  };
 
   beforeEach(() => {
     fakeSockets.length = 0;
@@ -234,7 +238,11 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
       findUnique: jest.fn().mockResolvedValue(null),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     };
-    const prisma = { whatsAppSession: sessionRows };
+    prismaService = {
+      whatsAppSession: sessionRows,
+      assertSchemaCurrent: jest.fn().mockResolvedValue(undefined),
+    };
+    const prisma = prismaService;
     alerts = { report: jest.fn(() => true) };
     limiter = { reportDisconnect: jest.fn() };
     manager = new BaileysSessionManager(
@@ -449,6 +457,16 @@ describe('BaileysSessionManager — cierres de conexión y lease', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('con migraciones sin aplicar no abre ningún socket (el QR nunca quedaría a medias)', async () => {
+    prismaService.assertSchemaCurrent.mockRejectedValueOnce(
+      new Error('migraciones pendientes'),
+    );
+
+    await expect(manager.start('c1')).rejects.toThrow('migraciones pendientes');
+
+    expect(fakeSockets).toHaveLength(0);
   });
 
   it('515 (reinicio requerido): reconecta de inmediato', async () => {

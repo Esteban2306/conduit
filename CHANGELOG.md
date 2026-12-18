@@ -4,6 +4,13 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+- WhatsApp (resiliencia): con migraciones sin aplicar en la base, `BaileysSessionManager.start` ya no abre el socket (responde 503 con la lista de migraciones pendientes y el comando para aplicarlas). Antes abría la sesión, las credenciales no se guardaban (`column does not exist`), WhatsApp pedía reiniciar (515) en bucle y el QR quedaba en «conectando». Además, las escrituras de la sesión ya no se reintentan cuando falta una tabla o columna (P2021/P2022). Sin migraciones.
+
+- Esquema (C3.1, D1 «expandir»): columna `tenantId` **opcional** en 18 tablas hijas (AiModelConfig, WhatsAppSession, BotMessage, ToolDefinition, ToolInvocation, WebhookDelivery, WhatsAppContact, BotEscalationContact, ExternalVariable, ExternalDataEvent, DeadLetterMessage, BotAiSettings, BotPromptTemplate, WebhookMapping, BotClaimRule, BotIntent, MessageAttempt, TemplateTag). Un trigger `BEFORE INSERT` la rellena desde el padre cuando llega vacía, y la migración `20261219120000_c3_1_tenant_children_expand` rellena las filas existentes (SQL por conjuntos, idempotente, sin tocar `updatedAt`). El código no cambia: la versión anterior sigue funcionando. D2 la volverá obligatoria. Reversa manual en `prisma/rollbacks/d1_down.sql`.
+
+- Seguridad (C3.5): guardia global `ExplicitAuthGuard` que cierra por defecto. Una ruta nueva sin `@UseGuards` ni `@Public()` responde 403 en vez de quedar abierta. No cambia ninguna ruta actual (una prueba revisa todas las rutas reales: todas declaran su autenticación).
+- Rendimiento (C3.6): índices `Message(tenantId, scheduledAt)` y `Conversation(botConfigId, lastMessageAt)`, los que usan los listados paginados con `skip`/`take`. Migración `20261218160000_list_indexes` (`CREATE INDEX IF NOT EXISTS`; bloquea escrituras de esas dos tablas mientras se construye, segundos con el volumen actual).
+
 - Esquema (C3.2): se quita `@default("default")` de `tenantId` en Template, Tag, Message, BotConfig, Conversation y WebhookEndpoint. Un registro nuevo sin tenant falla en vez de caer en el tenant `default`. Migración `20261218150000_drop_tenant_defaults`: solo `DROP DEFAULT` por columna, no toca filas ni bloquea escrituras. Todos los `create` del código ya pasaban el tenant (tsc lo comprueba).
 - Limpieza (C3.7): se borra `BotConfigService.findOneWithSecret` (sin usos). La variable `DEFAULT_TENANT_ID` ya no se lee (nada la usaba); se puede borrar del servicio en Railway.
 
