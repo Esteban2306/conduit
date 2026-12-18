@@ -49,6 +49,7 @@ import {
   loadPhotoRule,
   repeatsPhotoRequest,
 } from './photo-request';
+import { loadVocabulary } from './business-vocabulary';
 import {
   SPANISH_ONLY_INSTRUCTION,
   withoutLeakedNarration,
@@ -70,9 +71,9 @@ import { findRepeatedQuestion } from './repeated-question';
 import {
   announcesPendingCheck,
   isNoReply,
-  MUST_REPLY_INSTRUCTION,
+  mustReplyInstruction,
   NO_REPLY_CONFIRM_INSTRUCTION,
-  QUIET_NO_REPLY_CONFIRM_INSTRUCTION,
+  quietNoReplyConfirmInstruction,
   askedDayInstruction,
   asksForDay,
   deniesOffer,
@@ -361,6 +362,9 @@ export class TurnProcessor {
       ? await this.teamWaitNote(botConfig.id)
       : null;
     r.teamWaitNote = waitNote;
+    r.vocabulary = await loadVocabulary(() =>
+      this.intentHandler.businessVocabulary(botConfig.id),
+    );
     const holdUntil = await this.waitsForTeamUntil(
       conversationId,
       r.aiData,
@@ -688,7 +692,8 @@ export class TurnProcessor {
     ) {
       situation.push(TEAM_ANSWER_NOTE);
     }
-    if (r.handoffQuiet) situation.push(handoffQuietNote(r.aiData.context));
+    if (r.handoffQuiet)
+      situation.push(handoffQuietNote(r.aiData.context, r.vocabulary));
     if (r.teamWaitNote && !r.teamResume) situation.push(r.teamWaitNote);
     if (affirmsSlot) situation.push(AFFIRMED_SLOT_NOTE);
     r.personalNote = r.handoffQuiet ? null : personalChatNote(r.aiData.context);
@@ -857,8 +862,13 @@ export class TurnProcessor {
 
     if (
       isNoReply(r.aiResult.content) &&
-      !silenceNeedsCheck(r.handoffQuiet, r.personalNote, r.combinedText) &&
-      !looksLikeBusinessRequest(r.combinedText)
+      !silenceNeedsCheck(
+        r.handoffQuiet,
+        r.personalNote,
+        r.combinedText,
+        r.vocabulary,
+      ) &&
+      !looksLikeBusinessRequest(r.combinedText, r.vocabulary)
     ) {
       this.replyMetrics.increment('silenced');
       this.logger.log(
@@ -874,7 +884,7 @@ export class TurnProcessor {
       try {
         second = await r.generate({
           appendInstruction: r.handoffQuiet
-            ? QUIET_NO_REPLY_CONFIRM_INSTRUCTION
+            ? quietNoReplyConfirmInstruction(r.vocabulary.topics)
             : NO_REPLY_CONFIRM_INSTRUCTION,
         });
       } catch (error) {
@@ -884,11 +894,11 @@ export class TurnProcessor {
       }
       if (
         (!second || isNoReply(second.content)) &&
-        looksLikeBusinessRequest(r.combinedText)
+        looksLikeBusinessRequest(r.combinedText, r.vocabulary)
       ) {
         try {
           second = await r.generate({
-            appendInstruction: MUST_REPLY_INSTRUCTION,
+            appendInstruction: mustReplyInstruction(r.vocabulary.topics),
           });
         } catch (error) {
           this.logger.warn(

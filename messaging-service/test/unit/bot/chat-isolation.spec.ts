@@ -749,6 +749,12 @@ function world(
     afterSlimTurn,
     identity: () => Promise.resolve(store.identity),
     markNoticesDelivered,
+    // Este bot de prueba agenda citas: su regla `rule.business_vocabulary`.
+    businessVocabulary: () =>
+      Promise.resolve({
+        words: ['cita', 'citas', 'cupo', 'cupos', 'apart*', 'tratamiento*'],
+        topics: 'citas, horarios, cupos, precios, servicios o productos',
+      }),
     // Este bot de prueba pide fotos de cabello: su regla `rule.photo_request`.
     photoRequestRule: () =>
       Promise.resolve({

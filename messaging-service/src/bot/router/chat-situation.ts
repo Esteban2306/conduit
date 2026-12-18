@@ -1,7 +1,12 @@
 import { ConversationContext } from 'src/bot/conversation/interfaces/ConversationContext';
 import { HANDOFF_REASON_KEY } from 'src/bot/handoff/handoff-defaults';
-import { normalizeText } from 'src/bot/intent/normalize';
 import { NO_REPLY_MARKER } from './stalled-reply';
+import {
+  DEFAULT_VOCABULARY,
+  matchesBusinessRequest,
+  matchesQuietBusiness,
+  type BusinessVocabulary,
+} from './business-vocabulary';
 
 export const PERSONAL_CHAT_AT_KEY = 'personalChatAt';
 export const PERSONAL_CHAT_TEXT_KEY = 'personalChatText';
@@ -19,13 +24,16 @@ export function firstContactNoticeOf(body: unknown): string | null {
     : null;
 }
 
-export function handoffQuietNote(context: ConversationContext): string {
+export function handoffQuietNote(
+  context: ConversationContext,
+  vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY,
+): string {
   const reason = context[HANDOFF_REASON_KEY];
   const motive =
     typeof reason === 'string' && reason.trim() !== ''
       ? ` (motivo: ${reason.trim().slice(0, 200)})`
       : '';
-  return `Este chat ya se pasó al equipo${motive} y una persona lo atenderá. Si pregunta por citas, horarios, cupos, precios, servicios o productos (por ejemplo "otra cosa, ¿tienes cupo el viernes?"), o responde a algo que tú le propusiste (elige una hora: "a las 7 está bien"; confirma: "sí, agéndala"), respóndele con normalidad y sigue agendando y con las herramientas, como a cualquier cliente: eso nunca se calla. A todo lo demás (agradecimientos, despedidas o el tema que se pasó al equipo) responde solo ${NO_REPLY_MARKER}. No vuelvas a pasar el chat ni repitas que una persona escribirá.`;
+  return `Este chat ya se pasó al equipo${motive} y una persona lo atenderá. Si pregunta por ${vocabulary.topics}, o responde a algo que tú le propusiste (elige una opción: "a las 7 está bien"; confirma: "sí, hazlo"), respóndele con normalidad y sigue con lo que estaban haciendo y con las herramientas, como a cualquier cliente: eso nunca se calla. A todo lo demás (agradecimientos, despedidas o el tema que se pasó al equipo) responde solo ${NO_REPLY_MARKER}. No vuelvas a pasar el chat ni repitas que una persona escribirá.`;
 }
 
 export function personalChatPatch(
@@ -53,21 +61,19 @@ export function personalChatNote(
   return `Hace poco no respondiste un mensaje de esta persona porque era personal y no del negocio: «${text}». Si lo nuevo sigue esa charla personal, responde solo ${NO_REPLY_MARKER}; si pregunta por el negocio, atiéndela.`;
 }
 
-const BUSINESS_WORDS =
-  /\b(?:cita|citas|cupo|cupos|horario|horarios|disponib\w*|agend\w*|reserv\w*|apart\w*|precio|precios|valor|cuanto|costo|cuesta|servicio|servicios|tratamiento\w*|producto\w*|promoci\w*|reagend\w*|cancel\w*|hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|hora|dia)\b|\b(?:a las|las|a la) \d{1,2}\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a m|p m)\b/;
-
-const BOOKING_WORDS =
-  /\b(?:cita|citas|cupo|cupos|disponib\w*|agend\w*|reserv\w*|apart\w*|precio|precios|cuanto (?:cuesta|vale|es)|costo|servicio|servicios|tratamiento\w*|producto\w*|promoci\w*|reagend\w*|anticipo|comprobante)\b/;
-
-export function looksLikeBusinessRequest(text: string): boolean {
-  return BOOKING_WORDS.test(normalizeText(text));
+export function looksLikeBusinessRequest(
+  text: string,
+  vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY,
+): boolean {
+  return matchesBusinessRequest(text, vocabulary);
 }
 
 export function silenceNeedsCheck(
   handoffQuiet: boolean,
   personalNote: string | null,
   text: string,
+  vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY,
 ): boolean {
-  if (handoffQuiet) return BUSINESS_WORDS.test(normalizeText(text));
+  if (handoffQuiet) return matchesQuietBusiness(text, vocabulary);
   return personalNote === null;
 }

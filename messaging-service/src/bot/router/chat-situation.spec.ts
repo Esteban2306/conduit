@@ -1,5 +1,18 @@
 import { silenceNeedsCheck } from './chat-situation';
 
+const SPA = {
+  words: [
+    'cita',
+    'citas',
+    'cupo',
+    'cupos',
+    'apart*',
+    'tratamiento*',
+    'anticipo',
+  ],
+  topics: 'citas',
+};
+
 describe('en un chat traspasado, elegir una hora nunca se calla sin revisar', () => {
   it.each([
     'A las 7 está bien',
@@ -7,7 +20,7 @@ describe('en un chat traspasado, elegir una hora nunca se calla sin revisar', ()
     'mejor el jueves',
     'esa hora me sirve',
   ])('%s', (text) => {
-    expect(silenceNeedsCheck(true, null, text)).toBe(true);
+    expect(silenceNeedsCheck(true, null, text, SPA)).toBe(true);
   });
 
   it('un agradecimiento sí puede callarse', () => {
@@ -23,7 +36,7 @@ describe('looksLikeBusinessRequest', () => {
     'quiero una cita para mi hija',
     'cuanto cuesta el alisado',
   ])('es del negocio: %s', (text) => {
-    expect(looksLikeBusinessRequest(text)).toBe(true);
+    expect(looksLikeBusinessRequest(text, SPA)).toBe(true);
   });
 
   it.each([
@@ -31,6 +44,6 @@ describe('looksLikeBusinessRequest', () => {
     'tia me puedes llevar a la hora del almuerzo',
     'mi hijo ya salio del colegio',
   ])('no es del negocio: %s', (text) => {
-    expect(looksLikeBusinessRequest(text)).toBe(false);
+    expect(looksLikeBusinessRequest(text, SPA)).toBe(false);
   });
 });

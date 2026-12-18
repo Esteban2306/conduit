@@ -14,15 +14,17 @@ export function announcesPendingCheck(reply: string): boolean {
 }
 
 export const STALLED_REPLY_INSTRUCTION =
-  'ATENCIÓN: en tu intento anterior le dijiste al cliente que ibas a revisar o a darle un dato, pero no llamaste ninguna herramienta, así que se queda esperando una respuesta que nunca llega. Llama ahora las herramientas que hagan falta (por ejemplo listar_tratamientos, disponibilidad_combo, consultar_disponibilidad, reservas_proximas o info_negocio) y respóndele en este mismo mensaje con los datos reales. No anuncies que vas a revisar.';
+  'ATENCIÓN: en tu intento anterior le dijiste al cliente que ibas a revisar o a darle un dato, pero no llamaste ninguna herramienta, así que se queda esperando una respuesta que nunca llega. Llama ahora las herramientas que hagan falta (las de consulta de tus datos: catálogo, disponibilidad, reservas o información del negocio) y respóndele en este mismo mensaje con los datos reales. No anuncies que vas a revisar.';
 
 export const NO_REPLY_MARKER = '[NO_RESPONDER]';
 
 export const NO_REPLY_CONFIRM_INSTRUCTION = `REVISA ANTES DE CALLAR: aplica de nuevo las reglas del prompt sobre cuándo no responder. Si según ellas es evidente que el mensaje no es para el negocio, responde otra vez solo ${NO_REPLY_MARKER}. Si puede ser de un cliente, respóndele normalmente.`;
 
-export const QUIET_NO_REPLY_CONFIRM_INSTRUCTION = `REVISA ANTES DE CALLAR: ¿el mensaje pregunta por citas, horarios, cupos, precios, servicios o productos? Si sí, respóndele normalmente con las herramientas. Si no (saludos, "¿sigue ahí?", agradecimientos o el tema que ya se pasó al equipo), responde otra vez solo ${NO_REPLY_MARKER}.`;
+export const quietNoReplyConfirmInstruction = (topics: string) =>
+  `REVISA ANTES DE CALLAR: ¿el mensaje pregunta por ${topics}? Si sí, respóndele normalmente con las herramientas. Si no (saludos, "¿sigue ahí?", agradecimientos o el tema que ya se pasó al equipo), responde otra vez solo ${NO_REPLY_MARKER}.`;
 
-export const MUST_REPLY_INSTRUCTION = `ATENCIÓN: el mensaje del cliente trata de citas, servicios, horarios o precios (incluso si es para otra persona: su hija, su mamá, una amiga), así que es del negocio y NO puedes callarte. Respóndele normalmente con las herramientas; no escribas ${NO_REPLY_MARKER}.`;
+export const mustReplyInstruction = (topics: string) =>
+  `ATENCIÓN: el mensaje del cliente trata de ${topics} (incluso si es para otra persona: su hija, su mamá, una amiga), así que es del negocio y NO puedes callarte. Respóndele normalmente con las herramientas; no escribas ${NO_REPLY_MARKER}.`;
 
 export function isNoReply(reply: string): boolean {
   return reply.toUpperCase().includes(NO_REPLY_MARKER);

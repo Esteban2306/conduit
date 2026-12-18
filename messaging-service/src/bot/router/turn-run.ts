@@ -1,3 +1,7 @@
+import {
+  DEFAULT_VOCABULARY,
+  type BusinessVocabulary,
+} from './business-vocabulary';
 import type { WAMessage } from '@whiskeysockets/baileys';
 import type { AiOrchestrator } from 'src/bot/ai/AiOrchestrator';
 import type { ConversationService } from 'src/bot/conversation/ConversationService';
@@ -49,6 +53,9 @@ export class TurnRun {
   handoffQuiet!: boolean;
   /** Nota de la regla `rule.team_wait` cuando el bot responde mientras espera al equipo. */
   teamWaitNote: string | null = null;
+
+  /** Vocabulario del negocio (`rule.business_vocabulary`); neutro si el bot no lo define. */
+  vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY;
 
   // resolveIntent
   intentText!: string;
