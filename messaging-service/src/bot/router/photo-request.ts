@@ -15,14 +15,15 @@ export interface PhotoRequestRule {
 }
 
 /**
- * Valor de respaldo: lo que Conduit hacía antes de que fuera configurable.
- * Se mantiene mientras ningún bot publique su propia regla; después se
- * sustituye por un respaldo neutro (C2.2b).
+ * Respaldo neutro cuando el bot no tiene una regla `rule.photo_request`
+ * activa: sin temas no se reconoce ningún pedido de foto (no se asume cuál
+ * pide un negocio, y así tampoco se confunde con otras fotos como un
+ * comprobante), y el aviso es genérico.
  */
 export const DEFAULT_PHOTO_REQUEST: PhotoRequestRule = {
-  subjects: ['cabello', 'pelo'],
+  subjects: [],
   notice:
-    'El cliente envió la foto de su cabello para que le digas el precio o qué le conviene. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta y, unos minutos después de tu último mensaje, sigue con la cita con lo que le digas.',
+    'El cliente envió la foto que le pidió el bot. Búscala en el chat y respóndele por ahí: el bot espera tu respuesta y, unos minutos después de tu último mensaje, sigue atendiendo con lo que le digas.',
 };
 
 const MAX_SUBJECTS = 6;
@@ -90,7 +91,7 @@ export function photoRequestRuleFrom(
       ? record.config.reason.trim()
       : '';
   return {
-    subjects: subjects.length > 0 ? subjects : DEFAULT_PHOTO_REQUEST.subjects,
+    subjects,
     notice:
       reason !== ''
         ? reason.slice(0, MAX_NOTICE_CHARS)
@@ -101,7 +102,11 @@ export function photoRequestRuleFrom(
 const SEND_VERBS =
   'envi[ae]|enviame|envianos|manda|mandame|mandanos|comparte|compartenos|compartime|adjunta';
 
+// Sin temas no hay pedido de foto que reconocer: una expresión que nunca coincide.
+const NEVER_MATCHES = /(?!)/;
+
 export function photoRequestPattern(subjects: readonly string[]): RegExp {
+  if (subjects.length === 0) return NEVER_MATCHES;
   const subject = subjects
     .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'))
     .join('|');
