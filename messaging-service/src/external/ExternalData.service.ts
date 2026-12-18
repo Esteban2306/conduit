@@ -63,6 +63,7 @@ export class ExternalDataService {
       : `hash:${computePayloadHash(eventType, payload)}`;
 
     const event = await this.createEventIdempotent(
+      botConfig.tenantId,
       botConfigId,
       eventType,
       payload,
@@ -91,6 +92,7 @@ export class ExternalDataService {
       if (full?.rules) {
         const variables = this.mapper.map(full.rules, payload);
         mapped = await this.store.save(
+          botConfig.tenantId,
           botConfigId,
           variables,
           SourceVariable.WEBHOOK,
@@ -169,6 +171,7 @@ export class ExternalDataService {
     });
 
     const saved = await this.store.save(
+      tenantId,
       botConfigId,
       mapped,
       source,
@@ -219,6 +222,7 @@ export class ExternalDataService {
     }
 
     return this.mappings.upsert(
+      tenantId,
       botConfigId,
       eventType,
       rules,
@@ -354,6 +358,7 @@ export class ExternalDataService {
   }
 
   private async createEventIdempotent(
+    tenantId: string,
     botConfigId: string,
     eventType: string,
     payload: Record<string, any>,
@@ -365,6 +370,7 @@ export class ExternalDataService {
     try {
       const record = await this.prisma.externalDataEvent.create({
         data: {
+          tenantId,
           botConfigId,
           eventType,
           idempotencyKey,

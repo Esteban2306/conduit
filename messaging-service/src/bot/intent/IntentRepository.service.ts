@@ -241,7 +241,7 @@ export class IntentRepository {
 
     const row = await this.prisma.botIntent.upsert({
       where: { botConfigId_key: { botConfigId, key } },
-      create: { botConfigId, key, ...data, mode: mode ?? 'SHADOW' },
+      create: { tenantId, botConfigId, key, ...data, mode: mode ?? 'SHADOW' },
       update: { ...data, ...(mode && { mode }), version: { increment: 1 } },
     });
     this.invalidate(botConfigId);

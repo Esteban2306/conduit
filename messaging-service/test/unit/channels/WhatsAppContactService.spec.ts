@@ -80,6 +80,9 @@ describe('WhatsAppContactService.cachedExistence', () => {
 describe('WhatsAppContactService opt-out', () => {
   function withPrisma() {
     const prisma = {
+      whatsAppConnection: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: 't1' }),
+      },
       whatsAppContact: {
         findUnique: jest.fn(),
         upsert: jest

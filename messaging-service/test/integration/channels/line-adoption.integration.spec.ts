@@ -86,6 +86,7 @@ suite('adopción de líneas contra una base aislada', () => {
     for (let i = 0; i < (opts.retireSessions ?? 2); i++) {
       await prisma.whatsAppSession.create({
         data: {
+          tenantId,
           connectionId: retire.id,
           type: 'creds',
           key: `k${i}`,
@@ -94,7 +95,13 @@ suite('adopción de líneas contra una base aislada', () => {
       });
     }
     await prisma.whatsAppSession.create({
-      data: { connectionId: keep.id, type: 'creds', key: 'old', data: {} },
+      data: {
+        tenantId,
+        connectionId: keep.id,
+        type: 'creds',
+        key: 'old',
+        data: {},
+      },
     });
     return { tenantId, bot, keep, retire };
   }
@@ -104,14 +111,24 @@ suite('adopción de líneas contra una base aislada', () => {
     const d = (days: number) => new Date(Date.now() - days * 86_400_000);
     await prisma.whatsAppContact.createMany({
       data: [
-        { connectionId: keep.id, address: 'A', lastInboundAt: d(5) },
-        { connectionId: keep.id, address: 'B', optedOutAt: d(10) },
-        { connectionId: keep.id, address: 'C', optedOutAt: d(20) },
-        { connectionId: retire.id, address: 'A', optedOutAt: d(1) },
-        { connectionId: retire.id, address: 'B', lastInboundAt: d(2) },
-        { connectionId: retire.id, address: 'C', optedOutAt: d(3) },
-        { connectionId: retire.id, address: 'D', optedOutAt: d(4) },
-        { connectionId: retire.id, address: 'E', lastInboundAt: d(1) },
+        { tenantId, connectionId: keep.id, address: 'A', lastInboundAt: d(5) },
+        { tenantId, connectionId: keep.id, address: 'B', optedOutAt: d(10) },
+        { tenantId, connectionId: keep.id, address: 'C', optedOutAt: d(20) },
+        { tenantId, connectionId: retire.id, address: 'A', optedOutAt: d(1) },
+        {
+          tenantId,
+          connectionId: retire.id,
+          address: 'B',
+          lastInboundAt: d(2),
+        },
+        { tenantId, connectionId: retire.id, address: 'C', optedOutAt: d(3) },
+        { tenantId, connectionId: retire.id, address: 'D', optedOutAt: d(4) },
+        {
+          tenantId,
+          connectionId: retire.id,
+          address: 'E',
+          lastInboundAt: d(1),
+        },
       ],
     });
 
@@ -176,6 +193,7 @@ suite('adopción de líneas contra una base aislada', () => {
     });
     await prisma.botMessage.create({
       data: {
+        tenantId,
         conversationId: conversation.id,
         connectionId: retire.id,
         direction: 'INBOUND',
@@ -184,6 +202,7 @@ suite('adopción de líneas contra una base aislada', () => {
     });
     await prisma.botEscalationContact.create({
       data: {
+        tenantId,
         botConfigId: bot.id,
         label: 'x',
         phoneNumber: '1',
@@ -230,7 +249,12 @@ suite('adopción de líneas contra una base aislada', () => {
   it('rechaza sin tocar nada si la conexión a retirar no tiene credenciales', async () => {
     const { tenantId, keep, retire } = await seed({ retireSessions: 0 });
     await prisma.whatsAppContact.create({
-      data: { connectionId: retire.id, address: 'A', optedOutAt: new Date() },
+      data: {
+        tenantId,
+        connectionId: retire.id,
+        address: 'A',
+        optedOutAt: new Date(),
+      },
     });
 
     await expect(service.adopt(tenantId, keep.id, retire.id)).rejects.toThrow(
@@ -286,9 +310,19 @@ suite('adopción de líneas contra una base aislada', () => {
     const { tenantId, keep, retire } = await seed();
     await prisma.whatsAppContact.createMany({
       data: [
-        { connectionId: keep.id, address: 'A', optedOutAt: new Date() },
-        { connectionId: retire.id, address: 'A' },
-        { connectionId: retire.id, address: 'B', optedOutAt: new Date() },
+        {
+          tenantId,
+          connectionId: keep.id,
+          address: 'A',
+          optedOutAt: new Date(),
+        },
+        { tenantId, connectionId: retire.id, address: 'A' },
+        {
+          tenantId,
+          connectionId: retire.id,
+          address: 'B',
+          optedOutAt: new Date(),
+        },
       ],
     });
     await prisma.$executeRawUnsafe(`

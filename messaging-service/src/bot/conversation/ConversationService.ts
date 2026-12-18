@@ -358,18 +358,23 @@ export class ConversationService {
     content: string,
     connectionId?: string,
   ) {
-    const [, message] = await this.prisma.$transaction([
-      this.touchActivity(conversationId, connectionId),
-      this.prisma.botMessage.create({
+    const message = await this.prisma.$transaction(async (tx) => {
+      const conversation = await this.touchActivity(
+        conversationId,
+        connectionId,
+        tx,
+      );
+      return tx.botMessage.create({
         data: {
+          tenantId: conversation.tenantId,
           conversationId,
           connectionId: connectionId ?? null,
           direction: MessageDirection.OUTBOUND,
           content,
           processedBy: 'human',
         },
-      }),
-    ]);
+      });
+    });
     await this.claimHandoff(conversationId);
 
     return message;
@@ -495,7 +500,9 @@ export class ConversationService {
             connectionId,
             tx,
           );
-          const saved = await tx.botMessage.create({ data: row });
+          const saved = await tx.botMessage.create({
+            data: { ...row, tenantId: conversation.tenantId },
+          });
           const recorded = await this.webhooks!.recordInTx(tx, {
             type: 'message.received',
             tenantId: conversation.tenantId,
@@ -511,10 +518,16 @@ export class ConversationService {
           return [saved, recorded] as const;
         },
         async () => {
-          const [, saved] = await this.prisma.$transaction([
-            this.touchActivity(conversationId, connectionId),
-            this.prisma.botMessage.create({ data: row }),
-          ]);
+          const saved = await this.prisma.$transaction(async (tx) => {
+            const conversation = await this.touchActivity(
+              conversationId,
+              connectionId,
+              tx,
+            );
+            return tx.botMessage.create({
+              data: { ...row, tenantId: conversation.tenantId },
+            });
+          });
           return [saved, [] as string[]] as const;
         },
       );
@@ -662,10 +675,15 @@ export class ConversationService {
       answeredUntil?: Date | null;
     },
   ) {
-    const [, message] = await this.prisma.$transaction([
-      this.touchActivity(conversationId, options?.connectionId),
-      this.prisma.botMessage.create({
+    const message = await this.prisma.$transaction(async (tx) => {
+      const conversation = await this.touchActivity(
+        conversationId,
+        options?.connectionId,
+        tx,
+      );
+      return tx.botMessage.create({
         data: {
+          tenantId: conversation.tenantId,
           conversationId,
           connectionId: options?.connectionId ?? null,
           direction: MessageDirection.OUTBOUND,
@@ -681,8 +699,8 @@ export class ConversationService {
             }),
           }),
         },
-      }),
-    ]);
+      });
+    });
 
     this.eventBus.publish(EVENT_TYPES.MESSAGE_GENERATED, {
       conversationId,
@@ -1106,18 +1124,19 @@ export class ConversationService {
       connectionId: params.connectionId,
     });
 
-    await this.prisma.$transaction([
-      this.touchActivity(conversation.id, params.connectionId),
-      this.prisma.botMessage.create({
+    await this.prisma.$transaction(async (tx) => {
+      await this.touchActivity(conversation.id, params.connectionId, tx);
+      await tx.botMessage.create({
         data: {
+          tenantId: conversation.tenantId,
           conversationId: conversation.id,
           connectionId: params.connectionId,
           direction: MessageDirection.OUTBOUND,
           content: params.content,
           processedBy: 'system',
         },
-      }),
-    ]);
+      });
+    });
   }
 
   private mergeConsecutive(messages: HistoryMessage[]): HistoryMessage[] {

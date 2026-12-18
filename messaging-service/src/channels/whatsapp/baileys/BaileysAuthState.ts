@@ -99,6 +99,15 @@ export async function usePrismaAuthState(
   connectionId: string,
   codec: SessionCodec,
 ) {
+  let tenant: Promise<string> | undefined;
+  const tenantId = () =>
+    (tenant ??= prisma.whatsAppConnection
+      .findUniqueOrThrow({
+        where: { id: connectionId },
+        select: { tenantId: true },
+      })
+      .then((row) => row.tenantId));
+
   const where = (type: string, key: string) => ({
     connectionId_type_key: { connectionId, type, key },
   });
@@ -112,10 +121,17 @@ export async function usePrismaAuthState(
 
   async function writeValue(type: string, key: string, value: unknown) {
     const data = encodeSessionValue(value, codec) as Prisma.InputJsonValue;
+    const tid = await tenantId();
     await withRetries(() =>
       prisma.whatsAppSession.upsert({
         where: where(type, key),
-        create: { connectionId, type, key, data },
+        create: {
+          tenantId: tid,
+          connectionId,
+          type,
+          key,
+          data,
+        },
         update: { data, updatedAt: new Date() },
       }),
     );
@@ -201,12 +217,14 @@ export async function usePrismaAuthState(
             }
           }
           if (writes.length === 0 && deletes.length === 0) return;
+          const tid = await tenantId();
           await withRetries(() =>
             prisma.$transaction([
               ...writes.map(({ key, encoded }) =>
                 prisma.whatsAppSession.upsert({
                   where: where(SESSION_TYPE.KEY, key),
                   create: {
+                    tenantId: tid,
                     connectionId,
                     type: SESSION_TYPE.KEY,
                     key,

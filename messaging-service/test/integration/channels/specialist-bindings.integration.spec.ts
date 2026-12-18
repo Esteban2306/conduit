@@ -79,6 +79,7 @@ suite('Vínculos bot-especialista contra la base aislada', () => {
     if (kind !== 'ninguno') {
       await prisma.aiModelConfig.create({
         data: {
+          tenantId: tenantId,
           specialistId: id,
           provider: 'ANTHROPIC',
           model: 'm',
@@ -594,6 +595,7 @@ suite('Vínculos bot-especialista contra la base aislada', () => {
       await put(tenantA, bot, { specialistId: spec, mode: 'OFF' });
       const tool = await prisma.toolDefinition.create({
         data: {
+          tenantId: tenantA,
           botConfigId: bot,
           name: 'subir_documento',
           description: 'd',
@@ -710,6 +712,7 @@ suite('Vínculos bot-especialista contra la base aislada', () => {
       const bot = await newBot();
       const plain = await prisma.toolDefinition.create({
         data: {
+          tenantId: tenantA,
           botConfigId: bot,
           name: 'normal',
           description: 'd',

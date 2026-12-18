@@ -238,6 +238,7 @@ export class ConversationAdminController {
 
     return this.prisma.botEscalationContact.create({
       data: {
+        tenantId: user.tenantId,
         botConfigId: botId,
         label: dto.label,
         phoneNumber,

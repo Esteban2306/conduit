@@ -18,6 +18,7 @@ suite('AiModelConfig: dueño único en la base aislada', () => {
   }) =>
     prisma.aiModelConfig.create({
       data: {
+        tenantId,
         provider: 'ANTHROPIC',
         model: 'm',
         apiKey: 'k',

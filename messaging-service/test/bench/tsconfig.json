@@ -5,10 +5,6 @@
     "moduleResolution": "node",
     "resolvePackageJsonExports": false
   },
-  "include": [
-    "./**/*.ts"
-  ],
-  "exclude": [
-    "node_modules"
-  ]
+  "include": ["./**/*.ts"],
+  "exclude": ["node_modules"]
 }

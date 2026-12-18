@@ -159,6 +159,7 @@ suite(
       const owner = await specialist(tenantB, 'con-modelo', 'other-cap');
       await prisma.aiModelConfig.create({
         data: {
+          tenantId: tenantB,
           specialistId: owner.id,
           provider: 'ANTHROPIC',
           model: 'm',
@@ -177,6 +178,7 @@ suite(
       await expect(
         prisma.aiModelConfig.create({
           data: {
+            tenantId: tenantA,
             specialistId: randomUUID(),
             provider: 'ANTHROPIC',
             model: 'm',

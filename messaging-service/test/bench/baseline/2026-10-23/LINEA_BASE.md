@@ -1,6 +1,7 @@
 # Línea base posterior a las etapas 0 y 1 — 2026-10-23
 
 Código medido:
+
 - Conduit `develop` @ `84e0840` más la refactorización del banco (`stack.ts`, `scenario-runner.ts`, `run-load.ts`).
 - Leonice `feat/whatsapp-operations` @ `6dc04e6`.
 - Modelo `claude-haiku-5-5`, tier FREE. Topes diario y por minuto levantados por defecto.
@@ -9,16 +10,16 @@ Reproducir: `pnpm bench:baseline`. Datos: [`results.json`](results.json) · tabl
 
 ## Antes y después
 
-| Métrica | 2026-10-21 (`e0c3ac1`) | 2026-10-23 (`84e0840`) |
-|---|---|---|
-| Aciertos sin fallos conocidos | 32/38 | 38/39 |
-| Fallos conocidos reproducidos | 5/5 | 0/4 |
-| Razonamiento (thinking), parte de la salida | 62 % | 0 % |
-| Tokens de salida por turno IA p50 / p95 | 352 / 800 | 195 / 501 |
-| Costo por conversación p50 / p95 | US$ 0,00110 / 0,00248 | US$ 0,00035 / 0,00122 |
-| Conversaciones que caben en el tope diario | 34 | 95 |
-| Latencia mensaje→respuesta p50 / p95 | 10,97 s / 13,22 s | 10,37 s / 13,56 s |
-| Gasto de la corrida | US$ 0,0567 | US$ 0,0232 |
+| Métrica                                     | 2026-10-21 (`e0c3ac1`) | 2026-10-23 (`84e0840`) |
+| ------------------------------------------- | ---------------------- | ---------------------- |
+| Aciertos sin fallos conocidos               | 32/38                  | 38/39                  |
+| Fallos conocidos reproducidos               | 5/5                    | 0/4                    |
+| Razonamiento (thinking), parte de la salida | 62 %                   | 0 %                    |
+| Tokens de salida por turno IA p50 / p95     | 352 / 800              | 195 / 501              |
+| Costo por conversación p50 / p95            | US$ 0,00110 / 0,00248  | US$ 0,00035 / 0,00122  |
+| Conversaciones que caben en el tope diario  | 34                     | 95                     |
+| Latencia mensaje→respuesta p50 / p95        | 10,97 s / 13,22 s      | 10,37 s / 13,56 s      |
+| Gasto de la corrida                         | US$ 0,0567             | US$ 0,0232             |
 
 ## Caso b38 (dos clientas a la vez, misma conexión)
 
@@ -49,16 +50,16 @@ Igual que en la línea base anterior: sin limitador de envío ni "escribiendo…
 
 Misma muestra (63 conversaciones, 77 turnos), modelo real, dos modos. `BENCH_INTENTS_MODE=SHADOW|ACTIVE` decide en qué modo siembra Leonice las intenciones. Corridas: `2026-10-26T17-22-56` (SOMBRA) y `2026-10-26T17-35-48` (ACTIVO).
 
-| Métrica | SOMBRA (= comportamiento anterior) | ACTIVO |
-|---|---|---|
-| Turnos sin IA (directo/plantilla) | 0 de 77 | 25 de 77 (32,5 %) |
-| Turnos ignorados sin IA (acuses, silencio de reglas) | 5 | 9 |
-| Llamadas al modelo | 140 | 112 |
-| Tokens de entrada, total | 1 207 420 | 657 350 (−45,6 %) |
-| Tokens de salida, total | 17 131 | 11 545 (−32,6 %) |
-| Costo total del banco | $0,0346 | $0,0221 (−36,2 %) |
-| Latencia mensaje→respuesta p50, turnos sin IA | — | 8,1 s (casi todo es la espera de 8 s del debounce) |
-| Aciertos | 57/59 | 56/59 |
+| Métrica                                              | SOMBRA (= comportamiento anterior) | ACTIVO                                             |
+| ---------------------------------------------------- | ---------------------------------- | -------------------------------------------------- |
+| Turnos sin IA (directo/plantilla)                    | 0 de 77                            | 25 de 77 (32,5 %)                                  |
+| Turnos ignorados sin IA (acuses, silencio de reglas) | 5                                  | 9                                                  |
+| Llamadas al modelo                                   | 140                                | 112                                                |
+| Tokens de entrada, total                             | 1 207 420                          | 657 350 (−45,6 %)                                  |
+| Tokens de salida, total                              | 17 131                             | 11 545 (−32,6 %)                                   |
+| Costo total del banco                                | $0,0346                            | $0,0221 (−36,2 %)                                  |
+| Latencia mensaje→respuesta p50, turnos sin IA        | —                                  | 8,1 s (casi todo es la espera de 8 s del debounce) |
+| Aciertos                                             | 57/59                              | 56/59                                              |
 
 - En ACTIVO, de los turnos que sí usan IA, 19 van por la IA reducida (reglas, clasificador de IA, continuidad de flujo y fallback) con prompt de ~1,5 k tokens fijos y solo las herramientas del manejador.
 - El clasificador de IA decidió 8 turnos sin frase conocida (~0,6–1,4 s, ~12 tokens de salida).
@@ -78,4 +79,3 @@ Misma muestra (63 conversaciones, 77 turnos), modelo real, dos modos. `BENCH_INT
 - Ahora: los resultados esperados (409/404) vuelven al modelo con código, siguiente paso y alternativas, sin avisar al equipo; los técnicos, de permiso o con siguiente paso "traspaso" hacen el traspaso desde el servidor (aviso verificado, bot pausado, texto fijo); una frase de promesa sin traspaso exitoso se sustituye por el traspaso real.
 - Medido: b25, b26, b27, b30 y b31 pasaron 20/20 en modo ACTIVO; A2 dejó de ser un fallo conocido (se quitó la marca `knownFailure`). En b13 un horario rechazado por "al menos 1 día de anticipación" se explicó con una alternativa en vez de prometer una persona.
 - No cubierto por el banco: caída real del backend (no se puede inducir); está en pruebas unitarias del router y del servicio de traspaso con notificador simulado.
-

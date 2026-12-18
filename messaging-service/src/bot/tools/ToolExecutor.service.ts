@@ -275,6 +275,7 @@ export class ToolExecutorService {
       }
 
       return this.persist(
+        tool.tenantId,
         request,
         finalParams,
         idempotencyKey!,
@@ -301,6 +302,7 @@ export class ToolExecutorService {
         };
       }
       return this.persist(
+        tool.tenantId,
         request,
         finalParams,
         idempotencyKey!,
@@ -430,6 +432,7 @@ export class ToolExecutorService {
   }
 
   private async persist(
+    tenantId: string,
     request: ToolCallRequest,
     finalParams: Record<string, unknown>,
     idempotencyKey: string,
@@ -451,6 +454,7 @@ export class ToolExecutorService {
     const record = await this.prisma.toolInvocation.upsert({
       where: { idempotencyKey },
       create: {
+        tenantId,
         toolDefinitionId: request.toolDefinitionId,
         conversationId: request.conversationId,
         idempotencyKey,

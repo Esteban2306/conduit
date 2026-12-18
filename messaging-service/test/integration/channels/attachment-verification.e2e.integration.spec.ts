@@ -280,7 +280,7 @@ suite(
         ['titular', 'Spa Demo'],
       ]) {
         await prisma.externalVariable.create({
-          data: { botConfigId: botId, namespace: 'vars', key, value },
+          data: { tenantId, botConfigId: botId, namespace: 'vars', key, value },
         });
       }
 
@@ -288,6 +288,7 @@ suite(
         prisma.toolDefinition
           .create({
             data: {
+              tenantId,
               botConfigId: botId,
               name,
               description: name,

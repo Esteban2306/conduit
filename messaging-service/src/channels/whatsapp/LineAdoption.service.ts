@@ -225,9 +225,9 @@ export class LineAdoptionService {
 
     await tx.$executeRaw`
       INSERT INTO "WhatsAppContact"
-        ("id", "connectionId", "address", "lid", "lastInboundAt", "onWhatsApp",
+        ("id", "tenantId", "connectionId", "address", "lid", "lastInboundAt", "onWhatsApp",
          "checkedAt", "optedOutAt", "createdAt", "updatedAt")
-      SELECT gen_random_uuid()::text, ${keepId}, r."address", r."lid",
+      SELECT gen_random_uuid()::text, r."tenantId", ${keepId}, r."address", r."lid",
              r."lastInboundAt", r."onWhatsApp", r."checkedAt", r."optedOutAt",
              r."createdAt", now()
       FROM "WhatsAppContact" r

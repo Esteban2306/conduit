@@ -128,6 +128,7 @@ export class TagService {
 
     await this.prisma.templateTag.createMany({
       data: tagIds.map((tagId) => ({
+        tenantId: template.tenantId,
         templateId,
 
         tagId,
@@ -173,6 +174,7 @@ export class TagService {
         ? [
             this.prisma.templateTag.createMany({
               data: tagIds.map((tagId) => ({
+                tenantId: template.tenantId,
                 templateId,
 
                 tagId,

@@ -175,6 +175,7 @@ export async function backfillSpecialists(
         });
         await tx.aiModelConfig.createMany({
           data: models.map((m) => ({
+            tenantId: bot.tenantId,
             specialistId: specialist.id,
             provider: m.provider,
             model: m.model,

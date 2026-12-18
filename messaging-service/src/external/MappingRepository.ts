@@ -50,6 +50,7 @@ export class MappingRepository {
   }
 
   async upsert(
+    tenantId: string,
     botConfigId: string,
     eventType: string,
     rules: MappingRule,
@@ -59,6 +60,7 @@ export class MappingRepository {
     return this.prisma.webhookMapping.upsert({
       where: { botConfigId_eventType: { botConfigId, eventType } },
       create: {
+        tenantId,
         botConfigId,
         eventType,
         rules: rules,

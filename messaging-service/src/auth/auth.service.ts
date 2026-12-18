@@ -81,6 +81,7 @@ export class AuthService {
 
       await tx.botAiSettings.create({
         data: {
+          tenantId: tenant.id,
           botConfigId: botConfig.id,
           agentName: 'Asistente',
           language: 'es',
@@ -90,6 +91,7 @@ export class AuthService {
 
       await tx.botPromptTemplate.create({
         data: {
+          tenantId: tenant.id,
           botConfigId: botConfig.id,
           type: PromptTemplateType.CONVERSATION,
           content: `Eres {{agentName}}, asistente virtual de {{companyName}}.\nIdioma: {{language}}. Tono: {{tone}}.\n{{#restrictions}}Restricciones: {{restrictions}}\n{{/restrictions}}Responde de forma {{responseLength}}. {{emojiInstruction}}`,

@@ -169,6 +169,7 @@ suite('Eventos de conversación contra la base aislada', () => {
     const message = (direction: 'INBOUND' | 'OUTBOUND', minutesAgo: number) =>
       prisma.botMessage.create({
         data: {
+          tenantId,
           conversationId,
           direction,
           content: 'x',

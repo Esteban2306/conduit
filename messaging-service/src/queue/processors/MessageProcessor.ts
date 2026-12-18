@@ -196,6 +196,7 @@ export class MessageProcessor {
           });
         }
         await this.logAttempt(
+          dbMessage.tenantId,
           messageId,
           job.attemptsMade + 1,
           'SENT',
@@ -224,6 +225,7 @@ export class MessageProcessor {
         });
 
         await this.logAttempt(
+          dbMessage.tenantId,
           messageId,
           job.attemptsMade + 1,
           classified.retryable ? 'FAILED' : 'DEAD',
@@ -275,6 +277,7 @@ export class MessageProcessor {
       }
 
       await this.logAttempt(
+        dbMessage.tenantId,
         messageId,
         job.attemptsMade + 1,
         isLastAttempt ? 'DEAD' : 'FAILED',
@@ -397,6 +400,7 @@ export class MessageProcessor {
   }
 
   private async logAttempt(
+    tenantId: string,
     messageId: string,
     attemptNumber: number,
     status: string,
@@ -407,6 +411,7 @@ export class MessageProcessor {
   ): Promise<void> {
     await this.prisma.messageAttempt.create({
       data: {
+        tenantId,
         messageId,
         attemptNumber,
         status,

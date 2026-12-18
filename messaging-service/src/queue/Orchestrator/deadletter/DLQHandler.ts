@@ -45,6 +45,7 @@ export class DLQHandler {
     const existing = await this.prisma.message.findUnique({
       where: { id: messageId },
       select: {
+        tenantId: true,
         attempts: true,
         deadLetter: { select: { requeued: true } },
       },
@@ -70,6 +71,7 @@ export class DLQHandler {
       this.prisma.deadLetterMessage.upsert({
         where: { messageId },
         create: {
+          tenantId: existing.tenantId,
           messageId,
           reason: reason ?? 'Unknown',
           lastErrorCode: errorCode,

@@ -32,13 +32,14 @@ export class SettingsRepository {
 
   async upsert(
     botConfigId: string,
+    tenantId: string,
     data: Partial<
       Omit<BotAiSettings, 'id' | 'botConfigId' | 'createdAt' | 'updatedAt'>
     >,
   ): Promise<BotAiSettings> {
     return this.prisma.botAiSettings.upsert({
       where: { botConfigId },
-      create: { botConfigId, ...data },
+      create: { tenantId, botConfigId, ...data },
       update: data,
     });
   }

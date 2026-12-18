@@ -14,7 +14,7 @@ Requisitos: Docker, el repo de Leonice en `../../leonice_spa_backend` (o `BENCH_
 2. Recrea las bases `conduit_bench` y `leonice_bench`, aplica las migraciones de ambos repos y siembra el catálogo real de Leonice (`prisma/seed.ts` y `prisma/seed-treatment-content.ts`).
 3. Arranca Conduit **dentro del proceso** con `Test.createTestingModule(AppModule)`:
    - Reemplaza `BaileysSessionManager` por un doble sin socket.
-   - Reemplaza `BaileysPlugin`, `GmailResendPlugin` y `SmtpPlugin` por un *fake sender* que registra lo que se enviaría.
+   - Reemplaza `BaileysPlugin`, `GmailResendPlugin` y `SmtpPlugin` por un _fake sender_ que registra lo que se enviaría.
    - Copia del bot de producción (`ea6cf0a6…`): `BotConfig`, herramientas, modelo, ajustes, plantillas y contactos de escalamiento. Las URLs de las herramientas se reescriben hacia el Leonice de pruebas.
 4. Arranca Leonice desde el código fuente (`leonice_spa_backend/test/bench/leonice-bench-server.ts`):
    - con su doble de Cloudinary;
@@ -27,25 +27,25 @@ Requisitos: Docker, el repo de Leonice en `../../leonice_spa_backend` (o `BENCH_
 
 - Cada proceso recibe un entorno explícito: toda clave del `.env` de cada repo se sobrescribe con un valor del banco o con `bench-disabled`. Así Prisma no completa variables desde tu `.env` (por ejemplo `CONDUIT_BASE_URL` o `REDIS_URL` reales).
 - El servidor de Leonice aborta si la base no es `leonice_bench`, si Redis no es el de pruebas o si Conduit no es local.
-- No se conecta ningún WhatsApp ni se envía ningún correo: todo envío queda en el *fake sender*.
+- No se conecta ningún WhatsApp ni se envía ningún correo: todo envío queda en el _fake sender_.
 - La única llamada externa es al proveedor del modelo (Anthropic), con la key del bot, que no se imprime. Hay un tope de gasto: `BENCH_BUDGET_USD`, 0,50 por defecto.
 
 ## Variables
 
-| Variable | Defecto | Uso |
-|---|---|---|
-| `BENCH_ONLY` | todas | ids separados por coma (`b01,b16`) |
-| `BENCH_BUDGET_USD` | 0.5 | corta las llamadas al modelo al superar el gasto |
-| `BENCH_CONNECTIONS` | 4 | conversaciones en paralelo (una conexión simulada por trabajador) |
-| `BENCH_KEEP_SOURCE_LIMITS` | false | `true` conserva el tope diario y por minuto del modelo de producción |
-| `BENCH_PROMPT_FILE` | prompt copiado | archivo con el prompt de conversación que reemplaza, solo en `conduit_bench`, al copiado de la base de desarrollo |
-| `BENCH_PG_PORT`, `BENCH_REDIS_PORT`, `BENCH_CONDUIT_PORT`, `BENCH_LEONICE_PORT` | 55433, 56390, 4931, 3931 | puertos propios |
+| Variable                                                                        | Defecto                  | Uso                                                                                                               |
+| ------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `BENCH_ONLY`                                                                    | todas                    | ids separados por coma (`b01,b16`)                                                                                |
+| `BENCH_BUDGET_USD`                                                              | 0.5                      | corta las llamadas al modelo al superar el gasto                                                                  |
+| `BENCH_CONNECTIONS`                                                             | 4                        | conversaciones en paralelo (una conexión simulada por trabajador)                                                 |
+| `BENCH_KEEP_SOURCE_LIMITS`                                                      | false                    | `true` conserva el tope diario y por minuto del modelo de producción                                              |
+| `BENCH_PROMPT_FILE`                                                             | prompt copiado           | archivo con el prompt de conversación que reemplaza, solo en `conduit_bench`, al copiado de la base de desarrollo |
+| `BENCH_PG_PORT`, `BENCH_REDIS_PORT`, `BENCH_CONDUIT_PORT`, `BENCH_LEONICE_PORT` | 55433, 56390, 4931, 3931 | puertos propios                                                                                                   |
 
 Para borrar la infraestructura: `docker rm -f conduit-bench-pg conduit-bench-redis`.
 
 ## Diferencias con producción (a tener en cuenta al leer números)
 
-- El *fake sender* no pasa por `BaileysRateLimiter` ni simula "escribiendo…". La latencia medida es: debounce + IA + herramientas.
+- El _fake sender_ no pasa por `BaileysRateLimiter` ni simula "escribiendo…". La latencia medida es: debounce + IA + herramientas.
 - Por defecto se quita el tope diario (400.000 tokens) y el tope por minuto (20) del modelo. Si no, el banco se queda sin IA a mitad de la corrida. Con `BENCH_KEEP_SOURCE_LIMITS=true` se reproduce ese corte.
 - `BusinessSettings` de Leonice lleva valores ficticios (anticipo 50, instrucciones y dirección de prueba). En la base de desarrollo están vacíos.
 - Las conversaciones paralelas usan conexiones distintas. Así el error de mezcla de chats (C1) solo aparece en el caso que lo prueba (`b38`), con dos clientas en la misma conexión.
@@ -67,6 +67,7 @@ Para borrar la infraestructura: `docker rm -f conduit-bench-pg conduit-bench-red
 - `knownFailure`: el caso debe fallar hoy (C1, A1, A2, C3). El resumen informa si se reprodujo.
 
 Banderas por turno:
+
 - `cortado`: `stop_reason = max_tokens`.
 - `vacío`: el envío solo tiene espacios o caracteres invisibles.
 - `sin-respuesta`.
