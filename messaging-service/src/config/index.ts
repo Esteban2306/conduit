@@ -71,8 +71,6 @@ export const configValidationSchema = Joi.object({
   REDIS_PORT: Joi.number().default(6379),
   REDIS_PASSWORD: Joi.string().optional(),
 
-  DEFAULT_TENANT_ID: Joi.string().default('default'),
-
   RESEND_API_KEY: Joi.string().optional(),
   RESEND_FROM_EMAIL: Joi.string().email().optional(),
   RESEND_FROM_NAME: Joi.string().optional(),
@@ -151,9 +149,6 @@ export interface AppConfig {
     host: string;
     port: number;
     password?: string;
-  };
-  tenant: {
-    defaultId: string;
   };
   resend: {
     apiKey: string;
@@ -253,9 +248,6 @@ export const configFactory = (): AppConfig => ({
     host: process.env.REDIS_HOST ?? '',
     port: parseInt(process.env.REDIS_PORT ?? '6379', 10),
     password: process.env.REDIS_PASSWORD || undefined,
-  },
-  tenant: {
-    defaultId: process.env.DEFAULT_TENANT_ID ?? '',
   },
   resend: {
     apiKey: process.env.RESEND_API_KEY ?? '',

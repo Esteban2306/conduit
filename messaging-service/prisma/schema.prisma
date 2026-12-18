@@ -182,7 +182,7 @@ model User {
 
 model Template {
   id              String   @id @default(uuid())
-  tenantId        String   @default("default")
+  tenantId        String
   name            String
   description     String
   channel         MessageChannel   
@@ -218,7 +218,7 @@ model TemplateTag {
 
 model Tag {
   id        String   @id @default(uuid())
-  tenantId  String   @default("default")
+  tenantId  String
 
   name      String
   slug      String
@@ -237,7 +237,7 @@ model Tag {
 
 model Message {
   id          String    @id @default(uuid())
-  tenantId    String    @default("default")
+  tenantId    String
   templateId  String?
   connectionId String?
   botConfigId String?
@@ -324,7 +324,7 @@ model AiModelConfig {
 }
 model BotConfig {
   id          String    @id @default(uuid())
-  tenantId    String    @default("default")
+  tenantId    String
   key         String?
   name        String
   status      BotStatus @default(INACTIVE)
@@ -437,7 +437,7 @@ model Conversation {
   id               String  @id @default(uuid())
   /// Contador de eventos de salida de este agregado (orden para el consumidor).
   eventSequence Int @default(0)
-  tenantId         String  @default("default")
+  tenantId         String
   botConfigId      String
   lastConnectionId String?
   phoneNumber      String
@@ -508,7 +508,7 @@ model MessageAttempt {
 
 model WebhookEndpoint {
   id        String   @id @default(uuid())
-  tenantId  String   @default("default")
+  tenantId  String
   url       String
   secret    String
   events    Json     @default("[]")

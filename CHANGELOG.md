@@ -4,6 +4,9 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+- Esquema (C3.2): se quita `@default("default")` de `tenantId` en Template, Tag, Message, BotConfig, Conversation y WebhookEndpoint. Un registro nuevo sin tenant falla en vez de caer en el tenant `default`. Migración `20261218150000_drop_tenant_defaults`: solo `DROP DEFAULT` por columna, no toca filas ni bloquea escrituras. Todos los `create` del código ya pasaban el tenant (tsc lo comprueba).
+- Limpieza (C3.7): se borra `BotConfigService.findOneWithSecret` (sin usos). La variable `DEFAULT_TENANT_ID` ya no se lee (nada la usaba); se puede borrar del servicio en Railway.
+
 - Bot (vocabulario del negocio, C2.3): nueva regla por bot `rule.business_vocabulary` (`variants.words`: palabras o raíces con `*`; `config.reason`: los temas que el bot nombra en sus instrucciones). Sustituye las listas de palabras del spa que estaban en el código (silencio en chat traspasado, "es del negocio", instrucciones de reintento). Sin regla activa rige un respaldo neutro (precio, producto, servicio, agendar, reservar, disponibilidad…): **un bot que agenda citas debe publicar la regla o dejará de reconocer palabras como `cita` o `cupo`**. La instrucción de reintento ya no nombra herramientas concretas y la detección de "el equipo te escribirá" no depende de la palabra "spa". Sin migraciones.
 
 - Bot (espera del equipo): nueva regla por bot `rule.team_wait` (clave reservada). Mientras el equipo define algo que la clienta espera, el bot deja de callar hasta una hora y responde guiado por la nota de la regla (`config.reason`, obligatoria, hasta 600 caracteres). Solo actúa en modo `ACTIVE`; sin regla activa el bot espera en silencio, como antes. Si leer la regla falla, también espera en silencio.
