@@ -2,7 +2,9 @@
 
 Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/docs/RELEASING.md`.
 
-## Sin publicar
+## 0.1.7 — 2026-12-18
+
+Incluye 4 migraciones nuevas (aditivas salvo D2, que contrae `tenantId` a obligatorio con guardia y reversa manual). Se publica como patch por decisión explícita; `release:status` sugería minor.
 
 - Esquema (C3.1, D2 «contraer»): `tenantId` pasa a **obligatorio** en las 18 tablas hijas y cada relación padre→hijo se vuelve una llave foránea compuesta `(id, tenantId)`: la base rechaza, por sí sola, un hijo de la empresa B colgado de un padre de A. Migración `20261219180000_c3_1_tenant_children_contract` (guardia que aborta si queda algún `tenantId` nulo, FK `NOT VALID` + `VALIDATE`, `lock_timeout` 5 s); se agregan únicos `(id, tenantId)` en 8 padres y `ExternalDataEvent` gana su FK (cascada con el bot). El código pasa `tenantId` explícito al crear (los jobs lo toman de la fila padre ya leída, no del payload), y los triggers de D1 siguen como red de seguridad hasta D3. Reversa manual en `prisma/rollbacks/d2_down.sql`. 5 pruebas nuevas de integridad en base de datos.
 
