@@ -4,6 +4,9 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+- Seguridad (C3.5): guardia global `ExplicitAuthGuard` que cierra por defecto. Una ruta nueva sin `@UseGuards` ni `@Public()` responde 403 en vez de quedar abierta. No cambia ninguna ruta actual (una prueba revisa todas las rutas reales: todas declaran su autenticación).
+- Rendimiento (C3.6): índices `Message(tenantId, scheduledAt)` y `Conversation(botConfigId, lastMessageAt)`, los que usan los listados paginados con `skip`/`take`. Migración `20261218160000_list_indexes` (`CREATE INDEX IF NOT EXISTS`; bloquea escrituras de esas dos tablas mientras se construye, segundos con el volumen actual).
+
 - Esquema (C3.2): se quita `@default("default")` de `tenantId` en Template, Tag, Message, BotConfig, Conversation y WebhookEndpoint. Un registro nuevo sin tenant falla en vez de caer en el tenant `default`. Migración `20261218150000_drop_tenant_defaults`: solo `DROP DEFAULT` por columna, no toca filas ni bloquea escrituras. Todos los `create` del código ya pasaban el tenant (tsc lo comprueba).
 - Limpieza (C3.7): se borra `BotConfigService.findOneWithSecret` (sin usos). La variable `DEFAULT_TENANT_ID` ya no se lee (nada la usaba); se puede borrar del servicio en Railway.
 
