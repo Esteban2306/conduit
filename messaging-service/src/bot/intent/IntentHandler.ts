@@ -1,3 +1,4 @@
+import type { BusinessVocabulary } from 'src/bot/router/business-vocabulary';
 import { Injectable, Logger } from '@nestjs/common';
 import { proposesSeveralSlots } from './slot-proposal';
 import { isLidAddress } from 'src/shared/whatsapp/jid.util';
@@ -82,6 +83,10 @@ export class IntentHandler {
 
   photoRequestRule(botConfigId: string): Promise<PhotoRequestRule> {
     return this.repository.photoRequestRule(botConfigId);
+  }
+
+  businessVocabulary(botConfigId: string): Promise<BusinessVocabulary> {
+    return this.repository.businessVocabulary(botConfigId);
   }
 
   teamWaitNote(botConfigId: string): Promise<string | null> {

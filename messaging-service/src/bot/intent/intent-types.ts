@@ -82,6 +82,7 @@ export const RULE_KEYS = [
   'rule.photo_request',
   'rule.team_wait',
   'rule.conversation_end',
+  'rule.business_vocabulary',
 ] as const;
 export type RuleKey = (typeof RULE_KEYS)[number];
 

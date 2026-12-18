@@ -12,11 +12,15 @@ import {
 const ORIGINAL =
   /\b(?:envi[ae]|enviame|envianos|manda|mandame|mandanos|comparte|compartenos|compartime|adjunta)\b[^.?!\n]{0,80}\bfotos?\b[^.?!\n]{0,80}\b(?:cabello|pelo)\b/;
 
+/** Regla de un bot que pide fotos de cabello. */
+const HAIR = {
+  subjects: ['cabello', 'pelo'],
+  notice: 'El cliente envió la foto de su cabello.',
+};
+
 describe('regla del pedido de foto', () => {
-  it('sin configuración la expresión es idéntica a la de siempre', () => {
-    expect(photoRequestPattern(DEFAULT_PHOTO_REQUEST.subjects).source).toBe(
-      ORIGINAL.source,
-    );
+  it('con los temas cabello y pelo la expresión es idéntica a la de siempre', () => {
+    expect(photoRequestPattern(HAIR.subjects).source).toBe(ORIGINAL.source);
     expect(photoRequestRuleFrom(undefined)).toEqual(DEFAULT_PHOTO_REQUEST);
   });
 
@@ -127,19 +131,19 @@ describe('pedir la foto otra vez', () => {
 
   it('se detecta cuando la foto ya se pidió y no ha llegado', () => {
     const context = { fotoPedidaEn: '2026-12-15T11:30:00Z' };
-    expect(repeatsPhotoRequest(ask, context, undefined, now)).toBe(true);
+    expect(repeatsPhotoRequest(ask, context, HAIR, now)).toBe(true);
   });
 
   it('no es repetir si todavía no se había pedido o ya llegó la foto', () => {
-    expect(repeatsPhotoRequest(ask, {}, undefined, now)).toBe(false);
-    expect(
-      repeatsPhotoRequest(ask, { fotoPedidaEn: null }, undefined, now),
-    ).toBe(false);
+    expect(repeatsPhotoRequest(ask, {}, HAIR, now)).toBe(false);
+    expect(repeatsPhotoRequest(ask, { fotoPedidaEn: null }, HAIR, now)).toBe(
+      false,
+    );
   });
 
   it('un pedido viejo (más de 3 h) ya no cuenta', () => {
     const context = { fotoPedidaEn: '2026-12-15T07:00:00Z' };
-    expect(repeatsPhotoRequest(ask, context, undefined, now)).toBe(false);
+    expect(repeatsPhotoRequest(ask, context, HAIR, now)).toBe(false);
   });
 
   it('una respuesta que no pide la foto nunca es repetir', () => {
@@ -161,5 +165,38 @@ describe('pedir la foto otra vez', () => {
       repeatsPhotoRequest('Mándame una foto de tus uñas', context, rule, now),
     ).toBe(true);
     expect(repeatsPhotoRequest(ask, context, rule, now)).toBe(false);
+  });
+});
+
+describe('respaldo neutro sin regla rule.photo_request', () => {
+  it('no reconoce ningún pedido de foto ni asume el tema de un negocio', () => {
+    expect(DEFAULT_PHOTO_REQUEST.subjects).toEqual([]);
+    for (const text of [
+      'Envíame una foto de tu cabello',
+      'Mándame una foto de tus uñas',
+      'Envíame la foto del comprobante',
+    ]) {
+      expect(asksForPhotoRequest(text)).toBe(false);
+    }
+    expect(photoRequestPattern([]).test('envia una foto de tu pelo')).toBe(
+      false,
+    );
+  });
+
+  it('el aviso por defecto no menciona ningún negocio', () => {
+    expect(DEFAULT_PHOTO_REQUEST.notice).not.toMatch(
+      /cabello|pelo|spa|clienta|u[ñn]as/i,
+    );
+  });
+
+  it('una regla sin temas válidos tampoco reconoce pedidos', () => {
+    const rule = photoRequestRuleFrom({
+      variants: { subjects: ['!!', 'x'.repeat(40)] },
+      config: {},
+    });
+    expect(rule.subjects).toEqual([]);
+    expect(asksForPhotoRequest('Envíame una foto de tu cabello', rule)).toBe(
+      false,
+    );
   });
 });

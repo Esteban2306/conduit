@@ -6,7 +6,17 @@ import {
   awaitsTeamAnswer,
   takeoverEndsAt,
 } from './team-reply';
-import { DEFAULT_PHOTO_REQUEST, asksForPhotoRequest } from './photo-request';
+import {
+  asksForPhotoRequest as asksWithRule,
+  type PhotoRequestRule,
+} from './photo-request';
+
+// Regla de un bot que pide fotos de cabello (la que publica su `rule.photo_request`).
+const HAIR_RULE: PhotoRequestRule = {
+  subjects: ['cabello', 'pelo'],
+  notice: 'El cliente envió la foto de su cabello.',
+};
+const asksForPhotoRequest = (text: string) => asksWithRule(text, HAIR_RULE);
 import { ConversationService } from 'src/bot/conversation/ConversationService';
 
 const NOW = new Date('2026-11-23T18:00:00.000Z').getTime();
@@ -134,9 +144,7 @@ describe('detección del pedido de foto (comportamiento fijado)', () => {
     );
   });
 
-  it('el aviso al equipo conserva su texto y la clave de contexto no cambia', () => {
+  it('la clave de contexto del pedido de foto no cambia', () => {
     expect(PHOTO_REQUESTED_KEY).toBe('fotoPedidaEn');
-    expect(DEFAULT_PHOTO_REQUEST.notice).toContain('foto de su cabello');
-    expect(DEFAULT_PHOTO_REQUEST.notice).toContain('sigue con la cita');
   });
 });

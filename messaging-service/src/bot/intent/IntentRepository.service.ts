@@ -1,4 +1,8 @@
 import {
+  vocabularyFrom,
+  type BusinessVocabulary,
+} from 'src/bot/router/business-vocabulary';
+import {
   BadRequestException,
   Injectable,
   Logger,
@@ -150,6 +154,12 @@ export class IntentRepository {
     const record = set.byKey.get('rule.photo_request');
     // Como las demás reglas: nace en SOMBRA y solo actúa en ACTIVO.
     return photoRequestRuleFrom(record?.mode === 'ACTIVE' ? record : undefined);
+  }
+
+  /** Vocabulario del negocio del bot; sin regla activa rige el respaldo neutro. */
+  async businessVocabulary(botConfigId: string): Promise<BusinessVocabulary> {
+    const set = await this.forBot(botConfigId);
+    return vocabularyFrom(set.byKey.get('rule.business_vocabulary'));
   }
 
   /** Nota con la que el bot responde mientras espera al equipo; sin regla activa, espera en silencio. */
