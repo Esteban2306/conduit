@@ -1003,7 +1003,7 @@ export class BaileysSessionManager implements OnApplicationShutdown {
       'connection',
       `${state.label}: ` +
         `el número ${phoneNumber} ya pertenece a ${otherLabel}; esta conexión quedó conectada sin guardar el número. ` +
-        `Fusiónala con POST whatsapp/connections/${other?.id ?? '<id-existente>'}/adopt/${connectionId} para conservar el id, bot y bajas de la línea original`,
+        `Se fusiona sola con la original (LINE_AUTO_ADOPT); si no ocurre, fusiónala con POST whatsapp/connections/${other?.id ?? '<id-existente>'}/adopt/${connectionId} para conservar el id, bot y bajas de la línea original`,
       { immediate: true, dedupeKey: `${connectionId}:conflict:${phoneNumber}` },
     );
     if (other && this.numberConflictHandler) {

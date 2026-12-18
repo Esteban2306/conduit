@@ -35,7 +35,7 @@ Si devuelve filas, resolverlas antes (la migración falla si hay duplicados).
 
 | Variable | Por defecto | Efecto |
 |---|---|---|
-| `LINE_AUTO_ADOPT` | `false` | Une automáticamente una conexión nueva con la anterior del mismo número cuando la anterior está en error o desconectada |
+| `LINE_AUTO_ADOPT` | `true` | Une automáticamente una conexión nueva con la anterior del mismo número y tenant (salvo si la anterior está BANNED). `false` la apaga |
 | `QUEUE_DISCONNECT_WAIT_MS` | `21600000` (6 h, tope 20 h) | Cuánto espera un mensaje con la línea desconectada antes de ir a la DLQ |
 | `QUEUE_DISCONNECT_POLL_MS` | `30000` | Cada cuánto revisa si la línea volvió |
 | `IMAGE_PREFETCH_ENABLED` | `true` | Analiza la imagen al llegar, durante la espera del bot, en vez de al responder. `false` vuelve al análisis al responder sin desplegar |

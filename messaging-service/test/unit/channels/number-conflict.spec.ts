@@ -35,20 +35,20 @@ describe('adopción automática por conflicto de número', () => {
     expect(adopt).not.toHaveBeenCalled();
   });
 
-  it('con la bandera encendida adopta cuando la conexión existente está inactiva', () => {
-    const { handler, adopt } = build(true);
-    handler.handle(conflict('ERROR'));
-    expect(adopt).toHaveBeenCalledWith('t1', 'old', 'new', 'auto-adopt');
-  });
-
-  it.each(['CONNECTED', 'CONNECTING', 'BANNED'])(
-    'no adopta si la conexión existente está %s',
+  it.each(['ERROR', 'DISCONNECTED', 'CONNECTED', 'CONNECTING'])(
+    'adopta cuando la conexión existente está %s (dos sockets del mismo número duplicarían respuestas)',
     (status) => {
       const { handler, adopt } = build(true);
       handler.handle(conflict(status));
-      expect(adopt).not.toHaveBeenCalled();
+      expect(adopt).toHaveBeenCalledWith('t1', 'old', 'new', 'auto-adopt');
     },
   );
+
+  it('no adopta una línea bloqueada (BANNED)', () => {
+    const { handler, adopt } = build(true);
+    handler.handle(conflict('BANNED'));
+    expect(adopt).not.toHaveBeenCalled();
+  });
 
   it('un fallo de la adopción no se propaga', async () => {
     const { handler, adopt } = build(true);

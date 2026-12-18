@@ -19,7 +19,7 @@ export const configValidationSchema = Joi.object({
   // REGISTRATION_TOKEN en el header x-registration-token.
   ALLOW_PUBLIC_REGISTRATION: Joi.boolean().default(false),
   REGISTRATION_TOKEN: Joi.string().min(24).optional(),
-  LINE_AUTO_ADOPT: Joi.boolean().default(false),
+  LINE_AUTO_ADOPT: Joi.boolean().default(true),
   SPECIALISTS_ENABLED: Joi.boolean().default(false),
   BOT_TURNS_QUEUE_ENABLED: Joi.boolean().default(false),
   PENDING_SWEEPER_ENABLED: Joi.boolean().default(false),
@@ -207,7 +207,7 @@ export const configFactory = (): AppConfig => ({
     registrationToken: process.env.REGISTRATION_TOKEN || undefined,
   },
   channels: {
-    lineAutoAdopt: process.env.LINE_AUTO_ADOPT === 'true',
+    lineAutoAdopt: process.env.LINE_AUTO_ADOPT !== 'false',
   },
   audio: {
     maxSeconds: parseInt(process.env.AUDIO_MAX_SECONDS ?? '120', 10),
