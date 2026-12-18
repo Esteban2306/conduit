@@ -131,12 +131,6 @@ export class BotConfigService {
     return config;
   }
 
-  async findOneWithSecret(id: string) {
-    const config = await this.prisma.botConfig.findUnique({ where: { id } });
-    if (!config) throw new NotFoundException(`BotConfig ${id} no encontrado`);
-    return config;
-  }
-
   async findOneForBot(id: string) {
     const config = await this.prisma.botConfig.findUnique({
       where: { id },
