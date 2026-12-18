@@ -277,6 +277,7 @@ model Message {
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId])
   @@index([tenantId, status])
+  @@index([tenantId, scheduledAt])
   @@index([status, scheduledAt])
   @@index([status, updatedAt])
 }
@@ -467,6 +468,7 @@ model Conversation {
   @@index([processing, lockedUntil])
   @@index([phoneNumber])
   @@index([botConfigId, status])
+  @@index([botConfigId, lastMessageAt])
   @@index([lastConnectionId])
 }
 

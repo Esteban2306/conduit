@@ -11,6 +11,7 @@ import { OrchestratorModule } from './core/orchestrator/orchestrator.module';
 import { WebhookModule } from './webhooks/webhook.module';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
+import { ExplicitAuthGuard } from './auth/guards/explicit-auth.guard';
 import { BotModule } from './bot/bot.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ExternalDataModule } from './external/ExternalData.module';
@@ -65,6 +66,10 @@ import { SecurityModule } from './shared/security/security.module';
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ExplicitAuthGuard,
     },
   ],
 })
