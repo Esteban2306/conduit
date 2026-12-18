@@ -2,6 +2,10 @@
 
 Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/docs/RELEASING.md`.
 
+## 0.1.8 — 2026-12-18
+
+- Corrección: la regla `rule.business_vocabulary` no se podía guardar con más de 6 palabras porque el validador genérico de `variants` limitaba toda lista a 6 textos (HTTP 400 «Definición de intención inválida»). Ahora `variants.words` de esa regla admite hasta 40, su tope propio. Sin migraciones.
+
 ## 0.1.7 — 2026-12-18
 
 Incluye 4 migraciones nuevas (aditivas salvo D2, que contrae `tenantId` a obligatorio con guardia y reversa manual). Se publica como patch por decisión explícita; `release:status` sugería minor.

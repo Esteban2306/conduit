@@ -8,7 +8,10 @@ import {
 import { Branch, Cond, RenderSpec, TRANSFORMS, VarSpec } from './render-spec';
 import { validateSchedule } from './schedule';
 import { photoRequestRuleProblems } from 'src/bot/router/photo-request';
-import { vocabularyRuleProblems } from 'src/bot/router/business-vocabulary';
+import {
+  MAX_WORDS as MAX_VOCABULARY_WORDS,
+  vocabularyRuleProblems,
+} from 'src/bot/router/business-vocabulary';
 import { teamWaitRuleProblems } from 'src/bot/router/team-wait';
 
 export const MAX_PATTERN_CHARS = 500;
@@ -219,10 +222,15 @@ export function validateIntentInput(input: IntentInput): string[] {
   }
   for (const vk of variantKeys) {
     const list = variants[vk];
+    // El vocabulario del negocio tiene su propio tope de palabras (validado abajo).
+    const maxList =
+      key === 'rule.business_vocabulary' && vk === 'words'
+        ? MAX_VOCABULARY_WORDS
+        : MAX_VARIANTS_PER_KEY;
     if (
       !Array.isArray(list) ||
       list.length === 0 ||
-      list.length > MAX_VARIANTS_PER_KEY ||
+      list.length > maxList ||
       list.some(
         (t) =>
           typeof t !== 'string' ||
@@ -231,7 +239,7 @@ export function validateIntentInput(input: IntentInput): string[] {
       )
     ) {
       problems.push(
-        `variants.${vk}: entre 1 y ${MAX_VARIANTS_PER_KEY} textos no vacíos de máximo ${MAX_VARIANT_CHARS} caracteres`,
+        `variants.${vk}: entre 1 y ${maxList} textos no vacíos de máximo ${MAX_VARIANT_CHARS} caracteres`,
       );
     }
   }
