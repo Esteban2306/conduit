@@ -65,6 +65,12 @@ export function isIdentityIntact(creds: unknown): boolean {
   );
 }
 
+/** P2021/P2022: la base no tiene la tabla o la columna que el código espera. */
+export function isSchemaMismatch(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'P2021' || code === 'P2022';
+}
+
 async function withRetries<T>(operation: () => Promise<T>): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= WRITE_RETRIES.length; attempt++) {
@@ -72,6 +78,8 @@ async function withRetries<T>(operation: () => Promise<T>): Promise<T> {
       return await operation();
     } catch (error) {
       lastError = error;
+      // Una columna o tabla que falta no se arregla reintentando.
+      if (isSchemaMismatch(error)) throw error;
       if (attempt < WRITE_RETRIES.length) await sleep(WRITE_RETRIES[attempt]);
     }
   }

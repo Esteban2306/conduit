@@ -212,9 +212,12 @@ export class BaileysSessionManager implements OnApplicationShutdown {
     const inProgress = this.starting.get(connectionId);
     if (inProgress) return inProgress;
 
-    const startPromise = this.createSocket(connectionId).finally(() => {
-      this.starting.delete(connectionId);
-    });
+    const startPromise = this.prisma
+      .assertSchemaCurrent()
+      .then(() => this.createSocket(connectionId))
+      .finally(() => {
+        this.starting.delete(connectionId);
+      });
     this.starting.set(connectionId, startPromise);
     return startPromise;
   }

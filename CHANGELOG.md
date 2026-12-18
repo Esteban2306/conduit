@@ -4,6 +4,8 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+- WhatsApp (resiliencia): con migraciones sin aplicar en la base, `BaileysSessionManager.start` ya no abre el socket (responde 503 con la lista de migraciones pendientes y el comando para aplicarlas). Antes abría la sesión, las credenciales no se guardaban (`column does not exist`), WhatsApp pedía reiniciar (515) en bucle y el QR quedaba en «conectando». Además, las escrituras de la sesión ya no se reintentan cuando falta una tabla o columna (P2021/P2022). Sin migraciones.
+
 - Esquema (C3.1, D1 «expandir»): columna `tenantId` **opcional** en 18 tablas hijas (AiModelConfig, WhatsAppSession, BotMessage, ToolDefinition, ToolInvocation, WebhookDelivery, WhatsAppContact, BotEscalationContact, ExternalVariable, ExternalDataEvent, DeadLetterMessage, BotAiSettings, BotPromptTemplate, WebhookMapping, BotClaimRule, BotIntent, MessageAttempt, TemplateTag). Un trigger `BEFORE INSERT` la rellena desde el padre cuando llega vacía, y la migración `20261219120000_c3_1_tenant_children_expand` rellena las filas existentes (SQL por conjuntos, idempotente, sin tocar `updatedAt`). El código no cambia: la versión anterior sigue funcionando. D2 la volverá obligatoria. Reversa manual en `prisma/rollbacks/d1_down.sql`.
 
 - Seguridad (C3.5): guardia global `ExplicitAuthGuard` que cierra por defecto. Una ruta nueva sin `@UseGuards` ni `@Public()` responde 403 en vez de quedar abierta. No cambia ninguna ruta actual (una prueba revisa todas las rutas reales: todas declaran su autenticación).

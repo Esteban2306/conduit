@@ -1,5 +1,6 @@
 import {
   Injectable,
+  ServiceUnavailableException,
   Logger,
   OnApplicationBootstrap,
   OnModuleDestroy,
@@ -25,6 +26,30 @@ export class PrismaService
       this.migrationLogger.error(
         `Hay ${pending.length} migración(es) sin aplicar en esta base de datos: ${pending.join(', ')}. ` +
           `Hasta aplicarlas, las consultas que usen las tablas o columnas nuevas fallarán. Ejecuta: npx prisma migrate deploy`,
+      );
+    }
+  }
+
+  private schemaCheck: { at: number; pending: string[] } | null = null;
+  private static readonly SCHEMA_CHECK_TTL_MS = 5_000;
+
+  /**
+   * La base debe tener todas las migraciones del código antes de abrir una
+   * sesión de WhatsApp: con columnas que faltan, las credenciales no se
+   * guardan, el emparejamiento nunca termina y el QR queda "conectando".
+   */
+  async assertSchemaCurrent(): Promise<void> {
+    const now = Date.now();
+    if (
+      !this.schemaCheck ||
+      now - this.schemaCheck.at > PrismaService.SCHEMA_CHECK_TTL_MS
+    ) {
+      this.schemaCheck = { at: now, pending: await this.pendingMigrations() };
+    }
+    if (this.schemaCheck.pending.length > 0) {
+      throw new ServiceUnavailableException(
+        `La base de datos tiene ${this.schemaCheck.pending.length} migración(es) sin aplicar (${this.schemaCheck.pending.join(', ')}). ` +
+          'No se abre WhatsApp hasta aplicarlas: ejecuta `npx prisma migrate deploy` y vuelve a conectar.',
       );
     }
   }
