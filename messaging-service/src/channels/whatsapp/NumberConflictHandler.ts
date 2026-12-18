@@ -4,10 +4,8 @@ import { WhatsAppConnectionStatus } from '@prisma/client';
 import { LineAdoptionService } from './LineAdoption.service';
 import type { NumberConflict } from './baileys/BaileysSessionManager';
 
-const IDLE: string[] = [
-  WhatsAppConnectionStatus.ERROR,
-  WhatsAppConnectionStatus.DISCONNECTED,
-];
+/** Una línea bloqueada no se adopta: el bloqueo es del número y hay que revisarlo a mano. */
+const NEVER_ADOPT: string[] = [WhatsAppConnectionStatus.BANNED];
 
 @Injectable()
 export class NumberConflictHandler {
@@ -21,9 +19,12 @@ export class NumberConflictHandler {
   handle = (conflict: NumberConflict): void => {
     if (!this.config.get<boolean>('channels.lineAutoAdopt')) return;
 
-    if (!IDLE.includes(conflict.existing.status)) {
+    // El conflicto solo existe si es el mismo número y el mismo tenant (índice
+    // único), y `adopt` vuelve a verificarlo. Una línea viva también se
+    // adopta: dos sockets del mismo número duplicarían las respuestas.
+    if (NEVER_ADOPT.includes(conflict.existing.status)) {
       this.logger.warn(
-        `No se adopta automáticamente: la conexión ${conflict.existing.id} está ${conflict.existing.status}, no inactiva.`,
+        `No se adopta automáticamente: la conexión ${conflict.existing.id} está ${conflict.existing.status}.`,
       );
       return;
     }
