@@ -259,6 +259,7 @@ export class BotConfigService {
 
     return this.prisma.aiModelConfig.create({
       data: {
+        tenantId,
         botConfigId,
         provider: dto.provider,
         model: dto.model,

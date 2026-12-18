@@ -202,18 +202,19 @@ model Template {
 
   @@index([tenantId])
   @@index([tenantId, isActive])
+  @@unique([id, tenantId])
 }
 
 model TemplateTag {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   templateId String
   tagId      String
 
   assignedAt DateTime @default(now())
 
-  template Template @relation(fields: [templateId], references: [id])
-  tag      Tag      @relation(fields: [tagId], references: [id])
+  template Template @relation(fields: [templateId, tenantId], references: [id, tenantId])
+  tag      Tag      @relation(fields: [tagId, tenantId], references: [id, tenantId])
 
   @@id([templateId, tagId])
 }
@@ -235,6 +236,7 @@ model Tag {
   @@unique([tenantId, slug])
   @@index([tenantId])
   @@index([slug])
+  @@unique([id, tenantId])
 }
 
 model Message {
@@ -282,10 +284,11 @@ model Message {
   @@index([tenantId, scheduledAt])
   @@index([status, scheduledAt])
   @@index([status, updatedAt])
+  @@unique([id, tenantId])
 }
 model AiModelConfig {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id          String @id @default(uuid())
   botConfigId String?
   specialistId String?
@@ -320,8 +323,8 @@ model AiModelConfig {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   
-  botConfig BotConfig? @relation(fields: [botConfigId], references: [id], onDelete: Restrict)
-  specialist Specialist? @relation(fields: [specialistId], references: [id], onDelete: Restrict)
+  botConfig BotConfig? @relation(fields: [botConfigId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  specialist Specialist? @relation(fields: [specialistId, tenantId], references: [id, tenantId], onDelete: Restrict)
   
   @@index([botConfigId, role, priority])
   @@index([botConfigId, isActive])
@@ -369,11 +372,12 @@ model BotConfig {
 
   @@unique([tenantId, key])
   @@unique([id, tenantId])
+  externalDataEvents ExternalDataEvent[]
 }
 
 model BotAiSettings {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id              String @id @default(uuid())
   botConfigId     String @unique
 
@@ -411,7 +415,8 @@ model BotAiSettings {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
+  @@unique([botConfigId, tenantId])
 }
 
 enum ReasoningMode {
@@ -421,8 +426,8 @@ enum ReasoningMode {
 }
 
 model BotPromptTemplate {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id              String @id  @default(uuid())
   botConfigId     String
 
@@ -435,7 +440,7 @@ model BotPromptTemplate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
 
   @@unique([botConfigId, type, isActive])
   @@index([botConfigId, type])
@@ -466,7 +471,7 @@ model Conversation {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  botConfig BotConfig    @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig    @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
   messages  BotMessage[]
   toolInvocations ToolInvocation[]
 
@@ -478,11 +483,12 @@ model Conversation {
   @@index([botConfigId, status])
   @@index([botConfigId, lastMessageAt])
   @@index([lastConnectionId])
+  @@unique([id, tenantId])
 }
 
 model BotMessage{
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id             String  @id @default(uuid())
   conversationId String
   connectionId   String?
@@ -496,7 +502,7 @@ model BotMessage{
   waMessageId    String?
   createdAt      DateTime @default(now())
 
-  conversation Conversation @relation(fields: [conversationId], references: [id])
+  conversation Conversation @relation(fields: [conversationId, tenantId], references: [id, tenantId])
 
   @@unique([conversationId, waMessageId])
   @@index([conversationId])
@@ -505,8 +511,8 @@ model BotMessage{
 }
 
 model MessageAttempt {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id            String   @id @default(uuid())
   messageId     String
   attemptNumber Int
@@ -517,7 +523,7 @@ model MessageAttempt {
   durationMs    Int?
   createdAt     DateTime @default(now())
 
-  message Message @relation(fields: [messageId], references: [id])
+  message Message @relation(fields: [messageId, tenantId], references: [id, tenantId])
 }
 
 model WebhookEndpoint {
@@ -539,11 +545,12 @@ model WebhookEndpoint {
 
   @@index([tenantId])
   @@index([tenantId, isActive])
+  @@unique([id, tenantId])
 }
 
 model WebhookDelivery {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id           String    @id @default(uuid())
   webhookId    String
   messageId    String?
@@ -560,7 +567,7 @@ model WebhookDelivery {
   failedAt     DateTime?
   createdAt    DateTime  @default(now())
 
-  webhook WebhookEndpoint @relation(fields: [webhookId], references: [id])
+  webhook WebhookEndpoint @relation(fields: [webhookId, tenantId], references: [id, tenantId])
   message Message?        @relation(fields: [messageId], references: [id])
 
   @@unique([webhookId, eventId])
@@ -569,8 +576,8 @@ model WebhookDelivery {
 }
 
 model DeadLetterMessage {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id              String    @id @default(uuid())
   messageId       String    @unique
   reason          String
@@ -582,12 +589,13 @@ model DeadLetterMessage {
   requeued        Boolean   @default(false)
   createdAt       DateTime  @default(now())
 
-  message Message @relation(fields: [messageId], references: [id])
+  message Message @relation(fields: [messageId, tenantId], references: [id, tenantId])
+  @@unique([messageId, tenantId])
 }
 
 model WhatsAppSession {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id           String   @id @default(uuid())
   connectionId String
   type         String   
@@ -597,7 +605,7 @@ model WhatsAppSession {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  connection WhatsAppConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  connection WhatsAppConnection @relation(fields: [connectionId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
   @@unique([connectionId, type, key])
   @@index([connectionId])
@@ -605,8 +613,8 @@ model WhatsAppSession {
 }
 
 model ExternalVariable {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id                  String   @id @default(uuid())
   botConfigId         String
   namespace           String    @default("vars")
@@ -617,7 +625,7 @@ model ExternalVariable {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
 
   @@unique([botConfigId, namespace, key])
   @@index([botConfigId, namespace])
@@ -625,8 +633,8 @@ model ExternalVariable {
 }
 
 model WebhookMapping {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id          String   @id @default(uuid())
   botConfigId String
   eventType   String   
@@ -639,17 +647,18 @@ model WebhookMapping {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
 
   @@unique([botConfigId, eventType])
   @@index([botConfigId, isActive])
 }
 
 model ExternalDataEvent {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id          String   @id @default(uuid())
   botConfigId String
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId], onDelete: Cascade)
   eventType   String 
   idempotencyKey String  
   payload     Json
@@ -701,13 +710,14 @@ model WhatsAppConnection {
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([botConfigId])
+  @@unique([id, tenantId])
 }
 
 /// Contactos vistos por una conexión de WhatsApp: quién escribió y si el
 /// número tiene WhatsApp (caché para no consultar a WhatsApp en cada envío).
 model WhatsAppContact {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id            String    @id @default(uuid())
   connectionId  String
   address       String
@@ -719,7 +729,7 @@ model WhatsAppContact {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  connection WhatsAppConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  connection WhatsAppConnection @relation(fields: [connectionId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
   @@unique([connectionId, address])
   @@index([connectionId, lid])
@@ -737,7 +747,7 @@ model MutedContact {
   reason      String?
   createdAt   DateTime @default(now())
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id], onDelete: Cascade)
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
   @@unique([botConfigId, address])
   @@index([tenantId])
@@ -770,7 +780,7 @@ model ExternalIntegration {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
 
   @@index([botConfigId])
   @@index([tenantId])
@@ -796,8 +806,8 @@ model ApiKey {
 }
 
 model ToolDefinition {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id            String   @id @default(uuid())
   botConfigId   String
   name          String                       
@@ -840,16 +850,17 @@ model ToolDefinition {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
   invocations ToolInvocation[]
 
   @@unique([botConfigId, name])
   @@index([botConfigId, isActive])
+  @@unique([id, tenantId])
 }
 
 model ToolInvocation {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id             String   @id @default(uuid())
   toolDefinitionId String
   conversationId String
@@ -862,16 +873,16 @@ model ToolInvocation {
   attempts       Int      @default(1)
   createdAt      DateTime @default(now())
 
-  toolDefinition ToolDefinition @relation(fields: [toolDefinitionId], references: [id])
-  conversation   Conversation   @relation(fields: [conversationId], references: [id])
+  toolDefinition ToolDefinition @relation(fields: [toolDefinitionId, tenantId], references: [id, tenantId])
+  conversation   Conversation   @relation(fields: [conversationId, tenantId], references: [id, tenantId])
 
   @@index([conversationId])
   @@index([toolDefinitionId, status])
 }
 
 model BotEscalationContact {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id          String   @id @default(uuid())
   botConfigId String
   label       String                          
@@ -879,7 +890,7 @@ model BotEscalationContact {
   connectionId String?                         
   notifyOn    Json     @default("[\"TECHNICAL_ERROR\"]") 
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id])
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId])
 
   @@index([botConfigId])
 }
@@ -901,8 +912,8 @@ enum IntentHandlerKind {
 /// y no hay una acción que lo respalde (evidence), Conduit pide otra respuesta o
 /// la reemplaza. Datos del negocio: Conduit no conoce sus herramientas.
 model BotClaimRule {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id              String     @id @default(uuid())
   botConfigId     String
   key             String
@@ -919,14 +930,14 @@ model BotClaimRule {
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id], onDelete: Cascade)
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
   @@unique([botConfigId, key])
 }
 
 model BotIntent {
-  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
-  tenantId String?
+  /// C3.1: lo rellena el trigger desde el padre; la FK compuesta impide mezclar empresas.
+  tenantId String
   id               String            @id @default(uuid())
   botConfigId      String
   key              String
@@ -952,7 +963,7 @@ model BotIntent {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  botConfig BotConfig @relation(fields: [botConfigId], references: [id], onDelete: Cascade)
+  botConfig BotConfig @relation(fields: [botConfigId, tenantId], references: [id, tenantId], onDelete: Cascade)
 
   @@unique([botConfigId, key])
 }
@@ -1046,6 +1057,7 @@ model Specialist {
   @@unique([tenantId, key])
   @@unique([id, tenantId, capability])
   @@index([tenantId, capability])
+  @@unique([id, tenantId])
 }
 
 model BotSpecialistBinding {

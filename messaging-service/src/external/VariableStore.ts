@@ -19,6 +19,7 @@ export class VariableStore {
   constructor(private readonly prisma: PrismaService) {}
 
   async save(
+    tenantId: string,
     botConfigId: string,
     variables: MappedVariable[],
     source: SourceVariable,
@@ -41,6 +42,7 @@ export class VariableStore {
             },
           },
           create: {
+            tenantId,
             botConfigId,
             namespace: v.namespace,
             key: v.key,

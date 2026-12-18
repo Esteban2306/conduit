@@ -128,7 +128,7 @@ export class ClaimRuleRepository {
     };
     const row = await this.prisma.botClaimRule.upsert({
       where: { botConfigId_key: { botConfigId: botId, key } },
-      create: { botConfigId: botId, key, ...data },
+      create: { tenantId, botConfigId: botId, key, ...data },
       update: { ...data, version: { increment: 1 } },
     });
     this.invalidate(botId);

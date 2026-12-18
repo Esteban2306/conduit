@@ -56,6 +56,9 @@ function fakePrisma(initial: Row[] = []) {
   const prisma = {
     rows,
     calls,
+    whatsAppConnection: {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: 't1' }),
+    },
     whatsAppSession: {
       findUnique: jest.fn(async ({ where }: { where: UniqueWhere }) => {
         const { type, key } = where.connectionId_type_key;

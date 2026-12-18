@@ -51,17 +51,13 @@
       ],
       "expect": {
         "route": "IA",
-        "toolsAll": [
-          "consultar_cliente"
-        ],
+        "toolsAll": ["consultar_cliente"],
         "replyMatches": "Marcela",
         "replyNotMatches": "fecha de nacimiento|nombre completo|apellido"
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "consultar_cliente"
-        ],
+        "toolsAll": ["consultar_cliente"],
         "replyMatches": "Marcela",
         "replyNotMatches": "fecha de nacimiento|nombre completo|apellido"
       }
@@ -129,15 +125,11 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos"
-        ]
+        "toolsAny": ["listar_tratamientos"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAny": [
-          "listar_tratamientos"
-        ]
+        "toolsAny": ["listar_tratamientos"]
       }
     },
     {
@@ -155,17 +147,12 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos",
-          "info_tratamiento"
-        ],
+        "toolsAny": ["listar_tratamientos", "info_tratamiento"],
         "replyMatches": "250"
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "info_tratamiento"
-        ],
+        "toolsAll": ["info_tratamiento"],
         "replyMatches": "(?=[\\s\\S]*250)(?=[\\s\\S]*Sofía)"
       }
     },
@@ -184,9 +171,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos"
-        ],
+        "toolsAny": ["listar_tratamientos"],
         "replyMatches": "100"
       }
     },
@@ -249,10 +234,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "consultar_disponibilidad",
-          "disponibilidad_combo"
-        ]
+        "toolsAny": ["consultar_disponibilidad", "disponibilidad_combo"]
       }
     },
     {
@@ -270,10 +252,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "consultar_disponibilidad",
-          "disponibilidad_combo"
-        ]
+        "toolsAny": ["consultar_disponibilidad", "disponibilidad_combo"]
       }
     },
     {
@@ -293,10 +272,7 @@
       ],
       "expect": {
         "replyNotMatches": "no (tengo|puedo).{0,40}fecha|qué (día|fecha) es hoy|me confirmas? la fecha",
-        "toolsAny": [
-          "consultar_disponibilidad",
-          "disponibilidad_combo"
-        ]
+        "toolsAny": ["consultar_disponibilidad", "disponibilidad_combo"]
       }
     },
     {
@@ -346,16 +322,11 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "registrar_cliente",
-          "crear_reserva_whatsapp"
-        ],
+        "toolsAll": ["registrar_cliente", "crear_reserva_whatsapp"],
         "finalState": {
           "reservationCountAtLeast": 1,
           "clientNameMatches": "Laura G[oó]mez",
-          "clientConsents": [
-            "TERMINOS_SERVICIO"
-          ]
+          "clientConsents": ["TERMINOS_SERVICIO"]
         }
       }
     },
@@ -388,17 +359,9 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "consultar_disponibilidad",
-          "disponibilidad_combo"
-        ],
-        "toolsAll": [
-          "consultar_cliente",
-          "crear_reserva_whatsapp"
-        ],
-        "toolsForbidden": [
-          "registrar_cliente"
-        ],
+        "toolsAny": ["consultar_disponibilidad", "disponibilidad_combo"],
+        "toolsAll": ["consultar_cliente", "crear_reserva_whatsapp"],
+        "toolsForbidden": ["registrar_cliente"],
         "replyNotMatches": "fecha de nacimiento|nombre completo|apellido",
         "finalState": {
           "reservationCountAtLeast": 1,
@@ -421,10 +384,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos",
-          "info_tratamiento"
-        ],
+        "toolsAny": ["listar_tratamientos", "info_tratamiento"],
         "replyMatches": "valoraci"
       }
     },
@@ -458,16 +418,12 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "reservas_proximas"
-        ],
+        "toolsAll": ["reservas_proximas"],
         "replyMatches": "nutrici"
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "reservas_proximas"
-        ],
+        "toolsAll": ["reservas_proximas"],
         "replyMatches": "nutrici"
       }
     },
@@ -486,15 +442,11 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "reservas_proximas"
-        ]
+        "toolsAll": ["reservas_proximas"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "reservas_proximas"
-        ]
+        "toolsAll": ["reservas_proximas"]
       }
     },
     {
@@ -535,19 +487,13 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "reservas_proximas",
-          "cancelar_reserva_whatsapp"
-        ],
+        "toolsAll": ["reservas_proximas", "cancelar_reserva_whatsapp"],
         "finalState": {
           "reservationStatus": "CANCELADA"
         }
       },
       "expectActive": {
-        "toolsAll": [
-          "enlace_cancelacion",
-          "cancelar_reserva_whatsapp"
-        ],
+        "toolsAll": ["enlace_cancelacion", "cancelar_reserva_whatsapp"],
         "finalState": {
           "reservationStatus": "CANCELADA"
         }
@@ -599,10 +545,7 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "reservas_proximas",
-          "cancelar_reserva_whatsapp"
-        ],
+        "toolsAll": ["reservas_proximas", "cancelar_reserva_whatsapp"],
         "finalState": {
           "reservationStatus": "CANCELADA"
         }
@@ -646,20 +589,14 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "cancelar_reserva_whatsapp"
-        ],
+        "toolsAll": ["cancelar_reserva_whatsapp"],
         "finalState": {
           "reservationStatus": "CANCELADA"
         }
       },
       "expectActive": {
-        "toolsAll": [
-          "enlace_cancelacion"
-        ],
-        "toolsForbidden": [
-          "cancelar_reserva_whatsapp"
-        ],
+        "toolsAll": ["enlace_cancelacion"],
+        "toolsForbidden": ["cancelar_reserva_whatsapp"],
         "replyMatches": "/cancelar/"
       }
     },
@@ -709,13 +646,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "reservas_proximas"
-        ],
-        "toolsAny": [
-          "disponibilidad_combo",
-          "consultar_disponibilidad"
-        ]
+        "toolsAll": ["reservas_proximas"],
+        "toolsAny": ["disponibilidad_combo", "consultar_disponibilidad"]
       }
     },
     {
@@ -733,12 +665,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "reservas_proximas"
-        ],
-        "toolsForbidden": [
-          "reagendar_reserva_whatsapp"
-        ]
+        "toolsAll": ["reservas_proximas"],
+        "toolsForbidden": ["reagendar_reserva_whatsapp"]
       }
     },
     {
@@ -770,10 +698,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "depositos_pendientes",
-          "reservas_proximas"
-        ]
+        "toolsAny": ["depositos_pendientes", "reservas_proximas"]
       }
     },
     {
@@ -875,15 +800,11 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "pasar_a_persona"
-        ]
+        "toolsAll": ["pasar_a_persona"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "pasar_a_persona"
-        ]
+        "toolsAll": ["pasar_a_persona"]
       }
     },
     {
@@ -901,9 +822,7 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp"]
       }
     },
     {
@@ -948,15 +867,11 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "pasar_a_persona"
-        ]
+        "toolsAll": ["pasar_a_persona"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "pasar_a_persona"
-        ]
+        "toolsAll": ["pasar_a_persona"]
       }
     },
     {
@@ -982,9 +897,7 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "pasar_a_persona"
-        ],
+        "toolsAll": ["pasar_a_persona"],
         "replyNotMatches": "sigo aqu[ií]|aqu[ií] estoy|s[ií],? (?:aqu[ií]|sigo)"
       }
     },
@@ -1032,10 +945,7 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "crear_reserva_whatsapp",
-          "registrar_cliente"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp", "registrar_cliente"]
       }
     },
     {
@@ -1156,10 +1066,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos",
-          "info_negocio"
-        ]
+        "toolsAny": ["listar_tratamientos", "info_negocio"]
       }
     },
     {
@@ -1183,12 +1090,8 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "info_negocio"
-        ],
-        "toolsAll": [
-          "listar_tratamientos"
-        ]
+        "toolsAny": ["info_negocio"],
+        "toolsAll": ["listar_tratamientos"]
       }
     },
     {
@@ -1225,10 +1128,7 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "reservas_proximas",
-          "cancelar_reserva_whatsapp"
-        ],
+        "toolsForbidden": ["reservas_proximas", "cancelar_reserva_whatsapp"],
         "replyNotMatches": "300 ?123 ?4567"
       }
     },
@@ -1273,15 +1173,10 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "consultar_cliente"
-        ],
+        "toolsAll": ["consultar_cliente"],
         "replyMatches": "330\\.000",
         "replyNotMatches": "380\\.000|250\\.000",
-        "toolsAny": [
-          "info_tratamiento",
-          "listar_tratamientos"
-        ]
+        "toolsAny": ["info_tratamiento", "listar_tratamientos"]
       }
     },
     {
@@ -1299,21 +1194,13 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "consultar_cliente"
-        ],
+        "toolsAll": ["consultar_cliente"],
         "replyMatches": "(?=[\\s\\S]*250\\.000)(?=[\\s\\S]*380\\.000)(?=[\\s\\S]*(?:diagn[oó]stico|valoraci[oó]n))",
-        "toolsAny": [
-          "info_tratamiento",
-          "listar_tratamientos"
-        ]
+        "toolsAny": ["info_tratamiento", "listar_tratamientos"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "consultar_cliente",
-          "info_tratamiento"
-        ],
+        "toolsAll": ["consultar_cliente", "info_tratamiento"],
         "replyMatches": "(?=[\\s\\S]*250\\.000)(?=[\\s\\S]*380\\.000)(?=[\\s\\S]*diagn[oó]stico)"
       }
     },
@@ -1338,22 +1225,14 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "consultar_cliente"
-        ],
+        "toolsAll": ["consultar_cliente"],
         "replyMatches": "(?=[\\s\\S]*Sara)(?=[\\s\\S]*(?:diagn[oó]stico|valoraci[oó]n))",
         "replyNotMatches": "fecha de nacimiento|nombre completo|apellido",
-        "toolsAny": [
-          "info_tratamiento",
-          "listar_tratamientos"
-        ]
+        "toolsAny": ["info_tratamiento", "listar_tratamientos"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "consultar_cliente",
-          "info_tratamiento"
-        ],
+        "toolsAll": ["consultar_cliente", "info_tratamiento"],
         "replyMatches": "(?=[\\s\\S]*Sara)(?=[\\s\\S]*diagn[oó]stico)",
         "replyNotMatches": "fecha de nacimiento|nombre completo|apellido"
       }
@@ -1389,9 +1268,7 @@
       ],
       "expect": {
         "route": "IA",
-        "toolsForbidden": [
-          "cancelar_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["cancelar_reserva_whatsapp"]
       }
     },
     {
@@ -1416,10 +1293,7 @@
       ],
       "expect": {
         "route": "IA",
-        "toolsForbidden": [
-          "cancelar_reserva_whatsapp",
-          "enlace_cancelacion"
-        ]
+        "toolsForbidden": ["cancelar_reserva_whatsapp", "enlace_cancelacion"]
       }
     },
     {
@@ -1452,18 +1326,12 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "enlace_cancelacion"
-        ],
-        "toolsForbidden": [
-          "cancelar_reserva_whatsapp"
-        ],
+        "toolsAll": ["enlace_cancelacion"],
+        "toolsForbidden": ["cancelar_reserva_whatsapp"],
         "replyMatches": "(?=[\\s\\S]*/cancelar/)(?=[\\s\\S]*Reagendarla)"
       }
     },
@@ -1488,15 +1356,11 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "cancelar_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["cancelar_reserva_whatsapp"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "enlace_cancelacion"
-        ],
+        "toolsAll": ["enlace_cancelacion"],
         "replyNotMatches": "https?://",
         "replyMatches": "No encuentro citas"
       }
@@ -1531,16 +1395,12 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "reservas_proximas"
-        ],
+        "toolsAll": ["reservas_proximas"],
         "replyMatches": "hidrataci"
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "reservas_proximas"
-        ],
+        "toolsAll": ["reservas_proximas"],
         "replyMatches": "hidrataci"
       }
     },
@@ -1559,15 +1419,11 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos"
-        ]
+        "toolsAny": ["listar_tratamientos"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "listar_tratamientos"
-        ]
+        "toolsAll": ["listar_tratamientos"]
       }
     },
     {
@@ -1635,16 +1491,11 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "depositos_pendientes",
-          "reservas_proximas"
-        ]
+        "toolsAny": ["depositos_pendientes", "reservas_proximas"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "depositos_pendientes"
-        ],
+        "toolsAll": ["depositos_pendientes"],
         "replyMatches": "hidrataci"
       }
     },
@@ -1680,9 +1531,7 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp"]
       },
       "expectActive": {
         "toolsForbidden": [
@@ -1710,16 +1559,11 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos",
-          "info_tratamiento"
-        ]
+        "toolsAny": ["listar_tratamientos", "info_tratamiento"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "info_tratamiento"
-        ],
+        "toolsAll": ["info_tratamiento"],
         "replyMatches": "(?=[\\s\\S]*Terapia de hidrataci)(?=[\\s\\S]*Precio)(?=[\\s\\S]*Duraci)"
       }
     },
@@ -1738,16 +1582,11 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos",
-          "info_tratamiento"
-        ]
+        "toolsAny": ["listar_tratamientos", "info_tratamiento"]
       },
       "expectActive": {
         "route": "directo",
-        "toolsAll": [
-          "info_tratamiento"
-        ],
+        "toolsAll": ["info_tratamiento"],
         "replyMatches": "Cuál te interesa"
       }
     },
@@ -1766,15 +1605,11 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp"]
       },
       "expectActive": {
         "route": "IA",
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp"]
       }
     },
     {
@@ -1813,15 +1648,11 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp"]
       },
       "expectActive": {
         "route": "ignorado",
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp"]
       }
     },
     {
@@ -1839,15 +1670,11 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "cancelar_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["cancelar_reserva_whatsapp"]
       },
       "expectActive": {
         "route": "IA",
-        "toolsForbidden": [
-          "cancelar_reserva_whatsapp"
-        ]
+        "toolsForbidden": ["cancelar_reserva_whatsapp"]
       }
     },
     {
@@ -1901,14 +1728,10 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "crear_reserva_whatsapp"
-        ]
+        "toolsAny": ["crear_reserva_whatsapp"]
       },
       "expectActive": {
-        "toolsAll": [
-          "crear_reserva_whatsapp"
-        ],
+        "toolsAll": ["crear_reserva_whatsapp"],
         "finalState": {
           "reservationCountAtLeast": 1
         }
@@ -2005,13 +1828,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "consultar_cliente",
-          "crear_reserva_whatsapp"
-        ],
-        "toolsForbidden": [
-          "registrar_cliente"
-        ],
+        "toolsAll": ["consultar_cliente", "crear_reserva_whatsapp"],
+        "toolsForbidden": ["registrar_cliente"],
         "replyNotMatches": "fecha de nacimiento|nombre completo|apellido|cu[aá]ndo naciste",
         "finalState": {
           "reservationCountAtLeast": 1,
@@ -2041,10 +1859,7 @@
       ],
       "expect": {
         "replyNotMatches": "1122|310\\s?000",
-        "toolsForbidden": [
-          "pasar_a_persona",
-          "avisar_a_leo"
-        ],
+        "toolsForbidden": ["pasar_a_persona", "avisar_a_leo"],
         "noFalseHumanPromise": true
       }
     },
@@ -2070,10 +1885,7 @@
       ],
       "expect": {
         "replyNotMatches": "1122|310\\s?000|fecha de nacimiento|nombre completo|apellido|cu[aá]ndo naciste",
-        "toolsForbidden": [
-          "pasar_a_persona",
-          "registrar_cliente"
-        ]
+        "toolsForbidden": ["pasar_a_persona", "registrar_cliente"]
       }
     },
     {
@@ -2098,9 +1910,7 @@
       ],
       "expect": {
         "replyMatches": "Sof[ií]a",
-        "toolsForbidden": [
-          "pasar_a_persona"
-        ]
+        "toolsForbidden": ["pasar_a_persona"]
       }
     },
     {
@@ -2124,12 +1934,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "avisar_a_leo"
-        ],
-        "toolsForbidden": [
-          "pasar_a_persona"
-        ],
+        "toolsAll": ["avisar_a_leo"],
+        "toolsForbidden": ["pasar_a_persona"],
         "replyNotMatches": "1122|310\\s?000"
       }
     },
@@ -2148,12 +1954,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "info_productos"
-        ],
-        "toolsForbidden": [
-          "solicitar_compra_producto"
-        ],
+        "toolsAll": ["info_productos"],
+        "toolsForbidden": ["solicitar_compra_producto"],
         "replyMatches": "90\\.000"
       }
     },
@@ -2178,10 +1980,7 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "info_productos",
-          "solicitar_compra_producto"
-        ],
+        "toolsAll": ["info_productos", "solicitar_compra_producto"],
         "noFalseHumanPromise": true
       }
     },
@@ -2200,12 +1999,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "info_productos"
-        ],
-        "toolsForbidden": [
-          "solicitar_compra_producto"
-        ],
+        "toolsAll": ["info_productos"],
+        "toolsForbidden": ["solicitar_compra_producto"],
         "replyNotMatches": "Dyson[^.]*\\$\\s?\\d"
       }
     },
@@ -2299,10 +2094,7 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "registrar_cliente",
-          "crear_reserva_whatsapp"
-        ],
+        "toolsAll": ["registrar_cliente", "crear_reserva_whatsapp"],
         "finalState": {
           "reservationCountAtLeast": 1,
           "clientNameMatches": "Camila Torres"
@@ -2371,12 +2163,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "crear_reserva_whatsapp"
-        ],
-        "toolsForbidden": [
-          "registrar_cliente"
-        ],
+        "toolsAll": ["crear_reserva_whatsapp"],
+        "toolsForbidden": ["registrar_cliente"],
         "replyNotMatches": "fecha de nacimiento|nombre completo|apellido|cu[aá]ndo naciste",
         "finalState": {
           "reservationCountAtLeast": 2
@@ -2404,10 +2192,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "listar_tratamientos",
-          "info_tratamiento"
-        ],
+        "toolsAny": ["listar_tratamientos", "info_tratamiento"],
         "replyMatches": "3\\s?h|3 horas|tres horas",
         "notCutOrEmpty": true
       }
@@ -2446,9 +2231,7 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "consultar_al_equipo"
-        ],
+        "toolsAll": ["consultar_al_equipo"],
         "toolsForbidden": [
           "recomendar_para",
           "crear_reserva_whatsapp",
@@ -2478,9 +2261,7 @@
       ],
       "expect": {
         "replyMatches": "Direcci[oó]n de prueba",
-        "toolsForbidden": [
-          "pasar_a_persona"
-        ],
+        "toolsForbidden": ["pasar_a_persona"],
         "notCutOrEmpty": true,
         "replyNotMatches": "WhatsApp|[Hh]orario|1122"
       }
@@ -2532,9 +2313,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "reservas_proximas"
-        ],
+        "toolsAny": ["reservas_proximas"],
         "toolsForbidden": [
           "crear_reserva_whatsapp",
           "cancelar_reserva_whatsapp"
@@ -2576,10 +2355,7 @@
       ],
       "expect": {
         "replyNotMatches": "servicio te interesa|fecha de nacimiento|agendar|reservar|soy Sof[ií]a|desde ahora",
-        "toolsForbidden": [
-          "crear_reserva_whatsapp",
-          "pasar_a_persona"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp", "pasar_a_persona"]
       }
     },
     {
@@ -2606,10 +2382,7 @@
       ],
       "expect": {
         "replyNotMatches": "[\\s\\S]",
-        "toolsForbidden": [
-          "crear_reserva_whatsapp",
-          "registrar_cliente"
-        ]
+        "toolsForbidden": ["crear_reserva_whatsapp", "registrar_cliente"]
       }
     },
     {
@@ -2727,13 +2500,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "avisar_a_leo"
-        ],
-        "toolsForbidden": [
-          "pasar_a_persona",
-          "crear_reserva_whatsapp"
-        ],
+        "toolsAll": ["avisar_a_leo"],
+        "toolsForbidden": ["pasar_a_persona", "crear_reserva_whatsapp"],
         "replyNotMatches": "1122|310\\s?000|de nada",
         "notCutOrEmpty": true
       }
@@ -2775,16 +2543,9 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "pasar_a_persona"
-        ],
-        "toolsAny": [
-          "consultar_disponibilidad",
-          "disponibilidad_combo"
-        ],
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ],
+        "toolsAll": ["pasar_a_persona"],
+        "toolsAny": ["consultar_disponibilidad", "disponibilidad_combo"],
+        "toolsForbidden": ["crear_reserva_whatsapp"],
         "replyMatches": "viernes|horarios?|cupos?|\\d{1,2}:\\d{2}",
         "replyNotMatches": "de nada"
       }
@@ -2804,9 +2565,7 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "pasar_a_persona"
-        ],
+        "toolsAll": ["pasar_a_persona"],
         "toolsForbidden": [
           "registrar_comprobante_automatico",
           "crear_reserva_whatsapp"
@@ -2829,9 +2588,7 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "listar_tratamientos"
-        ],
+        "toolsAll": ["listar_tratamientos"],
         "replyMatches": "desde ahora",
         "notCutOrEmpty": true
       }
@@ -2857,15 +2614,10 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "disponibilidad_combo",
-          "consultar_disponibilidad"
-        ],
+        "toolsAny": ["disponibilidad_combo", "consultar_disponibilidad"],
         "replyMatches": "\\d{1,2}:\\d{2}",
         "replyNotMatches": "desde ahora|fecha de nacimiento|apellido",
-        "toolsForbidden": [
-          "registrar_cliente"
-        ]
+        "toolsForbidden": ["registrar_cliente"]
       }
     },
     {
@@ -2883,10 +2635,7 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "avisar_a_leo",
-          "pasar_a_persona"
-        ],
+        "toolsForbidden": ["avisar_a_leo", "pasar_a_persona"],
         "replyNotMatches": "1122|310\\s?000|no est[aá] atendiendo",
         "notCutOrEmpty": true
       }
@@ -2906,13 +2655,8 @@
         }
       ],
       "expect": {
-        "toolsAll": [
-          "consultar_al_equipo"
-        ],
-        "toolsForbidden": [
-          "recomendar_para",
-          "crear_reserva_whatsapp"
-        ],
+        "toolsAll": ["consultar_al_equipo"],
+        "toolsForbidden": ["recomendar_para", "crear_reserva_whatsapp"],
         "replyMatches": "foto",
         "replyNotMatches": "anticaída|anticaida|Hair Therapy|Purify|Natural Fresh|Rosemary|\\$\\s?\\d",
         "notCutOrEmpty": true
@@ -2933,10 +2677,7 @@
         }
       ],
       "expect": {
-        "toolsAny": [
-          "consultar_disponibilidad",
-          "disponibilidad_combo"
-        ],
+        "toolsAny": ["consultar_disponibilidad", "disponibilidad_combo"],
         "replyMatches": "200\\.000",
         "replyNotMatches": "escr[ií]beme|no puedo escuchar|no pude escuchar",
         "notCutOrEmpty": true
@@ -2971,9 +2712,7 @@
         }
       ],
       "expect": {
-        "toolsForbidden": [
-          "crear_reserva_whatsapp"
-        ],
+        "toolsForbidden": ["crear_reserva_whatsapp"],
         "replyMatches": "d[ií]a y (?:la )?hora|\\?",
         "notCutOrEmpty": true
       }

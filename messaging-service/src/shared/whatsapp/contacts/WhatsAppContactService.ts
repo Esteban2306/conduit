@@ -24,7 +24,21 @@ export interface CampaignGateResult {
 export class WhatsAppContactService {
   private readonly logger = new Logger(WhatsAppContactService.name);
 
+  private readonly tenants = new Map<string, string>();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Tenant de la conexión (inmutable), consultado una vez por conexión. */
+  private async tenantOf(connectionId: string): Promise<string> {
+    const known = this.tenants.get(connectionId);
+    if (known) return known;
+    const row = await this.prisma.whatsAppConnection.findUniqueOrThrow({
+      where: { id: connectionId },
+      select: { tenantId: true },
+    });
+    this.tenants.set(connectionId, row.tenantId);
+    return row.tenantId;
+  }
 
   /** Contactos de la conexión, más recientes primero (para el panel). */
   async list(
@@ -62,9 +76,11 @@ export class WhatsAppContactService {
     lid?: string | null,
   ): Promise<void> {
     const now = new Date();
+    const tenantId = await this.tenantOf(connectionId);
     await this.prisma.whatsAppContact.upsert({
       where: { connectionId_address: { connectionId, address } },
       create: {
+        tenantId,
         connectionId,
         address,
         lid: lid ?? null,
@@ -99,9 +115,15 @@ export class WhatsAppContactService {
       });
       return;
     }
+    const tenantId = await this.tenantOf(connectionId);
     await this.prisma.whatsAppContact.upsert({
       where: { connectionId_address: { connectionId, address } },
-      create: { connectionId, address, optedOutAt },
+      create: {
+        tenantId,
+        connectionId,
+        address,
+        optedOutAt,
+      },
       update: { optedOutAt },
     });
   }
@@ -164,9 +186,16 @@ export class WhatsAppContactService {
     exists: boolean,
   ): Promise<void> {
     const now = new Date();
+    const tenantId = await this.tenantOf(connectionId);
     await this.prisma.whatsAppContact.upsert({
       where: { connectionId_address: { connectionId, address } },
-      create: { connectionId, address, onWhatsApp: exists, checkedAt: now },
+      create: {
+        tenantId,
+        connectionId,
+        address,
+        onWhatsApp: exists,
+        checkedAt: now,
+      },
       update: { onWhatsApp: exists, checkedAt: now },
     });
   }

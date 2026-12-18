@@ -50,6 +50,7 @@ export class SpecialistModelService {
 
     return this.prisma.aiModelConfig.create({
       data: {
+        tenantId,
         specialistId,
         provider: input.provider,
         model: input.model,

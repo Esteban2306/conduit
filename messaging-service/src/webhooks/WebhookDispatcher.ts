@@ -322,6 +322,7 @@ export class WebhookDispatcher {
     for (const webhook of endpoints) {
       const delivery = await client.webhookDelivery.create({
         data: {
+          tenantId: event.tenantId,
           webhookId: webhook.id,
           ...(messageId && { messageId }),
           eventId: event.id,

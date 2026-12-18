@@ -218,6 +218,7 @@ suite(
       toolId = (
         await prisma.toolDefinition.create({
           data: {
+            tenantId,
             botConfigId: botA,
             name: 'consultar_anticipo',
             description: 'Consulta el anticipo',
@@ -230,6 +231,7 @@ suite(
       ).id;
       await prisma.externalVariable.create({
         data: {
+          tenantId,
           botConfigId: botA,
           namespace: 'vars',
           key: 'titular',

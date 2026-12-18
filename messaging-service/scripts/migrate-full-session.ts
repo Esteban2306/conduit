@@ -50,7 +50,7 @@ async function migrateFullSession() {
 
     const connection = await prisma.whatsAppConnection.findUnique({
       where: { id: connectionId },
-      select: { id: true },
+      select: { id: true, tenantId: true },
     });
     if (!connection) {
       throw new Error(`No existe WhatsAppConnection con id ${connectionId}.`);
@@ -79,7 +79,13 @@ async function migrateFullSession() {
         await prisma.whatsAppSession.upsert({
           where: { connectionId_type_key: { connectionId, type, key } },
           update: { data: content },
-          create: { connectionId, type, key, data: content },
+          create: {
+            tenantId: connection.tenantId,
+            connectionId,
+            type,
+            key,
+            data: content,
+          },
         });
 
         migrated++;

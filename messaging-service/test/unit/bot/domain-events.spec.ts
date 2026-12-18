@@ -113,7 +113,9 @@ describe('el evento nunca cuesta el hecho', () => {
   it('sin suscriptores se usa la escritura de siempre', async () => {
     const w = world({ events: ['*'], payloadVersion: 1 });
     await w.service.saveInbound('c1', 'hola');
-    expect(Array.isArray(w.prisma.$transaction.mock.calls[0][0])).toBe(true);
+    // escritura de siempre: sin consultar ni registrar eventos de webhook
+    expect(w.tx.webhookEndpoint.findMany).not.toHaveBeenCalled();
+    expect(w.tx.webhookDelivery.create).not.toHaveBeenCalled();
     expect(w.tx.webhookEndpoint.findMany).not.toHaveBeenCalled();
   });
 

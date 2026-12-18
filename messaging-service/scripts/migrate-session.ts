@@ -14,7 +14,7 @@ async function migrate() {
 
     const connection = await prisma.whatsAppConnection.findUnique({
       where: { id: connectionId },
-      select: { id: true },
+      select: { id: true, tenantId: true },
     });
     if (!connection) {
       throw new Error(`No existe WhatsAppConnection con id ${connectionId}.`);
@@ -35,7 +35,13 @@ async function migrate() {
         connectionId_type_key: { connectionId, type: 'creds', key: 'main' },
       },
       update: { data: creds },
-      create: { connectionId, type: 'creds', key: 'main', data: creds },
+      create: {
+        tenantId: connection.tenantId,
+        connectionId,
+        type: 'creds',
+        key: 'main',
+        data: creds,
+      },
     });
 
     console.log('✅ Credenciales migradas a PostgreSQL');

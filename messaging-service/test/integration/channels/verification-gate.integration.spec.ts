@@ -201,6 +201,7 @@ suite(
         prisma.toolDefinition
           .create({
             data: {
+              tenantId: tenantA,
               botConfigId: botA,
               name,
               description: name,
@@ -497,6 +498,7 @@ suite(
     it('una herramienta sin verificación se ejecuta sin consultar el libro', async () => {
       const plain = await prisma.toolDefinition.create({
         data: {
+          tenantId: tenantA,
           botConfigId: botA,
           name: `normal_${run}`,
           description: 'normal',
@@ -530,6 +532,7 @@ suite(
         lenient = (
           await prisma.toolDefinition.create({
             data: {
+              tenantId: tenantA,
               botConfigId: botA,
               name: `subir_degradable_${run}`,
               description: 'd',
@@ -557,6 +560,7 @@ suite(
         await expect(
           prisma.toolDefinition.create({
             data: {
+              tenantId: tenantA,
               botConfigId: botA,
               name: `sin_puerta_${run}`,
               description: 'd',

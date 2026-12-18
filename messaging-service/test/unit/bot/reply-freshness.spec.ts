@@ -29,6 +29,7 @@ function conversationService(
     ...m,
   }));
   const created: Array<Record<string, any>> = [];
+  const self: { client?: unknown } = {};
   const prisma = {
     conversation: {
       findUnique: jest.fn().mockResolvedValue({
@@ -38,7 +39,7 @@ function conversationService(
         currentStep: null,
         lastIntent: null,
       }),
-      update: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({ tenantId: 't1' }),
     },
     botMessage: {
       findMany: jest.fn().mockResolvedValue([...rows].reverse()),
@@ -49,8 +50,11 @@ function conversationService(
       }),
     },
     outboundReply: { findMany: jest.fn().mockResolvedValue(queued) },
-    $transaction: jest.fn((ops: Array<Promise<unknown>>) => Promise.all(ops)),
+    $transaction: jest.fn((work: (tx: unknown) => unknown) =>
+      work(self.client),
+    ),
   };
+  self.client = prisma;
   const service = new ConversationService(
     prisma as never,
     {

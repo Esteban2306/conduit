@@ -87,6 +87,7 @@ export class ToolDefinitionService {
 
     return this.prisma.toolDefinition.create({
       data: {
+        tenantId,
         botConfigId,
         name: dto.name,
         description: dto.description,

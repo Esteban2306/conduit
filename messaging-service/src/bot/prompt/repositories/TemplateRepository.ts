@@ -71,6 +71,7 @@ export class TemplateRepository {
    */
   async upsert(
     botConfigId: string,
+    tenantId: string,
     type: PromptTemplateType,
     content: string,
   ): Promise<BotPromptTemplate> {
@@ -91,6 +92,7 @@ export class TemplateRepository {
 
       return tx.botPromptTemplate.create({
         data: {
+          tenantId,
           botConfigId,
           type,
           content,

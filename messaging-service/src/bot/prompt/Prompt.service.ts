@@ -53,7 +53,7 @@ export class PromptService {
     if (type === PromptTemplateType.CONVERSATION) {
       await this.assertKnownTools(botConfigId, content);
     }
-    return this.templates.upsert(botConfigId, type, content);
+    return this.templates.upsert(botConfigId, tenantId, type, content);
   }
 
   async preview(
@@ -92,7 +92,7 @@ export class PromptService {
     tenantId: string,
   ) {
     await this.botConfig.findOne(botConfigId, tenantId);
-    return this.settings.upsert(botConfigId, data);
+    return this.settings.upsert(botConfigId, tenantId, data);
   }
 
   private async assertKnownTools(botConfigId: string, content: string) {

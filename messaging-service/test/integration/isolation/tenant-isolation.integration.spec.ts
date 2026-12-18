@@ -94,6 +94,7 @@ suite('Aislamiento entre empresas contra la base aislada', () => {
     modelA = (
       await prisma.aiModelConfig.create({
         data: {
+          tenantId: tenantA,
           botConfigId: botA,
           provider: 'ANTHROPIC',
           model: 'm',
@@ -107,6 +108,7 @@ suite('Aislamiento entre empresas contra la base aislada', () => {
     toolA = (
       await prisma.toolDefinition.create({
         data: {
+          tenantId: tenantA,
           botConfigId: botA,
           name: 'tool_a',
           description: 'd',
@@ -117,6 +119,7 @@ suite('Aislamiento entre empresas contra la base aislada', () => {
     ).id;
     await prisma.botIntent.create({
       data: {
+        tenantId: tenantA,
         botConfigId: botA,
         key: 'intent_a',
         name: 'i',
@@ -124,7 +127,7 @@ suite('Aislamiento entre empresas contra la base aislada', () => {
       },
     });
     await prisma.botClaimRule.create({
-      data: { botConfigId: botA, key: 'claim_a' },
+      data: { tenantId: tenantA, botConfigId: botA, key: 'claim_a' },
     });
     await prisma.mutedContact.create({
       data: { tenantId: tenantA, botConfigId: botA, address: '573001112233' },
@@ -141,6 +144,7 @@ suite('Aislamiento entre empresas contra la base aislada', () => {
     deliveryA = (
       await prisma.webhookDelivery.create({
         data: {
+          tenantId: tenantA,
           webhookId: webhookA,
           eventType: 'message.sent',
           payload: { x: 1 },
@@ -159,7 +163,12 @@ suite('Aislamiento entre empresas contra la base aislada', () => {
       })
     ).id;
     await prisma.deadLetterMessage.create({
-      data: { messageId: messageA, reason: 'x', totalAttempts: 3 },
+      data: {
+        tenantId: tenantA,
+        messageId: messageA,
+        reason: 'x',
+        totalAttempts: 3,
+      },
     });
   });
 
@@ -295,6 +304,95 @@ suite('Aislamiento entre empresas contra la base aislada', () => {
       await notFound(controller().discard(messageA, userB));
       expect(dlq.requeue).not.toHaveBeenCalled();
       expect(dlq.discard).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('integridad en la base de datos (C3.1 D2)', () => {
+    let conversationA: string;
+
+    beforeAll(async () => {
+      conversationA = (
+        await prisma.conversation.create({
+          data: {
+            tenantId: tenantA,
+            botConfigId: botA,
+            phoneNumber: '573009990001',
+          },
+        })
+      ).id;
+    });
+
+    afterAll(async () => {
+      await prisma.botMessage.deleteMany({
+        where: { conversationId: conversationA },
+      });
+      await prisma.conversation.delete({ where: { id: conversationA } });
+    });
+
+    const message = (tenantId: string) =>
+      prisma.botMessage.create({
+        data: {
+          tenantId,
+          conversationId: conversationA,
+          direction: 'INBOUND',
+          content: 'x',
+        },
+      });
+
+    it('un mensaje de la empresa B no puede colgar de una conversación de A', async () => {
+      await expect(message(tenantB)).rejects.toThrow();
+      expect(
+        await prisma.botMessage.count({
+          where: { conversationId: conversationA },
+        }),
+      ).toBe(0);
+    });
+
+    it('con la empresa correcta el mismo mensaje se guarda', async () => {
+      await expect(message(tenantA)).resolves.toBeDefined();
+    });
+
+    it('una intención o un modelo de B no pueden colgar del bot de A', async () => {
+      await expect(
+        prisma.botIntent.create({
+          data: {
+            tenantId: tenantB,
+            botConfigId: botA,
+            key: 'cruzada',
+            name: 'x',
+            handler: 'TEMPLATE',
+          },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        prisma.aiModelConfig.create({
+          data: {
+            tenantId: tenantB,
+            botConfigId: botA,
+            provider: 'ANTHROPIC',
+            model: 'm',
+            apiKey: 'k',
+            role: 'CONVERSATION',
+            tier: 'PAID',
+            priority: 1,
+          },
+        }),
+      ).rejects.toThrow();
+    });
+
+    it('tenantId ya no admite nulos', async () => {
+      await expect(
+        prisma.$executeRaw`UPDATE "BotIntent" SET "tenantId" = NULL WHERE "botConfigId" = ${botA}`,
+      ).rejects.toThrow();
+    });
+
+    it('un INSERT sin tenantId lo hereda del padre (trigger)', async () => {
+      await prisma.$executeRaw`INSERT INTO "BotMessage" ("id","conversationId","direction","content") VALUES (gen_random_uuid()::text, ${conversationA}, 'INBOUND', 'sin tenant')`;
+      const row = await prisma.botMessage.findFirst({
+        where: { conversationId: conversationA, content: 'sin tenant' },
+        select: { tenantId: true },
+      });
+      expect(row?.tenantId).toBe(tenantA);
     });
   });
 });

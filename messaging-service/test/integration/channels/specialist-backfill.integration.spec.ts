@@ -28,7 +28,7 @@ suite('Relleno de especialistas contra la base aislada', () => {
   ) =>
     prisma.aiModelConfig.create({
       data: {
-        botConfigId,
+        botConfig: { connect: { id: botConfigId } },
         provider: 'ANTHROPIC',
         model: `m-${role}`,
         apiKey: sealed,

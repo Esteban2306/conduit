@@ -30,6 +30,7 @@ describe('TemplateRepository.upsert', () => {
 
     const created = await repo.upsert(
       'bot',
+      'tenant',
       PromptTemplateType.CONVERSATION,
       'texto',
     );
