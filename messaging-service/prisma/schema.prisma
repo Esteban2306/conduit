@@ -205,6 +205,8 @@ model Template {
 }
 
 model TemplateTag {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   templateId String
   tagId      String
 
@@ -282,6 +284,8 @@ model Message {
   @@index([status, updatedAt])
 }
 model AiModelConfig {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id          String @id @default(uuid())
   botConfigId String?
   specialistId String?
@@ -368,6 +372,8 @@ model BotConfig {
 }
 
 model BotAiSettings {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id              String @id @default(uuid())
   botConfigId     String @unique
 
@@ -415,6 +421,8 @@ enum ReasoningMode {
 }
 
 model BotPromptTemplate {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id              String @id  @default(uuid())
   botConfigId     String
 
@@ -473,6 +481,8 @@ model Conversation {
 }
 
 model BotMessage{
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id             String  @id @default(uuid())
   conversationId String
   connectionId   String?
@@ -495,6 +505,8 @@ model BotMessage{
 }
 
 model MessageAttempt {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id            String   @id @default(uuid())
   messageId     String
   attemptNumber Int
@@ -530,6 +542,8 @@ model WebhookEndpoint {
 }
 
 model WebhookDelivery {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id           String    @id @default(uuid())
   webhookId    String
   messageId    String?
@@ -555,6 +569,8 @@ model WebhookDelivery {
 }
 
 model DeadLetterMessage {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id              String    @id @default(uuid())
   messageId       String    @unique
   reason          String
@@ -570,6 +586,8 @@ model DeadLetterMessage {
 }
 
 model WhatsAppSession {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id           String   @id @default(uuid())
   connectionId String
   type         String   
@@ -587,6 +605,8 @@ model WhatsAppSession {
 }
 
 model ExternalVariable {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id                  String   @id @default(uuid())
   botConfigId         String
   namespace           String    @default("vars")
@@ -605,6 +625,8 @@ model ExternalVariable {
 }
 
 model WebhookMapping {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id          String   @id @default(uuid())
   botConfigId String
   eventType   String   
@@ -624,6 +646,8 @@ model WebhookMapping {
 }
 
 model ExternalDataEvent {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id          String   @id @default(uuid())
   botConfigId String
   eventType   String 
@@ -682,6 +706,8 @@ model WhatsAppConnection {
 /// Contactos vistos por una conexión de WhatsApp: quién escribió y si el
 /// número tiene WhatsApp (caché para no consultar a WhatsApp en cada envío).
 model WhatsAppContact {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id            String    @id @default(uuid())
   connectionId  String
   address       String
@@ -770,6 +796,8 @@ model ApiKey {
 }
 
 model ToolDefinition {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id            String   @id @default(uuid())
   botConfigId   String
   name          String                       
@@ -820,6 +848,8 @@ model ToolDefinition {
 }
 
 model ToolInvocation {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id             String   @id @default(uuid())
   toolDefinitionId String
   conversationId String
@@ -840,6 +870,8 @@ model ToolInvocation {
 }
 
 model BotEscalationContact {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id          String   @id @default(uuid())
   botConfigId String
   label       String                          
@@ -869,6 +901,8 @@ enum IntentHandlerKind {
 /// y no hay una acción que lo respalde (evidence), Conduit pide otra respuesta o
 /// la reemplaza. Datos del negocio: Conduit no conoce sus herramientas.
 model BotClaimRule {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id              String     @id @default(uuid())
   botConfigId     String
   key             String
@@ -891,6 +925,8 @@ model BotClaimRule {
 }
 
 model BotIntent {
+  /// C3.1: se rellena desde el padre (trigger) y pasa a obligatorio en D2.
+  tenantId String?
   id               String            @id @default(uuid())
   botConfigId      String
   key              String

@@ -4,6 +4,8 @@ Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/do
 
 ## Sin publicar
 
+- Esquema (C3.1, D1 «expandir»): columna `tenantId` **opcional** en 18 tablas hijas (AiModelConfig, WhatsAppSession, BotMessage, ToolDefinition, ToolInvocation, WebhookDelivery, WhatsAppContact, BotEscalationContact, ExternalVariable, ExternalDataEvent, DeadLetterMessage, BotAiSettings, BotPromptTemplate, WebhookMapping, BotClaimRule, BotIntent, MessageAttempt, TemplateTag). Un trigger `BEFORE INSERT` la rellena desde el padre cuando llega vacía, y la migración `20261219120000_c3_1_tenant_children_expand` rellena las filas existentes (SQL por conjuntos, idempotente, sin tocar `updatedAt`). El código no cambia: la versión anterior sigue funcionando. D2 la volverá obligatoria. Reversa manual en `prisma/rollbacks/d1_down.sql`.
+
 - Seguridad (C3.5): guardia global `ExplicitAuthGuard` que cierra por defecto. Una ruta nueva sin `@UseGuards` ni `@Public()` responde 403 en vez de quedar abierta. No cambia ninguna ruta actual (una prueba revisa todas las rutas reales: todas declaran su autenticación).
 - Rendimiento (C3.6): índices `Message(tenantId, scheduledAt)` y `Conversation(botConfigId, lastMessageAt)`, los que usan los listados paginados con `skip`/`take`. Migración `20261218160000_list_indexes` (`CREATE INDEX IF NOT EXISTS`; bloquea escrituras de esas dos tablas mientras se construye, segundos con el volumen actual).
 
