@@ -1,3 +1,4 @@
+-- release-ack: destructive SET NOT NULL en tenantId (guardia inicial aborta si hay nulos); reversa en prisma/rollbacks/d2_down.sql
 -- C3.1 D2 (contraer): tenantId obligatorio y llaves foráneas compuestas (id, tenantId).
 -- Precondición: D1 aplicada y backfill completo (la guardia aborta si no).
 -- Las FK se crean NOT VALID y se validan al final. Prisma corre el archivo en una sola
