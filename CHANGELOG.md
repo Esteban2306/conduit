@@ -2,6 +2,10 @@
 
 Formato: una sección por tag `conduit-vX.Y.Z`. Proceso en `messaging-service/docs/RELEASING.md`.
 
+## 0.1.9 — 2026-12-19
+
+- Corrección (C4.5): el modelo por defecto de Anthropic era `claude-haiku-4-6`, que no existe; ahora es `claude-haiku-5-5` (ningún bot de producción lo usaba: todos tienen modelo explícito). La tabla de precios de los especialistas cotizaba cualquier Haiku a 1/5 USD por millón de tokens, diez veces más que Haiku 5.x (0,1/0,5); ahora separa `claude-haiku-4` y `claude-haiku-5`. Una versión de Haiku sin entrada queda sin precio (costo `null`) y la evaluación avisa por stderr que el tope de costo no la cubre. Un prefijo corto en `SPECIALISTS_PRICE_TABLE` (p. ej. `claude-haiku`) reemplaza a las entradas base que cubre. Sin migraciones.
+
 ## 0.1.8 — 2026-12-18
 
 - Corrección: la regla `rule.business_vocabulary` no se podía guardar con más de 6 palabras porque el validador genérico de `variants` limitaba toda lista a 6 textos (HTTP 400 «Definición de intención inválida»). Ahora `variants.words` de esa regla admite hasta 40, su tope propio. Sin migraciones.

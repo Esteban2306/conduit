@@ -46,7 +46,7 @@ Si devuelve filas, resolverlas antes (la migración falla si hay duplicados).
 | `SPECIALISTS_GROUNDING_TIMEOUT_MS` | `5000` (500 a 15000) | Tiempo máximo para consultar los datos de referencia de las reglas |
 | `SPECIALISTS_DRY_RUN_PER_MINUTE` | `10` (1 a 600) | Pruebas de dry-run por tenant y minuto; la siguiente recibe 429 con `details.retryAfterSeconds` |
 | `SPECIALISTS_REVIEW_ALERT_THROTTLE_MINUTES` | `30` (1 a 1440) | Ventana mínima entre dos avisos de revisión de la misma conversación |
-| `SPECIALISTS_PRICE_TABLE` | vacío | JSON que reemplaza o amplía la tabla de precios, por prefijo de modelo: `{"claude-haiku":{"inputPerMTok":1,"outputPerMTok":5}}`. Entradas inválidas se ignoran |
+| `SPECIALISTS_PRICE_TABLE` | vacío | JSON que reemplaza o amplía la tabla de precios, por prefijo de modelo: `{"claude-haiku-5":{"inputPerMTok":0.1,"outputPerMTok":0.5}}`. Un prefijo más corto (`claude-haiku`) reemplaza a las entradas base más específicas que cubre. Entradas inválidas se ignoran |
 | `SPECIALISTS_PASSPORT_TTL_MINUTES` | `60` | Vigencia de un veredicto para habilitar una herramienta y para reutilizarlo desde el caché |
 
 La espera por desconexión **está activa al desplegar** (no depende de una bandera): un mensaje con la línea caída espera sin gastar intentos.
@@ -248,7 +248,7 @@ La clave y la capacidad son **inmutables**. Las reglas que citan un dato de cont
 
 El dry-run gasta tokens reales del modelo del especialista. No guarda resultados, no consulta ni marca el historial de reutilización, no resuelve datos de contexto (`groundingSkipped: true`: una regla que dependa de contexto no puede dar `VALID`) y la imagen solo vive en memoria durante la petición. Las peticiones inválidas también cuentan para el límite por minuto.
 
-El costo es una estimación: la tabla base cubre por familia (`claude-haiku`, `claude-sonnet`, `claude-opus`) con valores aproximados que conviene contrastar con la tarifa vigente del proveedor; un modelo sin precio conocido da costo `null` en lugar de un valor inventado.
+El costo es una estimación: la tabla base cubre `claude-haiku-4`, `claude-haiku-5`, `claude-sonnet` y `claude-opus`; una versión nueva de Haiku (p. ej. `claude-haiku-6`) necesita su entrada en `SPECIALISTS_PRICE_TABLE` con valores aproximados que conviene contrastar con la tarifa vigente del proveedor; un modelo sin precio conocido da costo `null` en lugar de un valor inventado.
 
 ### Métricas
 

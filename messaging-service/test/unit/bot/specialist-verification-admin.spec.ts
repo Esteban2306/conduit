@@ -111,7 +111,7 @@ describe('tabla de precios', () => {
 
   it('estima el costo con entrada y salida por separado', () => {
     expect(estimateCostUsd(table, 'claude-haiku-5-5', 2000, 100)).toBeCloseTo(
-      0.0025,
+      0.00025,
       6,
     );
   });
@@ -138,6 +138,8 @@ describe('tabla de precios', () => {
       inputPerMTok: 2,
       outputPerMTok: 4,
     });
+    expect(priceFor(custom, 'claude-haiku-6')?.inputPerMTok).toBe(10);
+    // 'claude-haiku' reemplaza a las entradas base más específicas que cubre.
     expect(priceFor(custom, 'claude-haiku-4-5')?.inputPerMTok).toBe(10);
     expect(priceFor(custom, 'otro-modelo')?.inputPerMTok).toBe(1);
   });
@@ -295,7 +297,7 @@ describe('SpecialistVerificationService.dryRun', () => {
         contextSources: false,
       },
     });
-    expect(out.estimatedCostUsd).toBeCloseTo(0.0015, 6);
+    expect(out.estimatedCostUsd).toBeCloseTo(0.00015, 6);
     expect(prisma.verificationRecord.create).not.toHaveBeenCalled();
     expect(prisma.verificationRecord.update).not.toHaveBeenCalled();
     const args = (
@@ -480,7 +482,7 @@ describe('SpecialistVerificationService.list', () => {
       input: 1000,
       output: 100,
     });
-    expect(page.items[0].estimatedCostUsd).toBeCloseTo(0.0015, 6);
+    expect(page.items[0].estimatedCostUsd).toBeCloseTo(0.00015, 6);
 
     const last = await service.list('tenant-1', { limit: '3' });
     expect(last.nextCursor).toBeNull();
