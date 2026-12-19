@@ -20,7 +20,7 @@ export const DEFAULT_VOCABULARY: BusinessVocabulary = {
   topics: 'servicios, productos, precios u horarios',
 };
 
-const MAX_WORDS = 40;
+export const MAX_WORDS = 40;
 const MAX_WORD_CHARS = 24;
 const MAX_TOPICS_CHARS = 200;
 const WORD_FORMAT = /^[a-z0-9]+\*?$/;

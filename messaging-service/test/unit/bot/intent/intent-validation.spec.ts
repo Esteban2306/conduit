@@ -211,4 +211,16 @@ describe('validateIntentInput', () => {
       }),
     ).not.toEqual([]);
   });
+
+  it('el vocabulario del negocio admite más de 6 palabras (hasta su propio tope)', () => {
+    const vocab = (n: number) => ({
+      key: 'rule.business_vocabulary',
+      name: 'Vocabulario',
+      handler: 'TEMPLATE',
+      patterns: [],
+      variants: { words: Array.from({ length: n }, (_, i) => `palabra${i}`) },
+    });
+    expect(validateIntentInput(vocab(8))).toEqual([]);
+    expect(validateIntentInput(vocab(41))).not.toEqual([]);
+  });
 });
