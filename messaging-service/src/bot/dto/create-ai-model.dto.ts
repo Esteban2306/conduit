@@ -7,7 +7,7 @@ export class CreateAiModelDto {
   @IsEnum(AiProvider)
   provider: AiProvider;
 
-  @ApiProperty({ example: 'claude-sonnet-4-20250514' })
+  @ApiProperty({ example: 'claude-haiku-5-5' })
   @IsString()
   model: string;
 

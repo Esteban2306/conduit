@@ -111,6 +111,11 @@ export async function runEvaluation(
       outcome.inputTokens,
       outcome.outputTokens,
     );
+    if (costUsd === null && outcome.modelUsed) {
+      process.stderr.write(
+        `Aviso: el modelo ${outcome.modelUsed} no tiene precio; el tope de costo no se aplica a sus llamadas.\n`,
+      );
+    }
     spent += costUsd ?? 0;
     tokens += outcome.tokens;
 

@@ -420,7 +420,7 @@ describe('ejecución', () => {
     });
     expect(result.models).toEqual(['claude-haiku-5-5']);
     expect(result.stoppedByBudget).toBe(false);
-    expect(result.summary.costUsd.total).toBeCloseTo(0.003, 6);
+    expect(result.summary.costUsd.total).toBeCloseTo(0.0003, 6);
   });
 
   it('no guarda imágenes en el resultado', async () => {
@@ -440,7 +440,7 @@ describe('ejecución', () => {
       await addCase(name, 10 + i);
     const dryRun = dryRunFor({}, { input: 1_000_000, output: 100_000 });
     const result = await runEvaluation({
-      ...(await options({ maxCostUsd: 1.6, maxTokens: 1e9 })),
+      ...(await options({ maxCostUsd: 0.16, maxTokens: 1e9 })),
       dryRun,
     } as never);
     expect(dryRun).toHaveBeenCalledTimes(2);
